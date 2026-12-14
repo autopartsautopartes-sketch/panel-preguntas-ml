@@ -17528,11 +17528,20 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     return _fmIdx;
   }
   const fmCampos = 'id,seller_id,title,thumbnail,secure_thumbnail,pictures,status,catalog_listing,variations,seller_custom_field,permalink,price,available_quantity';
+  // Datos de varias publicaciones. Algunas apps de ML ya no tienen permitido el multiget (/items?ids=…):
+  // si falla, se piden de a una (/items/{id}), varias a la vez.
   async function fmItems(ids, token) {
-    const out = [];
+    const out = [], faltan = [];
     for (let i = 0; i < ids.length; i += 20) {
-      const r = await mlGet('https://api.mercadolibre.com/items', token, { ids: ids.slice(i, i + 20).join(','), attributes: fmCampos });
-      for (const x of r || []) if (x && x.code === 200 && x.body) out.push(x.body);
+      const lote = ids.slice(i, i + 20);
+      try {
+        const r = await mlGet(`https://api.mercadolibre.com/items?ids=${lote.join(',')}&attributes=${fmCampos}`, token);
+        for (const x of r || []) if (x && x.code === 200 && x.body) out.push(x.body);
+      } catch (e) { faltan.push(...lote) }
+    }
+    for (let i = 0; i < faltan.length; i += 8) {
+      const r = await Promise.all(faltan.slice(i, i + 8).map(id => mlGet(`https://api.mercadolibre.com/items/${id}`, token).catch(() => mlGet(`https://api.mercadolibre.com/items/${id}`).catch(() => null))));
+      for (const it of r) if (it && it.id) out.push(it);
     }
     return out;
   }
