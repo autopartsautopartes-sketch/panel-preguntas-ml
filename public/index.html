@@ -10985,12 +10985,12 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     <p style="margin:0 0 14px;color:#6b7280;font-size:13px">Buscá las publicaciones, marcá las que querés cambiar, elegí las fotos de tu computadora y aplicá. Se guarda cómo estaban para poder deshacer.</p>
     <div class="fm-top">
       <select id="fmCuenta"><option value="all">Todas las cuentas</option>${_fm.cuentas.map(c => `<option value="${c.id}" ${String(c.id) === String(_fm.cuenta) ? 'selected' : ''}>${_fmEsc(c.nombre)}</option>`).join('')}</select>
-      <input id="fmQ" placeholder="MLA, SKU o palabras del título (ej. optica duster)" value="${_fmEsc(_fm.q)}">
+      <input id="fmQ" placeholder="Código de proveedor (ej. 42473/10), MLA o palabras del título" value="${_fmEsc(_fm.q)}">
       <button id="fmBuscar" style="padding:9px 18px;border:0;border-radius:9px;background:#3483fa;color:#fff;font-weight:700;cursor:pointer">Buscar</button>
       ${_fm.lista.length ? `<button id="fmTodas" style="padding:9px 12px;border:1px solid #e5e7eb;border-radius:9px;background:#fff;font-weight:600;cursor:pointer">${selN ? 'Desmarcar' : 'Marcar todas'}</button>` : ''}
     </div>
     <div class="fm-grid">
-      <div id="fmLista">${_fm.lista.length ? _fm.lista.map(_fmItemHTML).join('') : `<div class="empty" style="padding:30px"><p>${_fm.buscado ? 'No encontré publicaciones con esa búsqueda.' : 'Buscá por MLA (podés pegar varios), SKU o texto.'}</p></div>`}</div>
+      <div id="fmLista">${_fm.lista.length ? _fm.lista.map(_fmItemHTML).join('') : `<div class="empty" style="padding:30px"><p>${_fm.buscado ? 'No encontré publicaciones con esa búsqueda.' : 'Buscá por código de proveedor (como en LISTADOS_TODOS), por MLA (podés pegar varios) o por texto. La primera búsqueda por código tarda un poco porque lee el listado.'}</p></div>`}</div>
       <div class="fm-box">
         <h3 style="margin:0 0 4px;font-size:15px">Fotos nuevas</h3><p style="margin:0 0 8px;font-size:12px;color:#6b7280">Para eliminar fotos que ya tiene una publicación, tocá la ✕ de esa foto en la lista.</p>
         <div class="fm-drop" id="fmDrop">📷 Arrastrá las fotos acá o <u>tocá para elegirlas</u><br><small>JPG, PNG o WEBP · hasta 12</small></div>

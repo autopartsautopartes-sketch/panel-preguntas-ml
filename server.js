@@ -2910,6 +2910,29 @@ async function _main(task){
     await _putBytes(r.out);
     return {ok:true,added:r.added,sheet:r.sheet,row:r.row};
   }
+  if(task.op==='indice'){   // código de proveedor -> MLAs (todas las hojas): lo usa Fotos ML para buscar por código
+    const wb=XLSX.read(buf,{type:'buffer'}); const idx={}; let filas=0;
+    const nc=function(v){ let t=String(v==null?'':v).trim().toUpperCase(); if(/^\d+\.0+$/.test(t)) t=t.replace(/\.0+$/,''); return t.replace(/_[A-Z]+$/,''); };
+    for(const sn of wb.SheetNames){
+      const ws=wb.Sheets[sn]; if(!ws||!ws['!ref']) continue;
+      const rows=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:null}); if(!rows.length) continue;
+      const h=rows[0].map(function(x){ return _norm(x); });
+      const ci=h.findIndex(function(x){ return x.indexOf('item_id')>=0||x.indexOf('itemid')>=0; });
+      const cc=[]; h.forEach(function(x,i){ if(x==='codigo'||x==='codigo 2'||x==='codigo 3'||x==='codigo2'||x==='codigo3') cc.push(i); });
+      if(ci<0||!cc.length) continue;
+      for(let r=1;r<rows.length;r++){
+        const mla=String(rows[r][ci]||'').trim().toUpperCase(); if(!/^MLA\d+$/.test(mla)) continue; filas++;
+        for(const c of cc){
+          const v=rows[r][c]; if(v==null||v==='') continue;
+          for(const tok of String(v).split(/\s*\+\s*|\s{2,}/)){
+            const k=nc(tok.replace(/\s+x\d+\s*$/i,'')); if(!k||k.length<3) continue;
+            (idx[k]=idx[k]||[]); if(idx[k].indexOf(mla)<0) idx[k].push(mla);
+          }
+        }
+      }
+    }
+    return {ok:true,idx:idx,filas:filas};
+  }
   return {ok:false,error:'op desconocida'};
 }
 process.on('message',function(task){
@@ -17489,6 +17512,18 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const fmHist = () => { try { return JSON.parse(fs.readFileSync(fmHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
   const fmCuenta = (id) => (loadDB().ml_accounts || []).find(a => String(a.id) === String(id));
   const fmErr = (e) => { const d = e && e.response && e.response.data; return (d && (d.message || d.error || (d.cause && d.cause[0] && d.cause[0].message))) || (e && e.message) || String(e) };
+  // índice código -> MLAs desde LISTADOS_TODOS (Drive), guardado en disco y renovado cada 6 h (o con ?refrescar=1)
+  const fmIdxPath = () => path.join(DATA_DIR, 'fotos_ml_indice.json');
+  let _fmIdx = null, _fmIdxCorriendo = null;
+  async function fmIndice(forzar) {
+    if (!_fmIdx) { try { _fmIdx = JSON.parse(fs.readFileSync(fmIdxPath(), 'utf8')) } catch (e) { } }
+    const viejo = !_fmIdx || (Date.now() - (_fmIdx.t || 0)) > 6 * 3600e3;
+    if (forzar || viejo) {
+      if (!_fmIdxCorriendo) _fmIdxCorriendo = _runDriveWorker({ op: 'indice' }).then(r => { if (!r || !r.ok) throw new Error((r && r.error) || 'sin respuesta'); _fmIdx = { t: Date.now(), idx: r.idx, filas: r.filas }; try { fs.writeFileSync(fmIdxPath(), JSON.stringify(_fmIdx)) } catch (e) { } return _fmIdx }).finally(() => { _fmIdxCorriendo = null });
+      if (!_fmIdx || forzar) await _fmIdxCorriendo; else _fmIdxCorriendo.catch(() => { });   // viejo: se usa el que hay y se renueva de fondo
+    }
+    return _fmIdx;
+  }
   const fmCampos = 'id,seller_id,title,thumbnail,secure_thumbnail,pictures,status,catalog_listing,variations,seller_custom_field,permalink,price,available_quantity';
   async function fmItems(ids, token) {
     const out = [];
@@ -17511,8 +17546,23 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const u = new URL(req.url, 'http://x');
     const q = (u.searchParams.get('q') || '').trim(), cid = u.searchParams.get('cuenta') || 'all';
     const accs = (loadDB().ml_accounts || []).filter(a => cid === 'all' || String(a.id) === String(cid));
-    const mlas = (q.toUpperCase().match(/MLA-?\d{6,}/g) || []).map(x => x.replace('-', ''));
+    let mlas = (q.toUpperCase().match(/MLA-?\d{6,}/g) || []).map(x => x.replace('-', ''));
     const out = [], errores = [];
+    // búsqueda por CÓDIGO de proveedor (ej. 42473/10): se usa el índice del LISTADOS_TODOS
+    if (!mlas.length && q && !/\s/.test(q.trim()) && /\d/.test(q)) {
+      try { const I = await fmIndice(); const k = q.trim().toUpperCase().replace(/_[A-Z]+$/, ''); mlas = (I.idx[k] || []).slice(0, 200); if (!mlas.length) errores.push('El código ' + q + ' no está en LISTADOS_TODOS'); }
+      catch (e) { errores.push('No pude leer LISTADOS_TODOS: ' + fmErr(e)) }
+      if (!mlas.length) return sendJSON(res, 200, { publicaciones: [], errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
+    }
+    if (mlas.length) {   // por MLA: se leen una sola vez y se asignan a su cuenta por vendedor
+      const porSeller = new Map(accs.map(a => [String(a.seller_id), a]));
+      let items = [];
+      for (const acc of accs) { try { const token = await getValidToken(acc); items = await fmItems([...new Set(mlas)], token); break } catch (e) { errores.push(acc.name + ': ' + fmErr(e)) } }
+      for (const it of items) { const acc = porSeller.get(String(it.seller_id)); if (acc) out.push(fmResumen(it, acc)) }
+      if (items.length && !out.length) errores.push(cid === 'all' ? 'Esas publicaciones no son de tus cuentas' : 'Esas publicaciones no son de esa cuenta');
+      out.sort((a, b) => String(a.cuenta).localeCompare(String(b.cuenta)));
+      return sendJSON(res, 200, { publicaciones: out, errores: items.length ? [] : errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
+    }
     await Promise.all(accs.map(async acc => {
       let token; try { token = await getValidToken(acc) } catch (e) { errores.push(acc.name + ': sin token'); return }
       try {
