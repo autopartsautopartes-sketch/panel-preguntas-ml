@@ -397,6 +397,23 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
 .prep-tab:hover:not(.active){border-color:var(--ac-brand)!important;color:var(--ac-brand)!important;background:var(--ac-brand-soft)!important;}
 
   </style>
+<style>
+.dcan{display:grid;grid-template-columns:140px repeat(5,minmax(0,1fr));gap:10px;align-items:stretch;margin-bottom:10px}
+.dcan-t{display:flex;align-items:center;font-weight:800;font-size:14px}
+.dcan .dcan-c{padding:10px 14px;min-width:0;min-height:0!important}.dcan .value{overflow-wrap:anywhere}
+.dcan .v-n{font-size:20px}.dcan .v-m{font-size:17px}.dcan.tot .v-n{font-size:24px}.dcan.tot .v-m{font-size:20px}
+.dcan.tot{border-top:2px solid #2d3277;padding-top:10px}
+@media (max-width:760px){
+  .dcan{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;background:#fff;border:1px solid #e6e8ee;border-radius:12px;padding:10px;margin-bottom:10px}
+  .dcan.tot{border:2px solid #2d3277;padding-top:10px}
+  .dcan .dcan-t{grid-column:1/-1;border:0!important;padding:0!important;font-size:15px}
+  .dcan .dcan-c{padding:6px 8px;border-radius:8px!important;box-shadow:none!important;background:#f7f8fb!important;border:0!important;margin:0}
+  .dcan .dcan-c .label{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 0 2px}
+  .dcan .dcan-plata{grid-column:span 3;flex-direction:row!important;justify-content:space-between!important;align-items:center;gap:8px}.dcan .dcan-plata .label{margin:0}
+  .dcan .v-n,.dcan.tot .v-n{font-size:18px}.dcan .v-m,.dcan.tot .v-m{font-size:16px}
+  .dcan .dcan-c:nth-child(2){order:1}.dcan .dcan-c:nth-child(4){order:2}.dcan .dcan-c:nth-child(6){order:3}.dcan .dcan-c:nth-child(3){order:4}.dcan .dcan-c:nth-child(5){order:5}
+}
+</style>
 </head>
 <body spellcheck="true">
 <!-- LOGIN -->
@@ -3680,13 +3697,13 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     const fGan = g => g == null ? '<span style="color:#999">…</span>' : `<span style="color:${(Number(g.ganancia) || 0) < 0 ? '#e74c3c' : '#27ae60'}">${_fmtMoneyAR(Number(g.ganancia) || 0)}</span>`;
     const fMar = g => { if (g == null) return '<span style="color:#999">…</span>'; if (g.margin == null) return '<span style="color:#999">s/d</span>'; const m = Math.round(g.margin * 10) / 10; return `<span style="color:${m < 0 ? '#e74c3c' : '#8e44ad'}">${m.toLocaleString('es-AR')}%</span>` };
     const fila = (titulo, color, v, d, u, g, total) => `
-      <div style="display:grid;grid-template-columns:140px repeat(5,minmax(0,1fr));gap:10px;align-items:stretch;margin-bottom:10px">
-        <div style="display:flex;align-items:center;font-weight:800;color:${color};font-size:14px;${total ? 'border-top:2px solid #2d3277;padding-top:6px' : ''}">${titulo}</div>
-        <div class="stat-card" style="padding:10px 14px"><div class="label">Ventas</div><div class="value" style="color:#3483fa;font-size:${total ? 24 : 20}px">${v}</div></div>
-        <div class="stat-card" style="padding:10px 14px"><div class="label">Dinero transaccionado</div><div class="value" style="color:#27ae60;font-size:${total ? 20 : 17}px">$ ${Number(d).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</div></div>
-        <div class="stat-card" style="padding:10px 14px"><div class="label">Unidades</div><div class="value" style="color:#f5a623;font-size:${total ? 24 : 20}px">${u}</div></div>
-        <div class="stat-card" style="padding:10px 14px"><div class="label">Ganancia real</div><div class="value" style="font-size:${total ? 20 : 17}px">${fGan(g)}</div></div>
-        <div class="stat-card" style="padding:10px 14px"><div class="label">Margen %</div><div class="value" style="font-size:${total ? 24 : 20}px">${fMar(g)}</div></div>
+      <div class="dcan${total ? ' tot' : ''}">
+        <div class="dcan-t" style="color:${color}">${titulo}</div>
+        <div class="stat-card dcan-c"><div class="label">Ventas</div><div class="value v-n" style="color:#3483fa">${v}</div></div>
+        <div class="stat-card dcan-c dcan-plata"><div class="label">Dinero transaccionado</div><div class="value v-m" style="color:#27ae60">$ ${Number(d).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</div></div>
+        <div class="stat-card dcan-c"><div class="label">Unidades</div><div class="value v-n" style="color:#f5a623">${u}</div></div>
+        <div class="stat-card dcan-c dcan-plata"><div class="label">Ganancia real</div><div class="value v-m">${fGan(g)}</div></div>
+        <div class="stat-card dcan-c"><div class="label">Margen %</div><div class="value v-n">${fMar(g)}</div></div>
       </div>`;
     return fila('Mercado Libre', '#2d3277', sum(ml, 'sales'), sum(ml, 'revenue'), sum(ml, 'units'), gan('ml'))
       + fila('Tienda web', '#c8102e', sum(web, 'sales'), sum(web, 'revenue'), sum(web, 'units'), gan('web'))
