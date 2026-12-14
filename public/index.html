@@ -3668,10 +3668,35 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         </div>`;
       }).join('') + '</div>';
   }
+  // Ventas del día separadas por canal: Mercado Libre, Tienda web y Total (ganancia y margen de cada uno por separado)
+  let _dashStatsUlt = null;
+  function _dashCanalesHTML(stats) {
+    if (stats) _dashStatsUlt = stats; stats = _dashStatsUlt; if (!stats) return '';
+    const cuentas = stats.sales_by_account || [];
+    const sum = (L, k) => L.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+    const ml = cuentas.filter(x => !x.tienda), web = cuentas.filter(x => x.tienda);
+    const C = (_dashGan && _dashGan.canales) || null;
+    const gan = k => { if (!_dashGan) return null; if (k === 'total') return { ganancia: _dashGan.ganancia, margin: _dashGan.margin }; return (C && C[k]) || { ganancia: 0, margin: null } };
+    const fGan = g => g == null ? '<span style="color:#999">…</span>' : `<span style="color:${(Number(g.ganancia) || 0) < 0 ? '#e74c3c' : '#27ae60'}">${_fmtMoneyAR(Number(g.ganancia) || 0)}</span>`;
+    const fMar = g => { if (g == null) return '<span style="color:#999">…</span>'; if (g.margin == null) return '<span style="color:#999">s/d</span>'; const m = Math.round(g.margin * 10) / 10; return `<span style="color:${m < 0 ? '#e74c3c' : '#8e44ad'}">${m.toLocaleString('es-AR')}%</span>` };
+    const fila = (titulo, color, v, d, u, g, total) => `
+      <div style="display:grid;grid-template-columns:140px repeat(5,minmax(0,1fr));gap:10px;align-items:stretch;margin-bottom:10px">
+        <div style="display:flex;align-items:center;font-weight:800;color:${color};font-size:14px;${total ? 'border-top:2px solid #2d3277;padding-top:6px' : ''}">${titulo}</div>
+        <div class="stat-card" style="padding:10px 14px"><div class="label">Ventas</div><div class="value" style="color:#3483fa;font-size:${total ? 24 : 20}px">${v}</div></div>
+        <div class="stat-card" style="padding:10px 14px"><div class="label">Dinero transaccionado</div><div class="value" style="color:#27ae60;font-size:${total ? 20 : 17}px">$ ${Number(d).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</div></div>
+        <div class="stat-card" style="padding:10px 14px"><div class="label">Unidades</div><div class="value" style="color:#f5a623;font-size:${total ? 24 : 20}px">${u}</div></div>
+        <div class="stat-card" style="padding:10px 14px"><div class="label">Ganancia real</div><div class="value" style="font-size:${total ? 20 : 17}px">${fGan(g)}</div></div>
+        <div class="stat-card" style="padding:10px 14px"><div class="label">Margen %</div><div class="value" style="font-size:${total ? 24 : 20}px">${fMar(g)}</div></div>
+      </div>`;
+    return fila('Mercado Libre', '#2d3277', sum(ml, 'sales'), sum(ml, 'revenue'), sum(ml, 'units'), gan('ml'))
+      + fila('Tienda web', '#c8102e', sum(web, 'sales'), sum(web, 'revenue'), sum(web, 'units'), gan('web'))
+      + fila('Total', '#111', stats.sales_today, stats.revenue_today, stats.units_sold_today, gan('total'), true);
+  }
   function applyDashGan() {
     const gv = document.getElementById('dashGanVal'); if (gv) gv.innerHTML = _dashGanValHTML();
     const mv = document.getElementById('dashMargenVal'); if (mv) mv.innerHTML = _dashMargenValHTML();
     const ul = document.getElementById('dashUltimas'); if (ul) ul.innerHTML = _dashUltimasHTML();
+    const dc = document.getElementById('dashCanales'); if (dc) dc.innerHTML = _dashCanalesHTML();
   }
   // force=true → le pedimos al server que RECALCULE ya (lo usamos cuando detectamos un movimiento
   // en ventas). Sin force, es una lectura barata del último valor cacheado. Se llama cada 30s junto
@@ -3693,13 +3718,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   function dashTopStatsInner(stats) {
     const salesHTML = stats.can_view_dashboard ? `
         <h3 style="margin:24px 0 12px;color:#2d3277">Ventas del día</h3>
-        <div class="stats">
-          <div class="stat-card"><div class="label">Ventas hoy</div><div class="value" style="color:#3483fa">${stats.sales_today}</div></div>
-          <div class="stat-card"><div class="label">Dinero transaccionado</div><div class="value" style="color:#27ae60;font-size:22px">$ ${Number(stats.revenue_today).toLocaleString('es-AR', {minimumFractionDigits:2})}</div></div>
-          <div class="stat-card"><div class="label">Unidades vendidas</div><div class="value" style="color:#f5a623">${stats.units_sold_today}</div></div>
-          <div class="stat-card"><div class="label">Ganancia real</div><div class="value" id="dashGanVal" style="font-size:22px">${_dashGanValHTML()}</div></div>
-          <div class="stat-card"><div class="label">Margen %</div><div class="value" id="dashMargenVal" style="color:#8e44ad">${_dashMargenValHTML()}</div></div>
-        </div>
+        <div id="dashCanales">${_dashCanalesHTML(stats)}</div>
         ${stats.web_visitas ? (() => { const w = stats.web_visitas; const conv = w.hoy > 0 ? ((w.ventas_hoy || 0) / w.hoy * 100) : 0; return `
           <div style="margin-top:16px;background:#fff5f5;border:1px solid #f3c6c9;border-radius:10px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px 22px;align-items:center;font-size:13px;color:#555">
             <strong style="color:#c8102e">🌐 Tienda web · tráfico</strong>

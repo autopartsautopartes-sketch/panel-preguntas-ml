@@ -12297,7 +12297,15 @@ function registerAds(deps) {
           .sort((a, b) => _ts(b) - _ts(a))
           .slice(0, 3)
           .map(s => ({ date: s.datetime || s.date, account: s.account_name || '', title: s.title || '', price: s.revenue || 0, marginPct: s.known ? s.marginPct : null, known: !!s.known }));
-        _dashGanCache = { date, ts: Date.now(), payload: { ganancia: totals.ganancia || 0, margin: (totals.margin != null ? totals.margin : null), conocidas: totals.conocidas || 0, sin_costo: totals.sinCosto || 0, ultimas } };
+        // por canal (Mercado Libre / Tienda web) para que no se mezclen ganancias ni márgenes
+        const canales = {};
+        for (const s of (sales || [])) {
+          const k = s.es_tienda ? 'web' : (s.account_id === 'local' ? 'local' : 'ml');
+          const c = canales[k] || (canales[k] = { ganancia: 0, factConocida: 0, conocidas: 0, sin_costo: 0 });
+          if (s.known && s.net != null) { c.ganancia += Number(s.net) || 0; c.factConocida += Number(s.revenue) || 0; c.conocidas++ } else c.sin_costo++;
+        }
+        for (const c of Object.values(canales)) c.margin = c.factConocida > 0 ? (c.ganancia / c.factConocida) * 100 : null;
+        _dashGanCache = { date, ts: Date.now(), payload: { ganancia: totals.ganancia || 0, margin: (totals.margin != null ? totals.margin : null), conocidas: totals.conocidas || 0, sin_costo: totals.sinCosto || 0, ultimas, canales } };
         _dashGanLastRefresh = Date.now();
       } catch (e) { /* dejamos el cache anterior; se reintenta en la próxima carga */ }
       finally { _dashGanRefreshing = false; }
