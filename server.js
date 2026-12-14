@@ -17548,45 +17548,36 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const accs = (loadDB().ml_accounts || []).filter(a => cid === 'all' || String(a.id) === String(cid));
     let mlas = (q.toUpperCase().match(/MLA-?\d{6,}/g) || []).map(x => x.replace('-', ''));
     const out = [], errores = [];
-    // búsqueda por CÓDIGO de proveedor (ej. 42473/10): se usa el índice del LISTADOS_TODOS
-    if (!mlas.length && q && !/\s/.test(q.trim()) && /\d/.test(q)) {
-      try { const I = await fmIndice(); const k = q.trim().toUpperCase().replace(/_[A-Z]+$/, ''); mlas = (I.idx[k] || []).slice(0, 200); if (!mlas.length) errores.push('El código ' + q + ' no está en LISTADOS_TODOS'); }
-      catch (e) { errores.push('Todavía no tengo el LISTADOS_TODOS: subilo con el botón «Cargar LISTADOS_TODOS».') }
-      if (!mlas.length) return sendJSON(res, 200, { publicaciones: [], errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
+    // Mismo motor que "Actualizar": MLA directo · SKU (código + variantes _D, _I, _DM…) · título por palabras.
+    // Además, si se cargó LISTADOS_TODOS, se suman los MLAs que tienen ese código en el listado.
+    const esCodigo = q && !/\s/.test(q) && /\d/.test(q) && !mlas.length;
+    if (esCodigo && _fmIdx === null) { try { _fmIdx = JSON.parse(fs.readFileSync(fmIdxPath(), 'utf8')) } catch (e) { _fmIdx = undefined } }
+    if (esCodigo && _fmIdx && _fmIdx.idx) { const k = q.toUpperCase().replace(/_[A-Z]+$/, ''); mlas = (_fmIdx.idx[k] || []).slice(0, 300) }
+    const normT = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const palabras = esCodigo || !q ? [] : normT(q).split(' ').filter(w => w.length >= 2);
+    const tituloOk = t => { const n = ' ' + normT(t) + ' '; return palabras.every(w => n.includes(' ' + w + ' ')) };
+    const porSeller = new Map(accs.map(a => [String(a.seller_id), a]));
+    const agregar = (items, accFijo) => { for (const it of items) { if (!it || it.status === 'closed') continue; const acc = accFijo && String(it.seller_id) === String(accFijo.seller_id) ? accFijo : porSeller.get(String(it.seller_id)); if (acc && (!palabras.length || tituloOk(it.title))) out.push(fmResumen(it, acc)) } };
+    if (mlas.length) {   // por MLA (escritos o del listado): se leen una sola vez y se asignan a su cuenta
+      for (const acc of accs) { try { const token = await getValidToken(acc); agregar(await fmItems([...new Set(mlas)], token)); break } catch (e) { errores.push(acc.name + ': ' + fmErr(e)) } }
     }
-    if (mlas.length) {   // por MLA: se leen una sola vez y se asignan a su cuenta por vendedor
-      const porSeller = new Map(accs.map(a => [String(a.seller_id), a]));
-      let items = [];
-      for (const acc of accs) { try { const token = await getValidToken(acc); items = await fmItems([...new Set(mlas)], token); break } catch (e) { errores.push(acc.name + ': ' + fmErr(e)) } }
-      for (const it of items) { const acc = porSeller.get(String(it.seller_id)); if (acc) out.push(fmResumen(it, acc)) }
-      if (items.length && !out.length) errores.push(cid === 'all' ? 'Esas publicaciones no son de tus cuentas' : 'Esas publicaciones no son de esa cuenta');
-      out.sort((a, b) => String(a.cuenta).localeCompare(String(b.cuenta)));
-      return sendJSON(res, 200, { publicaciones: out, errores: items.length ? [] : errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
-    }
-    await Promise.all(accs.map(async acc => {
+    if (q && !(/^MLA/i.test(q) && mlas.length)) await Promise.all(accs.map(async acc => {
       let token; try { token = await getValidToken(acc) } catch (e) { errores.push(acc.name + ': sin token'); return }
       try {
-        let ids = [];
-        if (mlas.length) ids = mlas;
-        else {
-          const params = { limit: 50 };
-          if (q) { params.q = q; }
-          const r1 = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, params);
-          ids = r1.results || [];
-          if (q && !ids.length) {   // probar como SKU
-            const r2 = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, { seller_sku: q, limit: 50 }).catch(() => ({}));
-            ids = r2.results || [];
-          }
+        const ids = new Set(), U = `https://api.mercadolibre.com/users/${acc.seller_id}/items/search`;
+        if (esCodigo) {   // SKU: el código y sus variantes con sufijo
+          const terms = [q]; if (!q.includes('_')) ['_D', '_I', '_DM', '_IM', '_DER', '_IZQ', '_T', '_TD', '_TI', '_O', '_1', '_2', '_3', '_A', '_B', '_C'].forEach(x => terms.push(q + x));
+          await Promise.all(terms.map(t => mlGet(U, token, { seller_sku: t, limit: 200 }).then(r => (r.results || []).forEach(id => ids.add(id))).catch(() => { })));
+        } else if (palabras.length) {   // título: la palabra más distintiva trae candidatos; después se exige que estén TODAS
+          const qw = palabras.filter(w => w.length >= 3 && /[a-z]/.test(w)); const usar = qw.length ? qw : palabras;
+          const sets = await Promise.all(usar.map(async w => { const S = new Set(); for (const st of ['active', 'paused']) { let off = 0; for (let k = 0; k < 10; k++) { const r = await mlGet(U, token, { q: w, status: st, limit: 100, offset: off }).catch(() => null); if (!r) break; (r.results || []).forEach(id => S.add(id)); off += (r.results || []).length; if (!(r.results || []).length || off >= (r.paging?.total || 0)) break } } return S }));
+          const no0 = sets.filter(x => x.size); if (no0.length) { let base = no0[0]; for (const x of no0) if (x.size < base.size) base = x; base.forEach(id => ids.add(id)) }
         }
-        if (!ids.length) return;
-        const items = await fmItems(ids, token);
-        for (const it of items) if (String(it.seller_id || acc.seller_id) && (!mlas.length || true)) {
-          // con MLA: solo los que son de esta cuenta
-          if (mlas.length && it.seller_id && String(it.seller_id) !== String(acc.seller_id)) continue;
-          out.push(fmResumen(it, acc));
-        }
+        const ya = new Set(out.map(x => x.id)); const faltan = [...ids].filter(id => !ya.has(id));
+        if (faltan.length) agregar(await fmItems(faltan.slice(0, 300), token), acc);
       } catch (e) { errores.push(acc.name + ': ' + fmErr(e)) }
     }));
+    if (esCodigo && !(_fmIdx && _fmIdx.idx) && !out.length) errores.push('No hay publicaciones con ese SKU. Para buscar también por el código del LISTADOS_TODOS, cargalo con el botón.');
     // con MLA puede venir repetido si la consulta no filtra por vendedor: quedarse con uno
     const vistos = new Set(); const lista = out.filter(x => !vistos.has(x.id) && vistos.add(x.id));
     sendJSON(res, 200, { publicaciones: lista, errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
