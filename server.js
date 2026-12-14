@@ -17510,7 +17510,10 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const fmAdmin = (req) => { const s = requireAuth(req); return s && s.role === 'admin' ? s : null; };
   const fmHistPath = () => path.join(DATA_DIR, 'fotos_ml_historial.json');
   const fmHist = () => { try { return JSON.parse(fs.readFileSync(fmHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
-  const fmCuenta = (id) => (loadDB().ml_accounts || []).find(a => String(a.id) === String(id));
+  // cuentas que no se usan más: sus publicaciones no aparecen en Fotos ML
+  const FM_INACTIVAS = ['AUTOCHAPAUTOPARTES'];
+  const fmCuentas = () => (loadDB().ml_accounts || []).filter(a => !FM_INACTIVAS.includes(String(a.name || '').trim().toUpperCase()));
+  const fmCuenta = (id) => fmCuentas().find(a => String(a.id) === String(id));
   const fmErr = (e) => { const d = e && e.response && e.response.data; const m = (d && (d.message || d.error || (d.cause && d.cause[0] && d.cause[0].message))) || (e && e.message) || String(e); if (/under_review/.test(m)) return 'Está en revisión de Mercado Libre: no se puede modificar hasta que termine la revisión'; if (/Resource deprecated/i.test(m)) return 'Mercado Libre no deja hacer esa búsqueda en esta cuenta'; return m };
   // índice código -> MLAs desde LISTADOS_TODOS (Drive), guardado en disco y renovado cada 6 h (o con ?refrescar=1)
   const fmIdxPath = () => path.join(DATA_DIR, 'fotos_ml_indice.json');
@@ -17545,7 +17548,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const u = new URL(req.url, 'http://x');
     const q = (u.searchParams.get('q') || '').trim(), cid = u.searchParams.get('cuenta') || 'all';
-    const accs = (loadDB().ml_accounts || []).filter(a => cid === 'all' || String(a.id) === String(cid));
+    const accs = fmCuentas().filter(a => cid === 'all' || String(a.id) === String(cid));
     let mlas = (q.toUpperCase().match(/MLA-?\d{6,}/g) || []).map(x => x.replace('-', ''));
     const out = [], errores = [];
     // Mismo motor que "Actualizar": MLA directo · SKU (código + variantes _D, _I, _DM…) · título por palabras.
@@ -17580,7 +17583,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (esCodigo && !(_fmIdx && _fmIdx.idx) && !out.length) errores.push('No hay publicaciones con ese SKU. Para buscar también por el código del LISTADOS_TODOS, cargalo con el botón.');
     // con MLA puede venir repetido si la consulta no filtra por vendedor: quedarse con uno
     const vistos = new Set(); const lista = out.filter(x => !vistos.has(x.id) && vistos.add(x.id));
-    sendJSON(res, 200, { publicaciones: lista, errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
+    sendJSON(res, 200, { publicaciones: lista, errores, cuentas: fmCuentas().map(a => ({ id: a.id, nombre: a.name })) });
   });
 
   // Subir LISTADOS_TODOS.xlsx desde la PC para armar el índice código -> MLAs
