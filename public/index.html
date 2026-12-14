@@ -10954,7 +10954,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
 
 
   // ==================== FOTOS ML: elegir publicaciones y ponerles fotos desde la PC ====================
-  var _fm = { lista: [], sel: new Set(), fotos: [], cuentas: [], cuenta: 'all', q: '', modo: 'reemplazar', hechos: {}, corriendo: false };
+  var _fm = { lista: [], sel: new Set(), fotos: [], quitar: {}, cuentas: [], cuenta: 'all', q: '', modo: 'reemplazar', hechos: {}, corriendo: false };
   // las miniaturas de ML se sirven por el proxy del panel (/img), igual que en el resto del panel
   function _fmEsc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   async function loadFotosML() {
@@ -10971,7 +10971,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       .fm-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.fm-top select,.fm-top input{padding:9px 10px;border:1px solid #e5e7eb;border-radius:9px;font:inherit}.fm-top input{flex:1;min-width:220px}
       .fm-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:16px;align-items:start}@media(max-width:900px){.fm-grid{grid-template-columns:1fr}}
       .fm-it{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #e9ecf2;border-radius:12px;padding:10px;margin-bottom:8px;cursor:pointer}.fm-it.on{border-color:#3483fa;box-shadow:0 0 0 2px #3483fa33}.fm-it.dis{opacity:.55;cursor:default}
-      .fm-it input{margin-top:4px;width:18px;height:18px}.fm-th{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}.fm-th img{width:46px;height:46px;object-fit:contain;border:1px solid #eee;border-radius:6px;background:#fff}
+      .fm-it input{margin-top:4px;width:18px;height:18px}.fm-th{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}.fm-th img{width:64px;height:64px;object-fit:contain;border:1px solid #eee;border-radius:6px;background:#fff;display:block}.fm-p{position:relative;cursor:pointer}.fm-p b{position:absolute;top:-6px;right:-6px;background:#fff;border:1px solid #ddd;border-radius:99px;width:20px;height:20px;font-size:11px;display:grid;place-items:center;color:#c0392b}.fm-p.q img{opacity:.3;outline:2px solid #c0392b}.fm-p.q b{background:#c0392b;color:#fff;border-color:#c0392b}
       .fm-t{font-weight:700;font-size:13.5px;color:#1f2937}.fm-m{font-size:12px;color:#6b7280}.fm-ok{color:#12805C;font-weight:700;font-size:12px}.fm-er{color:#c0392b;font-weight:700;font-size:12px}
       .fm-box{background:#fff;border:1px solid #e9ecf2;border-radius:14px;padding:14px;position:sticky;top:12px}
       .fm-drop{border:2px dashed #c7cdd8;border-radius:12px;padding:18px;text-align:center;color:#6b7280;cursor:pointer}.fm-drop.over{border-color:#3483fa;background:#eef5ff}
@@ -10992,16 +10992,16 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     <div class="fm-grid">
       <div id="fmLista">${_fm.lista.length ? _fm.lista.map(_fmItemHTML).join('') : `<div class="empty" style="padding:30px"><p>${_fm.buscado ? 'No encontré publicaciones con esa búsqueda.' : 'Buscá por MLA (podés pegar varios), SKU o texto.'}</p></div>`}</div>
       <div class="fm-box">
-        <h3 style="margin:0 0 8px;font-size:15px">Fotos nuevas</h3>
+        <h3 style="margin:0 0 4px;font-size:15px">Fotos nuevas</h3><p style="margin:0 0 8px;font-size:12px;color:#6b7280">Para eliminar fotos que ya tiene una publicación, tocá la ✕ de esa foto en la lista.</p>
         <div class="fm-drop" id="fmDrop">📷 Arrastrá las fotos acá o <u>tocá para elegirlas</u><br><small>JPG, PNG o WEBP · hasta 12</small></div>
         <input type="file" id="fmFile" accept="image/*" multiple hidden>
         <div class="fm-fotos">${_fm.fotos.map((f, i) => `<div class="fm-f"><span class="n">${i + 1}</span><img src="${f.url}"><div class="ac"><button data-fmv="${i}" title="Mover antes">◀</button><button data-fmx="${i}" title="Quitar">✕</button><button data-fmn="${i}" title="Mover después">▶</button></div></div>`).join('')}</div>
         <div class="fm-modo">
-          <label><input type="radio" name="fmModo" value="reemplazar" ${_fm.modo === 'reemplazar' ? 'checked' : ''}><span><strong>Reemplazar todas</strong><br><small>Quedan solo estas fotos, en este orden.</small></span></label>
+          <label><input type="radio" name="fmModo" value="reemplazar" ${_fm.modo === 'reemplazar' ? 'checked' : ''}><span><strong>Reemplazar todas</strong><br><small>Quedan solo las fotos nuevas, en este orden.</small></span></label>
           <label><input type="radio" name="fmModo" value="principal" ${_fm.modo === 'principal' ? 'checked' : ''}><span><strong>Poner primero</strong><br><small>Estas van adelante y las de antes quedan después.</small></span></label>
           <label><input type="radio" name="fmModo" value="agregar" ${_fm.modo === 'agregar' ? 'checked' : ''}><span><strong>Agregar al final</strong><br><small>Se suman después de las que ya tiene.</small></span></label>
         </div>
-        <button class="fm-btn" id="fmAplicar" ${!selN || !_fm.fotos.length || _fm.corriendo ? 'disabled' : ''}>${_fm.corriendo ? 'Aplicando…' : `Aplicar a ${selN} publicaci${selN === 1 ? 'ón' : 'ones'}`}</button>
+        <button class="fm-btn" id="fmAplicar" ${!selN || (!_fm.fotos.length && ![..._fm.sel].some(id => _fm.quitar[id] && _fm.quitar[id].size)) || _fm.corriendo ? 'disabled' : ''}>${_fm.corriendo ? 'Aplicando…' : `Aplicar a ${selN} publicaci${selN === 1 ? 'ón' : 'ones'}`}</button>
         <div class="fm-log" id="fmLog">${_fm.log || ''}</div>
       </div>
     </div>`;
@@ -11012,6 +11012,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     if ($q('fmTodas')) $q('fmTodas').onclick = () => { if (_fm.sel.size) _fm.sel.clear(); else _fm.lista.filter(x => !x.catalogo).forEach(x => _fm.sel.add(x.id)); _fmPintar() };
     $q('fmLista').onclick = e => {
       const d = e.target.closest('[data-fmdes]'); if (d) { e.stopPropagation(); return _fmDeshacer(d.dataset.fmdes) }
+      const q = e.target.closest('[data-fmq]'); if (q) { const [iid, pid] = q.dataset.fmq.split('|'); const x0 = _fm.lista.find(y => y.id === iid); if (!x0 || x0.catalogo) return; const S = _fm.quitar[iid] || (_fm.quitar[iid] = new Set()); S.has(pid) ? S.delete(pid) : S.add(pid); if (S.size) _fm.sel.add(iid); _fmPintar(); return }
       if (e.target.closest('a')) return;
       const it = e.target.closest('[data-fmi]'); if (!it) return; const x = _fm.lista.find(y => y.id === it.dataset.fmi); if (!x || x.catalogo) return;
       _fm.sel.has(x.id) ? _fm.sel.delete(x.id) : _fm.sel.add(x.id); _fmPintar();
@@ -11041,7 +11042,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         <div class="fm-m">${x.id} · ${_fmEsc(x.cuenta)}${x.sku ? ' · SKU ' + _fmEsc(x.sku) : ''} · ${x.estado === 'active' ? 'activa' : _fmEsc(x.estado)} · ${x.fotos.length} foto${x.fotos.length !== 1 ? 's' : ''}${x.variaciones ? ' · ' + x.variaciones + ' variaciones' : ''} · <a href="${x.link}" target="_blank" rel="noopener">ver</a></div>
         ${x.catalogo ? '<div class="fm-er">Publicación de catálogo: las fotos las pone Mercado Libre.</div>' : ''}
         ${h ? (h.ok ? `<div class="fm-ok">✓ Fotos cambiadas · <a href="#" data-fmdes="${x.id}">Deshacer</a></div>` : `<div class="fm-er">✗ ${_fmEsc(h.error)}</div>`) : ''}
-        <div class="fm-th">${x.fotos.slice(0, 12).map(f => `<img src="/img?u=${encodeURIComponent(f.url)}" loading="lazy">`).join('')}</div>
+        <div class="fm-th">${x.fotos.slice(0, 12).map(f => { const q = _fm.quitar[x.id] && _fm.quitar[x.id].has(String(f.id)); return `<span class="fm-p ${q ? 'q' : ''}" data-fmq="${x.id}|${f.id}" title="${q ? 'Se va a eliminar: tocá para dejarla' : 'Tocá para eliminar esta foto'}"><img src="/img?u=${encodeURIComponent(f.url)}" loading="lazy"><b>✕</b></span>` }).join('')}</div>
+        ${(_fm.quitar[x.id] && _fm.quitar[x.id].size) ? `<div class="fm-er" style="font-weight:600">Se van a eliminar ${_fm.quitar[x.id].size} foto${_fm.quitar[x.id].size > 1 ? 's' : ''}</div>` : ''}
       </div></div>`;
   }
   async function _fmBuscar() {
@@ -11068,8 +11070,10 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     _fmPintar();
   }
   async function _fmAplicar() {
-    const items = _fm.lista.filter(x => _fm.sel.has(x.id) && !x.catalogo); if (!items.length || !_fm.fotos.length) return;
-    const txt = { reemplazar: 'REEMPLAZAR todas las fotos', principal: 'poner estas fotos PRIMERO', agregar: 'AGREGAR estas fotos al final' }[_fm.modo];
+    const items = _fm.lista.filter(x => _fm.sel.has(x.id) && !x.catalogo); if (!items.length) return;
+    const nq = items.reduce((a, x) => a + ((_fm.quitar[x.id] && _fm.quitar[x.id].size) || 0), 0);
+    if (!_fm.fotos.length && !nq) return;
+    const txt = !_fm.fotos.length ? `ELIMINAR ${nq} foto${nq > 1 ? 's' : ''}` : ({ reemplazar: 'REEMPLAZAR todas las fotos por las nuevas', principal: 'poner las fotos nuevas PRIMERO', agregar: 'AGREGAR las fotos nuevas al final' }[_fm.modo] + (nq && _fm.modo !== 'reemplazar' ? ` y eliminar ${nq} foto${nq > 1 ? 's' : ''}` : ''));
     if (!confirm(`¿${txt} en ${items.length} publicaci${items.length === 1 ? 'ón' : 'ones'}?`)) return;
     _fm.corriendo = true; _fm.log = ''; _fmPintar();
     const log = t => { _fm.log = t + '\n' + (_fm.log || ''); const el = document.getElementById('fmLog'); if (el) el.textContent = _fm.log };
@@ -11084,12 +11088,12 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
           if (!r.id) throw new Error(r.error || 'error'); ids.push(r.id);
         } catch (e) { log('✗ ' + e.message) }
       }
-      if (!ids.length) { L.forEach(x => { _fm.hechos[x.id] = { ok: false, error: 'No se pudieron subir las fotos' }; mal++ }); continue }
+      if (_fm.fotos.length && !ids.length) { L.forEach(x => { _fm.hechos[x.id] = { ok: false, error: 'No se pudieron subir las fotos' }; mal++ }); continue }
       for (const x of L) {
         try {
-          const r = await fetch('/api/fotosml/aplicar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta_id: cid, item_id: x.id, fotos: ids, modo: _fm.modo }) }).then(r => r.json());
+          const r = await fetch('/api/fotosml/aplicar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta_id: cid, item_id: x.id, fotos: ids, modo: _fm.modo, quitar: [...(_fm.quitar[x.id] || [])] }) }).then(r => r.json());
           if (!r.ok) throw new Error(r.error || 'error');
-          _fm.hechos[x.id] = { ok: true }; ok++; log(`✓ ${x.id} listo`);
+          _fm.hechos[x.id] = { ok: true }; delete _fm.quitar[x.id]; ok++; log(`✓ ${x.id} listo`);
         } catch (e) { _fm.hechos[x.id] = { ok: false, error: e.message }; mal++; log(`✗ ${x.id}: ${e.message}`) }
       }
     }

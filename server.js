@@ -17566,18 +17566,20 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req);
     const acc = fmCuenta(b.cuenta_id); if (!acc) return sendJSON(res, 400, { error: 'Cuenta inválida' });
-    const nuevas = (b.fotos || []).map(String).filter(Boolean);
-    if (!b.item_id || !nuevas.length) return sendJSON(res, 400, { error: 'Faltan datos' });
+    const nuevas = (b.fotos || []).map(String).filter(Boolean), quitar = new Set((b.quitar || []).map(String));
+    if (!b.item_id || (!nuevas.length && !quitar.size)) return sendJSON(res, 400, { error: 'Faltan datos' });
     try {
       const token = await getValidToken(acc);
       const it = await mlGet(`https://api.mercadolibre.com/items/${b.item_id}`, token, { attributes: 'id,pictures,variations,catalog_listing,seller_id' });
       if (String(it.seller_id) !== String(acc.seller_id)) return sendJSON(res, 400, { error: 'La publicación no es de esa cuenta' });
       if (it.catalog_listing) return sendJSON(res, 400, { error: 'Es una publicación de catálogo: las fotos las pone Mercado Libre' });
       const antes = (it.pictures || []).map(p => p.id);
+      const quedan = antes.filter(x => !quitar.has(String(x)));   // las que se eliminan a mano
       let ids;
-      if (b.modo === 'agregar') ids = [...antes, ...nuevas];
-      else if (b.modo === 'principal') ids = [...nuevas, ...antes.filter(x => !nuevas.includes(x))];
-      else ids = nuevas;
+      if (b.modo === 'reemplazar' && nuevas.length) ids = nuevas;
+      else if (b.modo === 'agregar') ids = [...quedan, ...nuevas];
+      else ids = [...nuevas, ...quedan.filter(x => !nuevas.includes(x))];
+      if (!ids.length) return sendJSON(res, 400, { error: 'La publicación tiene que quedar con al menos una foto' });
       ids = [...new Set(ids)].slice(0, 12);   // ML admite hasta 12 fotos
       const body = { pictures: ids.map(id => ({ id })) };
       if ((it.variations || []).length) body.variations = it.variations.map(v => ({ id: v.id, picture_ids: ids }));
