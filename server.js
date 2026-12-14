@@ -17511,7 +17511,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const fmHistPath = () => path.join(DATA_DIR, 'fotos_ml_historial.json');
   const fmHist = () => { try { return JSON.parse(fs.readFileSync(fmHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
   const fmCuenta = (id) => (loadDB().ml_accounts || []).find(a => String(a.id) === String(id));
-  const fmErr = (e) => { const d = e && e.response && e.response.data; return (d && (d.message || d.error || (d.cause && d.cause[0] && d.cause[0].message))) || (e && e.message) || String(e) };
+  const fmErr = (e) => { const d = e && e.response && e.response.data; const m = (d && (d.message || d.error || (d.cause && d.cause[0] && d.cause[0].message))) || (e && e.message) || String(e); if (/under_review/.test(m)) return 'Está en revisión de Mercado Libre: no se puede modificar hasta que termine la revisión'; if (/Resource deprecated/i.test(m)) return 'Mercado Libre no deja hacer esa búsqueda en esta cuenta'; return m };
   // índice código -> MLAs desde LISTADOS_TODOS (Drive), guardado en disco y renovado cada 6 h (o con ?refrescar=1)
   const fmIdxPath = () => path.join(DATA_DIR, 'fotos_ml_indice.json');
   let _fmIdx = null, _fmIdxCorriendo = null;

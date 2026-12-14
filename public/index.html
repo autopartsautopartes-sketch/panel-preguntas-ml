@@ -11024,12 +11024,12 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       } catch (x) { _fm.log = 'No se pudo cargar el listado: ' + x.message }
       _fmPintar();
     };
-    if ($q('fmTodas')) $q('fmTodas').onclick = () => { if (_fm.sel.size) _fm.sel.clear(); else _fm.lista.filter(x => !x.catalogo).forEach(x => _fm.sel.add(x.id)); _fmPintar() };
+    if ($q('fmTodas')) $q('fmTodas').onclick = () => { if (_fm.sel.size) _fm.sel.clear(); else _fm.lista.filter(x => !_fmBloq(x)).forEach(x => _fm.sel.add(x.id)); _fmPintar() };
     $q('fmLista').onclick = e => {
       const d = e.target.closest('[data-fmdes]'); if (d) { e.stopPropagation(); return _fmDeshacer(d.dataset.fmdes) }
-      const q = e.target.closest('[data-fmq]'); if (q) { const [iid, pid] = q.dataset.fmq.split('|'); const x0 = _fm.lista.find(y => y.id === iid); if (!x0 || x0.catalogo) return; const S = _fm.quitar[iid] || (_fm.quitar[iid] = new Set()); S.has(pid) ? S.delete(pid) : S.add(pid); if (S.size) _fm.sel.add(iid); _fmPintar(); return }
+      const q = e.target.closest('[data-fmq]'); if (q) { const [iid, pid] = q.dataset.fmq.split('|'); const x0 = _fm.lista.find(y => y.id === iid); if (!x0 || _fmBloq(x0)) return; const S = _fm.quitar[iid] || (_fm.quitar[iid] = new Set()); S.has(pid) ? S.delete(pid) : S.add(pid); if (S.size) _fm.sel.add(iid); _fmPintar(); return }
       if (e.target.closest('a')) return;
-      const it = e.target.closest('[data-fmi]'); if (!it) return; const x = _fm.lista.find(y => y.id === it.dataset.fmi); if (!x || x.catalogo) return;
+      const it = e.target.closest('[data-fmi]'); if (!it) return; const x = _fm.lista.find(y => y.id === it.dataset.fmi); if (!x || _fmBloq(x)) return;
       _fm.sel.has(x.id) ? _fm.sel.delete(x.id) : _fm.sel.add(x.id); _fmPintar();
     };
     const drop = $q('fmDrop'), file = $q('fmFile');
@@ -11048,14 +11048,17 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     };
     $q('fmAplicar').onclick = _fmAplicar;
   }
+  // publicaciones que Mercado Libre no deja modificar
+  function _fmBloq(x) { if (x.catalogo) return 'Publicación de catálogo: las fotos las pone Mercado Libre.'; if (x.estado === 'under_review') return 'En revisión de Mercado Libre: no deja cambiar nada hasta que termine la revisión (o la corrijas desde Mercado Libre).'; return '' }
   function _fmItemHTML(x) {
     const h = _fm.hechos[x.id];
-    return `<div class="fm-it ${_fm.sel.has(x.id) ? 'on' : ''} ${x.catalogo ? 'dis' : ''}" data-fmi="${x.id}">
-      <input type="checkbox" ${_fm.sel.has(x.id) ? 'checked' : ''} ${x.catalogo ? 'disabled' : ''} tabindex="-1">
+    const bl = _fmBloq(x);
+    return `<div class="fm-it ${_fm.sel.has(x.id) ? 'on' : ''} ${bl ? 'dis' : ''}" data-fmi="${x.id}">
+      <input type="checkbox" ${_fm.sel.has(x.id) ? 'checked' : ''} ${bl ? 'disabled' : ''} tabindex="-1">
       <div style="flex:1;min-width:0">
         <div class="fm-t">${_fmEsc(x.titulo)}</div>
-        <div class="fm-m">${x.id} · ${_fmEsc(x.cuenta)}${x.sku ? ' · SKU ' + _fmEsc(x.sku) : ''} · ${x.estado === 'active' ? 'activa' : _fmEsc(x.estado)} · ${x.fotos.length} foto${x.fotos.length !== 1 ? 's' : ''}${x.variaciones ? ' · ' + x.variaciones + ' variaciones' : ''} · <a href="${x.link}" target="_blank" rel="noopener">ver</a></div>
-        ${x.catalogo ? '<div class="fm-er">Publicación de catálogo: las fotos las pone Mercado Libre.</div>' : ''}
+        <div class="fm-m">${x.id} · ${_fmEsc(x.cuenta)}${x.sku ? ' · SKU ' + _fmEsc(x.sku) : ''} · ${({ active: 'activa', paused: 'pausada', under_review: 'en revisión', inactive: 'inactiva' })[x.estado] || _fmEsc(x.estado)} · ${x.fotos.length} foto${x.fotos.length !== 1 ? 's' : ''}${x.variaciones ? ' · ' + x.variaciones + ' variaciones' : ''} · <a href="${x.link}" target="_blank" rel="noopener">ver</a></div>
+        ${bl ? `<div class="fm-er">${_fmEsc(bl)}</div>` : ''}
         ${h ? (h.ok ? `<div class="fm-ok">✓ Fotos cambiadas · <a href="#" data-fmdes="${x.id}">Deshacer</a></div>` : `<div class="fm-er">✗ ${_fmEsc(h.error)}</div>`) : ''}
         <div class="fm-th">${x.fotos.slice(0, 12).map(f => { const q = _fm.quitar[x.id] && _fm.quitar[x.id].has(String(f.id)); return `<span class="fm-p ${q ? 'q' : ''}" data-fmq="${x.id}|${f.id}" title="${q ? 'Se va a eliminar: tocá para dejarla' : 'Tocá para eliminar esta foto'}"><img src="/img?u=${encodeURIComponent(f.url)}" loading="lazy"><b>✕</b></span>` }).join('')}</div>
         ${(_fm.quitar[x.id] && _fm.quitar[x.id].size) ? `<div class="fm-er" style="font-weight:600">Se van a eliminar ${_fm.quitar[x.id].size} foto${_fm.quitar[x.id].size > 1 ? 's' : ''}</div>` : ''}
@@ -11085,7 +11088,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     _fmPintar();
   }
   async function _fmAplicar() {
-    const items = _fm.lista.filter(x => _fm.sel.has(x.id) && !x.catalogo); if (!items.length) return;
+    const items = _fm.lista.filter(x => _fm.sel.has(x.id) && !_fmBloq(x)); if (!items.length) return;
     const nq = items.reduce((a, x) => a + ((_fm.quitar[x.id] && _fm.quitar[x.id].size) || 0), 0);
     if (!_fm.fotos.length && !nq) return;
     const txt = !_fm.fotos.length ? `ELIMINAR ${nq} foto${nq > 1 ? 's' : ''}` : ({ reemplazar: 'REEMPLAZAR todas las fotos por las nuevas', principal: 'poner las fotos nuevas PRIMERO', agregar: 'AGREGAR las fotos nuevas al final' }[_fm.modo] + (nq && _fm.modo !== 'reemplazar' ? ` y eliminar ${nq} foto${nq > 1 ? 's' : ''}` : ''));
