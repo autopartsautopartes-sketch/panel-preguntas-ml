@@ -10961,6 +10961,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     const content = document.getElementById('content');
     if (currentUser?.role !== 'admin') { content.innerHTML = '<div class="empty"><p>Solo el administrador puede cambiar fotos.</p></div>'; return; }
     if (!_fm.cuentas.length) { try { const r = await fetch('/api/fotosml/buscar?cuenta=none').then(r => r.json()); _fm.cuentas = r.cuentas || []; } catch (e) {} }
+    try { _fm.listado = await fetch('/api/fotosml/listado').then(r => r.json()) } catch (e) {}
     _fmPintar();
   }
   function _fmPintar() {
@@ -10987,8 +10988,11 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       <select id="fmCuenta"><option value="all">Todas las cuentas</option>${_fm.cuentas.map(c => `<option value="${c.id}" ${String(c.id) === String(_fm.cuenta) ? 'selected' : ''}>${_fmEsc(c.nombre)}</option>`).join('')}</select>
       <input id="fmQ" placeholder="Código de proveedor (ej. 42473/10), MLA o palabras del título" value="${_fmEsc(_fm.q)}">
       <button id="fmBuscar" style="padding:9px 18px;border:0;border-radius:9px;background:#3483fa;color:#fff;font-weight:700;cursor:pointer">Buscar</button>
+      <button id="fmListado" title="Subí el LISTADOS_TODOS.xlsx para buscar por código" style="padding:9px 12px;border:1px solid #e5e7eb;border-radius:9px;background:#fff;font-weight:600;cursor:pointer">📄 Cargar LISTADOS_TODOS</button>
+      <input type="file" id="fmListadoFile" accept=".xlsx" hidden>
       ${_fm.lista.length ? `<button id="fmTodas" style="padding:9px 12px;border:1px solid #e5e7eb;border-radius:9px;background:#fff;font-weight:600;cursor:pointer">${selN ? 'Desmarcar' : 'Marcar todas'}</button>` : ''}
     </div>
+    <div style="font-size:12px;color:#6b7280;margin:-4px 0 12px">${_fm.listado && _fm.listado.t ? `Listado cargado el ${new Date(_fm.listado.t).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${Number(_fm.listado.filas || 0).toLocaleString('es-AR')} publicaciones` : 'Para buscar por código de proveedor, cargá el LISTADOS_TODOS.xlsx (una vez; cuando lo actualices, volvé a cargarlo).'}</div>
     <div class="fm-grid">
       <div id="fmLista">${_fm.lista.length ? _fm.lista.map(_fmItemHTML).join('') : `<div class="empty" style="padding:30px"><p>${_fm.buscado ? 'No encontré publicaciones con esa búsqueda.' : 'Buscá por código de proveedor (como en LISTADOS_TODOS), por MLA (podés pegar varios) o por texto. La primera búsqueda por código tarda un poco porque lee el listado.'}</p></div>`}</div>
       <div class="fm-box">
@@ -11009,6 +11013,17 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     $q('fmCuenta').onchange = e => { _fm.cuenta = e.target.value };
     $q('fmQ').onkeydown = e => { if (e.key === 'Enter') _fmBuscar() };
     $q('fmBuscar').onclick = _fmBuscar;
+    $q('fmListado').onclick = () => $q('fmListadoFile').click();
+    $q('fmListadoFile').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return; const b = $q('fmListado'); b.disabled = true; b.textContent = 'Leyendo listado…';
+      try {
+        const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f) });
+        const r = await fetch('/api/fotosml/listado', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ data }) }).then(r => r.json());
+        if (!r.ok) throw new Error(r.error || 'error');
+        _fm.listado = { t: Date.now(), filas: r.filas }; _fm.log = `✓ Listado cargado: ${r.filas.toLocaleString('es-AR')} publicaciones, ${r.codigos.toLocaleString('es-AR')} códigos.`;
+      } catch (x) { _fm.log = 'No se pudo cargar el listado: ' + x.message }
+      _fmPintar();
+    };
     if ($q('fmTodas')) $q('fmTodas').onclick = () => { if (_fm.sel.size) _fm.sel.clear(); else _fm.lista.filter(x => !x.catalogo).forEach(x => _fm.sel.add(x.id)); _fmPintar() };
     $q('fmLista').onclick = e => {
       const d = e.target.closest('[data-fmdes]'); if (d) { e.stopPropagation(); return _fmDeshacer(d.dataset.fmdes) }

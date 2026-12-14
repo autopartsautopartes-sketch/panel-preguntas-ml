@@ -2898,7 +2898,7 @@ async function _putBytes(buf){
   catch(e){ throw new Error('putCommit: '+((e&&e.message)||e)); }
 }
 async function _main(task){
-  const buf=await _getBytes();
+  const buf=task.file ? require('fs').readFileSync(task.file) : await _getBytes();
   if(task.op==='editListado'){
     const r=editListado(buf,task.edits||[]);
     if(r.updated>0) await _putBytes(r.out);
@@ -2950,7 +2950,7 @@ async function _ensureDriveWorkerFile() {
 async function _runDriveWorker(task) {
   const PURL = process.env.LISTADO_PUENTE_URL;
   const PKEY = process.env.LISTADO_PUENTE_CLAVE;
-  if (!PURL || !PKEY) throw new Error('Falta configurar el puente de Drive (LISTADO_PUENTE_URL y LISTADO_PUENTE_CLAVE en Render).');
+  if ((!PURL || !PKEY) && !task.file) throw new Error('Falta configurar el puente de Drive (LISTADO_PUENTE_URL y LISTADO_PUENTE_CLAVE en Render).');
   await _getVendor('xlsx');                     // asegura vendor_xlsx.js en disco (SheetJS)
   const xlsxPath = _vendorDiskPath('xlsx');
   if (!xlsxPath || !fs.existsSync(xlsxPath)) throw new Error('No pude preparar la librería xlsx (vendor).');
@@ -2960,7 +2960,7 @@ async function _runDriveWorker(task) {
     let settled = false;
     let child;
     try {
-      child = fork(workerPath, [], { env: Object.assign({}, process.env, { XLSX_PATH: xlsxPath, PURL: PURL, PKEY: PKEY }), stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+      child = fork(workerPath, [], { env: Object.assign({}, process.env, { XLSX_PATH: xlsxPath, PURL: PURL || '', PKEY: PKEY || '' }), stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
     } catch (e) { return reject(new Error('No pude iniciar el proceso de edición: ' + ((e && e.message) || e))); }
     const to = setTimeout(() => { if (settled) return; settled = true; try { child.kill('SIGKILL'); } catch (e) {} reject(new Error('La operación en Drive tardó demasiado (timeout).')); }, 300000);
     let stderr = '';
@@ -17517,7 +17517,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   let _fmIdx = null, _fmIdxCorriendo = null;
   async function fmIndice(forzar) {
     if (!_fmIdx) { try { _fmIdx = JSON.parse(fs.readFileSync(fmIdxPath(), 'utf8')) } catch (e) { } }
-    const viejo = !_fmIdx || (Date.now() - (_fmIdx.t || 0)) > 6 * 3600e3;
+    const viejo = !_fmIdx || (!_fmIdx.subido && (Date.now() - (_fmIdx.t || 0)) > 6 * 3600e3);   // si lo subiste a mano, queda ese hasta que subas otro
     if (forzar || viejo) {
       if (!_fmIdxCorriendo) _fmIdxCorriendo = _runDriveWorker({ op: 'indice' }).then(r => { if (!r || !r.ok) throw new Error((r && r.error) || 'sin respuesta'); _fmIdx = { t: Date.now(), idx: r.idx, filas: r.filas }; try { fs.writeFileSync(fmIdxPath(), JSON.stringify(_fmIdx)) } catch (e) { } return _fmIdx }).finally(() => { _fmIdxCorriendo = null });
       if (!_fmIdx || forzar) await _fmIdxCorriendo; else _fmIdxCorriendo.catch(() => { });   // viejo: se usa el que hay y se renueva de fondo
@@ -17551,7 +17551,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     // búsqueda por CÓDIGO de proveedor (ej. 42473/10): se usa el índice del LISTADOS_TODOS
     if (!mlas.length && q && !/\s/.test(q.trim()) && /\d/.test(q)) {
       try { const I = await fmIndice(); const k = q.trim().toUpperCase().replace(/_[A-Z]+$/, ''); mlas = (I.idx[k] || []).slice(0, 200); if (!mlas.length) errores.push('El código ' + q + ' no está en LISTADOS_TODOS'); }
-      catch (e) { errores.push('No pude leer LISTADOS_TODOS: ' + fmErr(e)) }
+      catch (e) { errores.push('Todavía no tengo el LISTADOS_TODOS: subilo con el botón «Cargar LISTADOS_TODOS».') }
       if (!mlas.length) return sendJSON(res, 200, { publicaciones: [], errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
     }
     if (mlas.length) {   // por MLA: se leen una sola vez y se asignan a su cuenta por vendedor
@@ -17590,6 +17590,26 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     // con MLA puede venir repetido si la consulta no filtra por vendedor: quedarse con uno
     const vistos = new Set(); const lista = out.filter(x => !vistos.has(x.id) && vistos.add(x.id));
     sendJSON(res, 200, { publicaciones: lista, errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
+  });
+
+  // Subir LISTADOS_TODOS.xlsx desde la PC para armar el índice código -> MLAs
+  route('POST', '/api/fotosml/listado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let b; try { b = await parseBody(req) } catch (e) { return sendJSON(res, 413, { error: 'El archivo es muy grande' }) }
+    const m = String(b.data || '').match(/^data:[^;]*;base64,(.+)$/); if (!m) return sendJSON(res, 400, { error: 'Archivo inválido' });
+    const tmp = path.join(DATA_DIR, '.listado_subido.xlsx');
+    try {
+      fs.writeFileSync(tmp, Buffer.from(m[1], 'base64'));
+      const r = await _runDriveWorker({ op: 'indice', file: tmp });
+      if (!r || !r.ok) throw new Error((r && r.error) || 'no se pudo leer');
+      _fmIdx = { t: Date.now(), idx: r.idx, filas: r.filas, subido: true }; fs.writeFileSync(fmIdxPath(), JSON.stringify(_fmIdx));
+      sendJSON(res, 200, { ok: true, filas: r.filas, codigos: Object.keys(r.idx).length });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) } finally { try { fs.unlinkSync(tmp) } catch (e) { } }
+  });
+  route('GET', '/api/fotosml/listado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    if (!_fmIdx) { try { _fmIdx = JSON.parse(fs.readFileSync(fmIdxPath(), 'utf8')) } catch (e) { } }
+    sendJSON(res, 200, _fmIdx ? { t: _fmIdx.t, filas: _fmIdx.filas, subido: !!_fmIdx.subido } : {});
   });
 
   // Subir una foto (JPG en base64) a ML con el token de la cuenta → id de la foto en ML
