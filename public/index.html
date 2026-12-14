@@ -10955,6 +10955,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
 
   // ==================== FOTOS ML: elegir publicaciones y ponerles fotos desde la PC ====================
   var _fm = { lista: [], sel: new Set(), fotos: [], cuentas: [], cuenta: 'all', q: '', modo: 'reemplazar', hechos: {}, corriendo: false };
+  // las miniaturas de ML se sirven por el proxy del panel (/img), igual que en el resto del panel
   function _fmEsc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   async function loadFotosML() {
     const content = document.getElementById('content');
@@ -11040,7 +11041,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         <div class="fm-m">${x.id} · ${_fmEsc(x.cuenta)}${x.sku ? ' · SKU ' + _fmEsc(x.sku) : ''} · ${x.estado === 'active' ? 'activa' : _fmEsc(x.estado)} · ${x.fotos.length} foto${x.fotos.length !== 1 ? 's' : ''}${x.variaciones ? ' · ' + x.variaciones + ' variaciones' : ''} · <a href="${x.link}" target="_blank" rel="noopener">ver</a></div>
         ${x.catalogo ? '<div class="fm-er">Publicación de catálogo: las fotos las pone Mercado Libre.</div>' : ''}
         ${h ? (h.ok ? `<div class="fm-ok">✓ Fotos cambiadas · <a href="#" data-fmdes="${x.id}">Deshacer</a></div>` : `<div class="fm-er">✗ ${_fmEsc(h.error)}</div>`) : ''}
-        <div class="fm-th">${x.fotos.slice(0, 12).map(f => `<img src="${f.url}" loading="lazy">`).join('')}</div>
+        <div class="fm-th">${x.fotos.slice(0, 12).map(f => `<img src="/img?u=${encodeURIComponent(f.url)}" loading="lazy">`).join('')}</div>
       </div></div>`;
   }
   async function _fmBuscar() {
