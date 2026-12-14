@@ -17480,6 +17480,133 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   setTimeout(minuteTick, 55 * 1000);
 })();
 
+// ==================== FOTOS ML: cambiar las fotos de publicaciones desde el panel (solo admin) ====================
+// 1) buscar publicaciones (por cuenta, por MLA o por texto) · 2) subir fotos desde la PC a ML (por cuenta)
+// 3) aplicar: reemplazar o agregar fotos en las publicaciones elegidas. Se guarda cómo estaban para deshacer.
+{
+  const fmAdmin = (req) => { const s = requireAuth(req); return s && s.role === 'admin' ? s : null; };
+  const fmHistPath = () => path.join(DATA_DIR, 'fotos_ml_historial.json');
+  const fmHist = () => { try { return JSON.parse(fs.readFileSync(fmHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
+  const fmCuenta = (id) => (loadDB().ml_accounts || []).find(a => String(a.id) === String(id));
+  const fmErr = (e) => { const d = e && e.response && e.response.data; return (d && (d.message || d.error || (d.cause && d.cause[0] && d.cause[0].message))) || (e && e.message) || String(e) };
+  const fmCampos = 'id,seller_id,title,thumbnail,secure_thumbnail,pictures,status,catalog_listing,variations,seller_custom_field,permalink,price,available_quantity';
+  async function fmItems(ids, token) {
+    const out = [];
+    for (let i = 0; i < ids.length; i += 20) {
+      const r = await mlGet('https://api.mercadolibre.com/items', token, { ids: ids.slice(i, i + 20).join(','), attributes: fmCampos });
+      for (const x of r || []) if (x && x.code === 200 && x.body) out.push(x.body);
+    }
+    return out;
+  }
+  const fmResumen = (it, acc) => ({
+    id: it.id, cuenta_id: acc.id, cuenta: acc.name, titulo: it.title, estado: it.status, sku: it.seller_custom_field || '',
+    precio: it.price, stock: it.available_quantity, link: it.permalink, catalogo: !!it.catalog_listing,
+    variaciones: (it.variations || []).length,
+    fotos: (it.pictures || []).map(p => ({ id: p.id, url: p.secure_url || p.url })),
+  });
+
+  // Buscar: cuenta = id o 'all'; q = texto, MLA... (varios separados por coma/espacio) o SKU
+  route('GET', '/api/fotosml/buscar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const u = new URL(req.url, 'http://x');
+    const q = (u.searchParams.get('q') || '').trim(), cid = u.searchParams.get('cuenta') || 'all';
+    const accs = (loadDB().ml_accounts || []).filter(a => cid === 'all' || String(a.id) === String(cid));
+    const mlas = (q.toUpperCase().match(/MLA-?\d{6,}/g) || []).map(x => x.replace('-', ''));
+    const out = [], errores = [];
+    await Promise.all(accs.map(async acc => {
+      let token; try { token = await getValidToken(acc) } catch (e) { errores.push(acc.name + ': sin token'); return }
+      try {
+        let ids = [];
+        if (mlas.length) ids = mlas;
+        else {
+          const params = { limit: 50 };
+          if (q) { params.q = q; }
+          const r1 = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, params);
+          ids = r1.results || [];
+          if (q && !ids.length) {   // probar como SKU
+            const r2 = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, { seller_sku: q, limit: 50 }).catch(() => ({}));
+            ids = r2.results || [];
+          }
+        }
+        if (!ids.length) return;
+        const items = await fmItems(ids, token);
+        for (const it of items) if (String(it.seller_id || acc.seller_id) && (!mlas.length || true)) {
+          // con MLA: solo los que son de esta cuenta
+          if (mlas.length && it.seller_id && String(it.seller_id) !== String(acc.seller_id)) continue;
+          out.push(fmResumen(it, acc));
+        }
+      } catch (e) { errores.push(acc.name + ': ' + fmErr(e)) }
+    }));
+    // con MLA puede venir repetido si la consulta no filtra por vendedor: quedarse con uno
+    const vistos = new Set(); const lista = out.filter(x => !vistos.has(x.id) && vistos.add(x.id));
+    sendJSON(res, 200, { publicaciones: lista, errores, cuentas: (loadDB().ml_accounts || []).map(a => ({ id: a.id, nombre: a.name })) });
+  });
+
+  // Subir una foto (JPG en base64) a ML con el token de la cuenta → id de la foto en ML
+  route('POST', '/api/fotosml/subir', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    const acc = fmCuenta(b.cuenta_id); if (!acc) return sendJSON(res, 400, { error: 'Cuenta inválida' });
+    const m = String(b.data || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if (!m) return sendJSON(res, 400, { error: 'Foto inválida' });
+    try {
+      const token = await getValidToken(acc);
+      const fd = new FormData();
+      fd.append('file', new Blob([Buffer.from(m[2], 'base64')], { type: m[1] }), (b.nombre || 'foto').replace(/[^\w.-]/g, '_').slice(0, 60) + '.jpg');
+      const r = await fetch('https://api.mercadolibre.com/pictures/items/upload', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.id) return sendJSON(res, 502, { error: 'Mercado Libre no aceptó la foto: ' + (j.message || j.error || r.status) });
+      const v = (j.variations || [])[0] || {};
+      sendJSON(res, 200, { id: j.id, url: v.secure_url || v.url || '' });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
+
+  // Aplicar fotos a una publicación. modo: 'reemplazar' | 'agregar' (al final) | 'principal' (primera, las demás siguen)
+  route('POST', '/api/fotosml/aplicar', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    const acc = fmCuenta(b.cuenta_id); if (!acc) return sendJSON(res, 400, { error: 'Cuenta inválida' });
+    const nuevas = (b.fotos || []).map(String).filter(Boolean);
+    if (!b.item_id || !nuevas.length) return sendJSON(res, 400, { error: 'Faltan datos' });
+    try {
+      const token = await getValidToken(acc);
+      const it = await mlGet(`https://api.mercadolibre.com/items/${b.item_id}`, token, { attributes: 'id,pictures,variations,catalog_listing,seller_id' });
+      if (String(it.seller_id) !== String(acc.seller_id)) return sendJSON(res, 400, { error: 'La publicación no es de esa cuenta' });
+      if (it.catalog_listing) return sendJSON(res, 400, { error: 'Es una publicación de catálogo: las fotos las pone Mercado Libre' });
+      const antes = (it.pictures || []).map(p => p.id);
+      let ids;
+      if (b.modo === 'agregar') ids = [...antes, ...nuevas];
+      else if (b.modo === 'principal') ids = [...nuevas, ...antes.filter(x => !nuevas.includes(x))];
+      else ids = nuevas;
+      ids = [...new Set(ids)].slice(0, 12);   // ML admite hasta 12 fotos
+      const body = { pictures: ids.map(id => ({ id })) };
+      if ((it.variations || []).length) body.variations = it.variations.map(v => ({ id: v.id, picture_ids: ids }));
+      await mlPut(`https://api.mercadolibre.com/items/${b.item_id}`, body, token);
+      const h = fmHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: b.item_id, cuenta_id: acc.id, cuenta: acc.name, modo: b.modo || 'reemplazar', antes, despues: ids });
+      h.cambios = h.cambios.slice(0, 3000); fs.writeFileSync(fmHistPath(), JSON.stringify(h));
+      sendJSON(res, 200, { ok: true, fotos: ids.length });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
+
+  // Deshacer el último cambio de una publicación (vuelve a las fotos de antes)
+  route('POST', '/api/fotosml/deshacer', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    const h = fmHist(); const i = h.cambios.findIndex(c => c.item_id === b.item_id && !c.deshecho);
+    if (i < 0) return sendJSON(res, 404, { error: 'No hay cambios para deshacer' });
+    const c = h.cambios[i], acc = fmCuenta(c.cuenta_id);
+    try {
+      const token = await getValidToken(acc);
+      const it = await mlGet(`https://api.mercadolibre.com/items/${c.item_id}`, token, { attributes: 'id,variations' });
+      const body = { pictures: c.antes.map(id => ({ id })) };
+      if ((it.variations || []).length) body.variations = it.variations.map(v => ({ id: v.id, picture_ids: c.antes }));
+      await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, body, token);
+      c.deshecho = new Date().toISOString(); fs.writeFileSync(fmHistPath(), JSON.stringify(h));
+      sendJSON(res, 200, { ok: true });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   setSecurityHeaders(res);
   // Force HTTPS in production (Render terminates TLS at its edge proxy and

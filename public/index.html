@@ -501,6 +501,9 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       <a onclick="showSection('stock')" id="nav-stock" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg><span>Stock</span>
       </a>
+      <a onclick="showSection('fotosml')" id="nav-fotosml" style="display:none">
+        <svg class="nvic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg><span>Fotos ML</span>
+      </a>
       <a href="/gestion" target="_blank" id="nav-gestion" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><path d="M4 7h5l2 2h9v9a2 2 0 0 1-2 2H4z"/></svg><span>Gestión</span>
       </a>
@@ -712,6 +715,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
           { const ns = document.getElementById('nav-saldos'); if (ns) ns.style.display = ''; }  // Saldos MP: solo admin
           { const nrp = document.getElementById('nav-reportes'); if (nrp) nrp.style.display = ''; }  // Reportes: solo admin          document.getElementById('nav-publicidad').style.display = '';  // Estrategia: solo admin
           document.getElementById('nav-stock').style.display = '';  // Stock: solo admin
+          { const nf = document.getElementById('nav-fotosml'); if (nf) nf.style.display = ''; }  // Fotos ML: solo admin
           { const nr = document.getElementById('nav-reputation'); if (nr) nr.style.display = ''; }  // Reputación: solo admin
           { const mr = document.getElementById('mob-reputation'); if (mr) mr.style.display = ''; }
           { const ncl = document.getElementById('nav-claims'); if (ncl) ncl.style.display = ''; }  // Reclamos: solo admin
@@ -855,6 +859,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
           { const ns = document.getElementById('nav-saldos'); if (ns) ns.style.display = ''; }  // Saldos MP: solo admin
           { const nrp = document.getElementById('nav-reportes'); if (nrp) nrp.style.display = ''; }  // Reportes: solo admin          document.getElementById('nav-publicidad').style.display = '';  // Estrategia: solo admin
           document.getElementById('nav-stock').style.display = '';  // Stock: solo admin
+          { const nf = document.getElementById('nav-fotosml'); if (nf) nf.style.display = ''; }  // Fotos ML: solo admin
           { const nr = document.getElementById('nav-reputation'); if (nr) nr.style.display = ''; }  // Reputación: solo admin
           { const mr = document.getElementById('mob-reputation'); if (mr) mr.style.display = ''; }
           { const ncl = document.getElementById('nav-claims'); if (ncl) ncl.style.display = ''; }  // Reclamos: solo admin
@@ -1023,6 +1028,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       case 'update': loadUpdate(); break;
       case 'promos': loadPromos(); break;
       case 'stock': loadStock(); break;
+      case 'fotosml': loadFotosML(); break;
       case 'contable': loadContable(); break;
       case 'facturacion': loadFacturacion(); break;
     }
@@ -10946,6 +10952,161 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     } catch (e) { return '—'; }
   }
 
+
+  // ==================== FOTOS ML: elegir publicaciones y ponerles fotos desde la PC ====================
+  var _fm = { lista: [], sel: new Set(), fotos: [], cuentas: [], cuenta: 'all', q: '', modo: 'reemplazar', hechos: {}, corriendo: false };
+  function _fmEsc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  async function loadFotosML() {
+    const content = document.getElementById('content');
+    if (currentUser?.role !== 'admin') { content.innerHTML = '<div class="empty"><p>Solo el administrador puede cambiar fotos.</p></div>'; return; }
+    if (!_fm.cuentas.length) { try { const r = await fetch('/api/fotosml/buscar?cuenta=none').then(r => r.json()); _fm.cuentas = r.cuentas || []; } catch (e) {} }
+    _fmPintar();
+  }
+  function _fmPintar() {
+    const content = document.getElementById('content'); if (currentSection !== 'fotosml') return;
+    const selN = _fm.sel.size;
+    content.innerHTML = `
+    <style>
+      .fm-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}.fm-top select,.fm-top input{padding:9px 10px;border:1px solid #e5e7eb;border-radius:9px;font:inherit}.fm-top input{flex:1;min-width:220px}
+      .fm-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr);gap:16px;align-items:start}@media(max-width:900px){.fm-grid{grid-template-columns:1fr}}
+      .fm-it{display:flex;gap:10px;align-items:flex-start;background:#fff;border:1px solid #e9ecf2;border-radius:12px;padding:10px;margin-bottom:8px;cursor:pointer}.fm-it.on{border-color:#3483fa;box-shadow:0 0 0 2px #3483fa33}.fm-it.dis{opacity:.55;cursor:default}
+      .fm-it input{margin-top:4px;width:18px;height:18px}.fm-th{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}.fm-th img{width:46px;height:46px;object-fit:contain;border:1px solid #eee;border-radius:6px;background:#fff}
+      .fm-t{font-weight:700;font-size:13.5px;color:#1f2937}.fm-m{font-size:12px;color:#6b7280}.fm-ok{color:#12805C;font-weight:700;font-size:12px}.fm-er{color:#c0392b;font-weight:700;font-size:12px}
+      .fm-box{background:#fff;border:1px solid #e9ecf2;border-radius:14px;padding:14px;position:sticky;top:12px}
+      .fm-drop{border:2px dashed #c7cdd8;border-radius:12px;padding:18px;text-align:center;color:#6b7280;cursor:pointer}.fm-drop.over{border-color:#3483fa;background:#eef5ff}
+      .fm-fotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.fm-f{position:relative;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;background:#fff}.fm-f img{width:100%;aspect-ratio:1;object-fit:contain;display:block}
+      .fm-f .n{position:absolute;top:4px;left:4px;background:#111;color:#fff;font-size:11px;font-weight:700;border-radius:99px;padding:1px 7px}.fm-f .ac{display:flex;justify-content:space-between;padding:3px}.fm-f button{border:0;background:#f3f4f6;border-radius:6px;padding:2px 7px;cursor:pointer}
+      .fm-modo label{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:6px 0;cursor:pointer}
+      .fm-btn{width:100%;padding:12px;border:0;border-radius:10px;background:#3483fa;color:#fff;font-weight:800;font-size:15px;cursor:pointer}.fm-btn:disabled{opacity:.5;cursor:default}
+      .fm-log{font-size:12px;color:#4b5563;max-height:200px;overflow:auto;margin-top:10px;white-space:pre-wrap}
+    </style>
+    <h2 style="margin:0 0 4px;color:#2d3277">Fotos de publicaciones</h2>
+    <p style="margin:0 0 14px;color:#6b7280;font-size:13px">Buscá las publicaciones, marcá las que querés cambiar, elegí las fotos de tu computadora y aplicá. Se guarda cómo estaban para poder deshacer.</p>
+    <div class="fm-top">
+      <select id="fmCuenta"><option value="all">Todas las cuentas</option>${_fm.cuentas.map(c => `<option value="${c.id}" ${String(c.id) === String(_fm.cuenta) ? 'selected' : ''}>${_fmEsc(c.nombre)}</option>`).join('')}</select>
+      <input id="fmQ" placeholder="MLA, SKU o palabras del título (ej. optica duster)" value="${_fmEsc(_fm.q)}">
+      <button id="fmBuscar" style="padding:9px 18px;border:0;border-radius:9px;background:#3483fa;color:#fff;font-weight:700;cursor:pointer">Buscar</button>
+      ${_fm.lista.length ? `<button id="fmTodas" style="padding:9px 12px;border:1px solid #e5e7eb;border-radius:9px;background:#fff;font-weight:600;cursor:pointer">${selN ? 'Desmarcar' : 'Marcar todas'}</button>` : ''}
+    </div>
+    <div class="fm-grid">
+      <div id="fmLista">${_fm.lista.length ? _fm.lista.map(_fmItemHTML).join('') : `<div class="empty" style="padding:30px"><p>${_fm.buscado ? 'No encontré publicaciones con esa búsqueda.' : 'Buscá por MLA (podés pegar varios), SKU o texto.'}</p></div>`}</div>
+      <div class="fm-box">
+        <h3 style="margin:0 0 8px;font-size:15px">Fotos nuevas</h3>
+        <div class="fm-drop" id="fmDrop">📷 Arrastrá las fotos acá o <u>tocá para elegirlas</u><br><small>JPG, PNG o WEBP · hasta 12</small></div>
+        <input type="file" id="fmFile" accept="image/*" multiple hidden>
+        <div class="fm-fotos">${_fm.fotos.map((f, i) => `<div class="fm-f"><span class="n">${i + 1}</span><img src="${f.url}"><div class="ac"><button data-fmv="${i}" title="Mover antes">◀</button><button data-fmx="${i}" title="Quitar">✕</button><button data-fmn="${i}" title="Mover después">▶</button></div></div>`).join('')}</div>
+        <div class="fm-modo">
+          <label><input type="radio" name="fmModo" value="reemplazar" ${_fm.modo === 'reemplazar' ? 'checked' : ''}><span><strong>Reemplazar todas</strong><br><small>Quedan solo estas fotos, en este orden.</small></span></label>
+          <label><input type="radio" name="fmModo" value="principal" ${_fm.modo === 'principal' ? 'checked' : ''}><span><strong>Poner primero</strong><br><small>Estas van adelante y las de antes quedan después.</small></span></label>
+          <label><input type="radio" name="fmModo" value="agregar" ${_fm.modo === 'agregar' ? 'checked' : ''}><span><strong>Agregar al final</strong><br><small>Se suman después de las que ya tiene.</small></span></label>
+        </div>
+        <button class="fm-btn" id="fmAplicar" ${!selN || !_fm.fotos.length || _fm.corriendo ? 'disabled' : ''}>${_fm.corriendo ? 'Aplicando…' : `Aplicar a ${selN} publicaci${selN === 1 ? 'ón' : 'ones'}`}</button>
+        <div class="fm-log" id="fmLog">${_fm.log || ''}</div>
+      </div>
+    </div>`;
+    const $q = id => document.getElementById(id);
+    $q('fmCuenta').onchange = e => { _fm.cuenta = e.target.value };
+    $q('fmQ').onkeydown = e => { if (e.key === 'Enter') _fmBuscar() };
+    $q('fmBuscar').onclick = _fmBuscar;
+    if ($q('fmTodas')) $q('fmTodas').onclick = () => { if (_fm.sel.size) _fm.sel.clear(); else _fm.lista.filter(x => !x.catalogo).forEach(x => _fm.sel.add(x.id)); _fmPintar() };
+    $q('fmLista').onclick = e => {
+      const d = e.target.closest('[data-fmdes]'); if (d) { e.stopPropagation(); return _fmDeshacer(d.dataset.fmdes) }
+      if (e.target.closest('a')) return;
+      const it = e.target.closest('[data-fmi]'); if (!it) return; const x = _fm.lista.find(y => y.id === it.dataset.fmi); if (!x || x.catalogo) return;
+      _fm.sel.has(x.id) ? _fm.sel.delete(x.id) : _fm.sel.add(x.id); _fmPintar();
+    };
+    const drop = $q('fmDrop'), file = $q('fmFile');
+    drop.onclick = () => file.click();
+    file.onchange = () => { _fmAgregar(file.files); file.value = '' };
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add('over') };
+    drop.ondragleave = () => drop.classList.remove('over');
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); _fmAgregar(e.dataTransfer.files) };
+    document.querySelectorAll('[name=fmModo]').forEach(r => r.onchange = () => { _fm.modo = r.value });
+    document.querySelector('.fm-fotos').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return; const F = _fm.fotos;
+      if (b.dataset.fmx != null) F.splice(+b.dataset.fmx, 1);
+      else if (b.dataset.fmv != null) { const i = +b.dataset.fmv; if (i > 0) [F[i - 1], F[i]] = [F[i], F[i - 1]] }
+      else if (b.dataset.fmn != null) { const i = +b.dataset.fmn; if (i < F.length - 1) [F[i + 1], F[i]] = [F[i], F[i + 1]] }
+      _fmPintar();
+    };
+    $q('fmAplicar').onclick = _fmAplicar;
+  }
+  function _fmItemHTML(x) {
+    const h = _fm.hechos[x.id];
+    return `<div class="fm-it ${_fm.sel.has(x.id) ? 'on' : ''} ${x.catalogo ? 'dis' : ''}" data-fmi="${x.id}">
+      <input type="checkbox" ${_fm.sel.has(x.id) ? 'checked' : ''} ${x.catalogo ? 'disabled' : ''} tabindex="-1">
+      <div style="flex:1;min-width:0">
+        <div class="fm-t">${_fmEsc(x.titulo)}</div>
+        <div class="fm-m">${x.id} · ${_fmEsc(x.cuenta)}${x.sku ? ' · SKU ' + _fmEsc(x.sku) : ''} · ${x.estado === 'active' ? 'activa' : _fmEsc(x.estado)} · ${x.fotos.length} foto${x.fotos.length !== 1 ? 's' : ''}${x.variaciones ? ' · ' + x.variaciones + ' variaciones' : ''} · <a href="${x.link}" target="_blank" rel="noopener">ver</a></div>
+        ${x.catalogo ? '<div class="fm-er">Publicación de catálogo: las fotos las pone Mercado Libre.</div>' : ''}
+        ${h ? (h.ok ? `<div class="fm-ok">✓ Fotos cambiadas · <a href="#" data-fmdes="${x.id}">Deshacer</a></div>` : `<div class="fm-er">✗ ${_fmEsc(h.error)}</div>`) : ''}
+        <div class="fm-th">${x.fotos.slice(0, 12).map(f => `<img src="${f.url}" loading="lazy">`).join('')}</div>
+      </div></div>`;
+  }
+  async function _fmBuscar() {
+    _fm.q = document.getElementById('fmQ').value.trim(); _fm.cuenta = document.getElementById('fmCuenta').value;
+    const L = document.getElementById('fmLista'); L.innerHTML = '<div class="loading"><div class="spinner"></div><p>Buscando…</p></div>';
+    try {
+      const r = await fetch('/api/fotosml/buscar?cuenta=' + encodeURIComponent(_fm.cuenta) + '&q=' + encodeURIComponent(_fm.q)).then(r => r.json());
+      _fm.lista = r.publicaciones || []; _fm.cuentas = r.cuentas || _fm.cuentas; _fm.buscado = true; _fm.sel = new Set([..._fm.sel].filter(id => _fm.lista.some(x => x.id === id)));
+      _fm.log = (r.errores || []).length ? 'Avisos: ' + r.errores.join(' · ') : '';
+    } catch (e) { _fm.log = 'No se pudo buscar: ' + e.message }
+    _fmPintar();
+  }
+  async function _fmAgregar(files) {
+    for (const f of [...files].filter(f => /^image\//.test(f.type))) {
+      if (_fm.fotos.length >= 12) break;
+      try {
+        const bmp = await createImageBitmap(f); const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+        const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+        const cx = c.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height); cx.drawImage(bmp, 0, 0, c.width, c.height);
+        if (Math.max(c.width, c.height) < 500) { alert(f.name + ': es muy chica (Mercado Libre pide al menos 500 px).'); continue }
+        _fm.fotos.push({ nombre: f.name, url: c.toDataURL('image/jpeg', 0.9) });
+      } catch (e) { alert('No pude leer ' + f.name) }
+    }
+    _fmPintar();
+  }
+  async function _fmAplicar() {
+    const items = _fm.lista.filter(x => _fm.sel.has(x.id) && !x.catalogo); if (!items.length || !_fm.fotos.length) return;
+    const txt = { reemplazar: 'REEMPLAZAR todas las fotos', principal: 'poner estas fotos PRIMERO', agregar: 'AGREGAR estas fotos al final' }[_fm.modo];
+    if (!confirm(`¿${txt} en ${items.length} publicaci${items.length === 1 ? 'ón' : 'ones'}?`)) return;
+    _fm.corriendo = true; _fm.log = ''; _fmPintar();
+    const log = t => { _fm.log = t + '\n' + (_fm.log || ''); const el = document.getElementById('fmLog'); if (el) el.textContent = _fm.log };
+    const porCuenta = {}; items.forEach(x => (porCuenta[x.cuenta_id] = porCuenta[x.cuenta_id] || []).push(x));
+    let ok = 0, mal = 0;
+    for (const [cid, L] of Object.entries(porCuenta)) {
+      const ids = [];
+      for (const [i, f] of _fm.fotos.entries()) {   // las fotos se suben una vez por cuenta
+        log(`Subiendo foto ${i + 1} de ${_fm.fotos.length} a ${L[0].cuenta}…`);
+        try {
+          const r = await fetch('/api/fotosml/subir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta_id: cid, nombre: f.nombre, data: f.url }) }).then(r => r.json());
+          if (!r.id) throw new Error(r.error || 'error'); ids.push(r.id);
+        } catch (e) { log('✗ ' + e.message) }
+      }
+      if (!ids.length) { L.forEach(x => { _fm.hechos[x.id] = { ok: false, error: 'No se pudieron subir las fotos' }; mal++ }); continue }
+      for (const x of L) {
+        try {
+          const r = await fetch('/api/fotosml/aplicar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cuenta_id: cid, item_id: x.id, fotos: ids, modo: _fm.modo }) }).then(r => r.json());
+          if (!r.ok) throw new Error(r.error || 'error');
+          _fm.hechos[x.id] = { ok: true }; ok++; log(`✓ ${x.id} listo`);
+        } catch (e) { _fm.hechos[x.id] = { ok: false, error: e.message }; mal++; log(`✗ ${x.id}: ${e.message}`) }
+      }
+    }
+    _fm.corriendo = false; log(`Terminado: ${ok} con fotos nuevas${mal ? `, ${mal} con error` : ''}.`);
+    // refrescar las fotos que muestra la lista
+    try { const r = await fetch('/api/fotosml/buscar?cuenta=all&q=' + encodeURIComponent(items.map(x => x.id).join(' '))).then(r => r.json()); for (const n of r.publicaciones || []) { const i = _fm.lista.findIndex(x => x.id === n.id); if (i >= 0) _fm.lista[i] = n } } catch (e) {}
+    _fm.sel.clear(); _fmPintar();
+  }
+  async function _fmDeshacer(id) {
+    if (!confirm('¿Volver a las fotos que tenía antes ' + id + '?')) return;
+    try {
+      const r = await fetch('/api/fotosml/deshacer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: id }) }).then(r => r.json());
+      if (!r.ok) throw new Error(r.error || 'error'); delete _fm.hechos[id];
+      const r2 = await fetch('/api/fotosml/buscar?cuenta=all&q=' + id).then(r => r.json()); const n = (r2.publicaciones || [])[0]; const i = _fm.lista.findIndex(x => x.id === id); if (n && i >= 0) _fm.lista[i] = n;
+      _fm.log = '↩ ' + id + ': volvió a las fotos de antes.\n' + (_fm.log || '');
+    } catch (e) { alert('No se pudo deshacer: ' + e.message) }
+    _fmPintar();
+  }
   async function loadStock() {
     const myNav = navToken;
     const content = document.getElementById('content');
