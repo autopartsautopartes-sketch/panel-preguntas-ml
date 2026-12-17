@@ -17514,7 +17514,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const FM_INACTIVAS = ['AUTOCHAPAUTOPARTES'];
   const fmCuentas = () => (loadDB().ml_accounts || []).filter(a => !FM_INACTIVAS.includes(String(a.name || '').trim().toUpperCase()));
   const fmCuenta = (id) => fmCuentas().find(a => String(a.id) === String(id));
-  const fmErr = (e) => { const d = e && e.response && e.response.data; const m = (d && (d.message || d.error || (d.cause && d.cause[0] && d.cause[0].message))) || (e && e.message) || String(e); if (/under_review/.test(m)) return 'Está en revisión de Mercado Libre: no se puede modificar hasta que termine la revisión'; if (/Resource deprecated/i.test(m)) return 'Mercado Libre no deja hacer esa búsqueda en esta cuenta'; return m };
+  const fmErr = (e) => { const d = e && e.response && e.response.data; const m = (d && (d.message || d.error || (d.cause && d.cause[0] && d.cause[0].message))) || (e && e.message) || String(e); if (/under_review/.test(m)) return 'Está en revisión de Mercado Libre: no se puede modificar hasta que termine la revisión'; if (/Resource deprecated/i.test(m)) return 'Mercado Libre no deja hacer esa búsqueda en esta cuenta'; if (/Repeated user-product/i.test(m)) return 'Mercado Libre no deja: ya hay otra publicación tuya igual con ese valor (producto repetido)'; if (/status:inactive/i.test(m)) return 'La publicación está inactiva: Mercado Libre no deja modificarla'; return m };
   // índice código -> MLAs desde LISTADOS_TODOS (Drive), guardado en disco y renovado cada 6 h (o con ?refrescar=1)
   const fmIdxPath = () => path.join(DATA_DIR, 'fotos_ml_indice.json');
   let _fmIdx = null, _fmIdxCorriendo = null;
@@ -17739,13 +17739,23 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         if ((it.variations || []).some(v => (v.attribute_combinations || []).some(c => c.id === attr.id))) throw new Error(`El ${attr.name} está en las variaciones: hay que cambiarlo a mano`);
         const act = (it.attributes || []).find(a => a.id === attr.id);
         r.antes = act ? (act.value_name || '') : '';
-        const nv = faValor(attr, x.valor);
+        let nv = faValor(attr, x.valor);
+        // atributo de texto libre: se respeta el formato que ya tiene ("Derecho" o "Derecho/pasajero")
+        if (nv && !(attr.values || []).length && /derech|izquierd/i.test(r.antes)) {
+          const quiere = /^derech/i.test(nv.value_name) ? 'D' : 'I', tiene = /derech/i.test(r.antes) ? 'D' : 'I';
+          if (quiere !== tiene) nv = { value_name: r.antes.replace(/derech([ao])/i, m => (m[0] === 'D' ? 'Izquierd' : 'izquierd') + m.slice(-1)).replace(/izquierd([ao])/i, (m, o, k, str) => m).replace(/pasajero/i, m => m[0] === 'P' ? 'Conductor' : 'conductor') };
+          if (quiere !== tiene && tiene === 'I') nv = { value_name: r.antes.replace(/izquierd([ao])/i, m => (m[0] === 'I' ? 'Derech' : 'derech') + m.slice(-1)).replace(/conductor/i, m => m[0] === 'C' ? 'Pasajero' : 'pasajero') };
+          if (quiere === tiene) nv = { value_name: r.antes };
+        }
         if (!nv) throw new Error(`"${x.valor}" no es un valor válido. Valores: ${(attr.values || []).map(v => v.name).join(', ')}`);
         r.despues = nv.value_name;
         if (faNorm(r.antes) === faNorm(r.despues)) { r.estado = 'igual'; out.push(r); continue }
         r.estado = 'cambiar';
         if (b.aplicar) {
-          await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: [{ id: attr.id, ...nv }] }, token);
+          for (let k = 0; ; k++) {   // si ML dice que vamos muy rápido, se espera y se reintenta
+            try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: [{ id: attr.id, ...nv }] }, token); break }
+            catch (e) { const m = fmErr(e); if (k < 4 && (/rate_limit|too many/i.test(m) || (e.response && e.response.status === 429))) { await new Promise(z => setTimeout(z, 2000 * (k + 1))); continue } throw e }
+          }
           const h = faHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: id, cuenta_id: acc.id, attr: attr.id, antes: act ? { value_id: act.value_id, value_name: act.value_name } : null, despues: nv });
           h.cambios = h.cambios.slice(0, 5000); fs.writeFileSync(faHistPath(), JSON.stringify(h));
           r.estado = 'hecho';
