@@ -17757,24 +17757,39 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         if ((it.variations || []).some(v => (v.attribute_combinations || []).some(c => c.id === attr.id))) throw new Error(`El ${attr.name} está en las variaciones: hay que cambiarlo a mano`);
         const act = (it.attributes || []).find(a => attr.id ? a.id === attr.id : faNorm(a.name) === faNorm(attr.name));
         r.antes = act ? (act.value_name || '') : '';
+        // texto libre con lado: cambia derecho<->izquierdo respetando el formato ("Derecho", "Derecho/pasajero", "Derecho : Acompañante"…)
+        const libre = (antes, quiere) => {
+          const tiene = /derech/i.test(antes) ? 'D' : /izquierd/i.test(antes) ? 'I' : null;
+          if (!tiene || tiene === quiere) return antes;
+          const cap = (m, w) => (m[0] === m[0].toUpperCase() ? w[0].toUpperCase() : w[0]) + w.slice(1);
+          if (quiere === 'I') return antes.replace(/derech([ao])/i, (m, o) => cap(m, 'izquierd' + o)).replace(/pasajero|acompa[ñn]ante/i, m => cap(m, 'conductor'));
+          return antes.replace(/izquierd([ao])/i, (m, o) => cap(m, 'derech' + o)).replace(/conductor/i, m => cap(m, 'pasajero'));
+        };
         let nv = faValor(attr, x.valor);
-        // atributo de texto libre: se respeta el formato que ya tiene ("Derecho" o "Derecho/pasajero")
-        if (nv && !(attr.values || []).length && /derech|izquierd/i.test(r.antes)) {
-          const quiere = /^derech/i.test(nv.value_name) ? 'D' : 'I', tiene = /derech/i.test(r.antes) ? 'D' : 'I';
-          if (quiere !== tiene) nv = { value_name: r.antes.replace(/derech([ao])/i, m => (m[0] === 'D' ? 'Izquierd' : 'izquierd') + m.slice(-1)).replace(/izquierd([ao])/i, (m, o, k, str) => m).replace(/pasajero/i, m => m[0] === 'P' ? 'Conductor' : 'conductor') };
-          if (quiere !== tiene && tiene === 'I') nv = { value_name: r.antes.replace(/izquierd([ao])/i, m => (m[0] === 'I' ? 'Derech' : 'derech') + m.slice(-1)).replace(/conductor/i, m => m[0] === 'C' ? 'Pasajero' : 'pasajero') };
-          if (quiere === tiene) nv = { value_name: r.antes };
-        }
+        const quiereLado = nv && /^derech/i.test(nv.value_name) ? 'D' : nv && /^izquierd/i.test(nv.value_name) ? 'I' : null;
+        if (nv && !(attr.values || []).length && quiereLado && /derech|izquierd/i.test(r.antes)) nv = { value_name: libre(r.antes, quiereLado) };
         if (!nv) throw new Error(`"${x.valor}" no es un valor válido. Valores: ${(attr.values || []).map(v => v.name).join(', ')}`);
         r.despues = nv.value_name;
-        if (faNorm(r.antes) === faNorm(r.despues)) { r.estado = 'igual'; out.push(r); continue }
+        // otros atributos de la publicación que también dicen el lado (por ejemplo uno propio "lados"): se cambian igual
+        const extras = [];
+        if (quiereLado) for (const a of it.attributes || []) {
+          if (a === act || !a.value_name || !/^(derech|izquierd)/i.test(String(a.value_name).trim())) continue;
+          if (/color|material|marca|modelo/i.test(a.name || '')) continue;
+          const nuevo = libre(a.value_name, quiereLado);
+          if (nuevo !== a.value_name) extras.push({ a, nuevo });
+        }
+        if (extras.length) { r.antes += ' · ' + extras.map(e => `${e.a.name}: ${e.a.value_name}`).join(' · '); r.despues += ' · ' + extras.map(e => `${e.a.name}: ${e.nuevo}`).join(' · ') }
+        if (faNorm(act ? act.value_name : '') === faNorm(nv.value_name) && !extras.length) { r.estado = 'igual'; out.push(r); continue }
         r.estado = 'cambiar';
         if (b.aplicar) {
+          const cuerpo = [];
+          if (faNorm(act ? act.value_name : '') !== faNorm(nv.value_name)) cuerpo.push({ ...(attr.id ? { id: attr.id } : { name: attr.name }), ...(attr.id ? nv : { value_name: nv.value_name }) });
+          for (const e of extras) cuerpo.push({ ...(e.a.id ? { id: e.a.id } : { name: e.a.name }), value_name: e.nuevo });
           for (let k = 0; ; k++) {   // si ML dice que vamos muy rápido, se espera y se reintenta
-            try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: [{ ...(attr.id ? { id: attr.id } : { name: attr.name }), ...(attr.id ? nv : { value_name: nv.value_name }) }] }, token); break }
+            try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: cuerpo }, token); break }
             catch (e) { const m = fmErr(e); if (k < 4 && (/rate_limit|too many/i.test(m) || (e.response && e.response.status === 429))) { await new Promise(z => setTimeout(z, 2000 * (k + 1))); continue } throw e }
           }
-          const h = faHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: id, cuenta_id: acc.id, attr: attr.id, attr_nombre: attr.name, antes: act ? { value_id: act.value_id, value_name: act.value_name } : null, despues: nv });
+          const h = faHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: id, cuenta_id: acc.id, attr: attr.id, attr_nombre: attr.name, antes: act ? { value_id: act.value_id, value_name: act.value_name } : null, despues: nv, extras: extras.map(e => ({ id: e.a.id || null, name: e.a.name, antes: e.a.value_name })) });
           h.cambios = h.cambios.slice(0, 5000); fs.writeFileSync(faHistPath(), JSON.stringify(h));
           r.estado = 'hecho';
         }
@@ -17797,7 +17812,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try {
       const token = await getValidToken(fmCuenta(c.cuenta_id));
       const val = c.antes && (c.antes.value_id || c.antes.value_name) ? c.antes : { value_id: '-1', value_name: null };
-      await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, { attributes: [c.attr ? { id: c.attr, ...val } : { name: c.attr_nombre, value_name: val.value_name }] }, token);
+      await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, { attributes: [c.attr ? { id: c.attr, ...val } : { name: c.attr_nombre, value_name: val.value_name }, ...(c.extras || []).map(e => ({ ...(e.id ? { id: e.id } : { name: e.name }), value_name: e.antes }))] }, token);
       c.deshecho = new Date().toISOString(); fs.writeFileSync(faHistPath(), JSON.stringify(h));
       sendJSON(res, 200, { ok: true });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
