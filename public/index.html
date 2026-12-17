@@ -11008,7 +11008,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         <button class="fm-btn" id="fmAplicar" ${!selN || (!_fm.fotos.length && ![..._fm.sel].some(id => _fm.quitar[id] && _fm.quitar[id].size)) || _fm.corriendo ? 'disabled' : ''}>${_fm.corriendo ? 'Aplicando…' : `Aplicar a ${selN} publicaci${selN === 1 ? 'ón' : 'ones'}`}</button>
         <div class="fm-log" id="fmLog">${_fm.log || ''}</div>
       </div>
-    </div>`;
+    </div>
+    ${_faHTML()}`;
     const $q = id => document.getElementById(id);
     $q('fmCuenta').onchange = e => { _fm.cuenta = e.target.value };
     $q('fmQ').onkeydown = e => { if (e.key === 'Enter') _fmBuscar() };
@@ -11047,6 +11048,55 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       _fmPintar();
     };
     $q('fmAplicar').onclick = _fmAplicar;
+    _faBind();
+  }
+  // ---------- Atributos en masa (ej. Lado) ----------
+  var _fa = { texto: '', atributo: 'Lado', res: [], corriendo: false, msg: '' };
+  function _faHTML() {
+    const R = _fa.res, n = k => R.filter(r => r.estado === k).length;
+    const est = { igual: ['Ya está bien', '#6b7280'], cambiar: ['Para cambiar', '#b45309'], hecho: ['✓ Cambiado', '#12805C'], error: ['✗ Error', '#c0392b'], deshecho: ['↩ Deshecho', '#6b7280'] };
+    return `<div class="fm-box" style="position:static;margin-top:18px">
+      <h3 style="margin:0 0 4px;font-size:15px">Cambiar un atributo en muchas publicaciones</h3>
+      <p style="margin:0 0 10px;font-size:12px;color:#6b7280">Pegá una publicación por renglón: el MLA y el valor (por ejemplo <code>MLA834678393 derecho</code>). Para el lado podés poner D, I, derecho, izquierdo, der o izq. Primero tocá <b>Revisar</b> para ver cómo está cada una; después <b>Aplicar</b>.</p>
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px"><label style="font-size:13px">Atributo</label><input id="faAttr" value="${_fmEsc(_fa.atributo)}" style="padding:8px 10px;border:1px solid #e5e7eb;border-radius:9px;font:inherit;width:180px"></div>
+      <textarea id="faTxt" rows="7" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid #e5e7eb;border-radius:9px;font:13px monospace" placeholder="MLA834678393 derecho&#10;MLA913938009 izquierdo">${_fmEsc(_fa.texto)}</textarea>
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+        <button id="faRevisar" class="fm-btn" style="width:auto;padding:10px 18px;background:#fff;color:#3483fa;border:1px solid #3483fa" ${_fa.corriendo ? 'disabled' : ''}>Revisar</button>
+        <button id="faAplicar" class="fm-btn" style="width:auto;padding:10px 18px" ${_fa.corriendo || !n('cambiar') ? 'disabled' : ''}>${_fa.corriendo ? 'Trabajando…' : `Aplicar a ${n('cambiar')} publicaci${n('cambiar') === 1 ? 'ón' : 'ones'}`}</button>
+      </div>
+      <div style="font-size:12.5px;margin:10px 0 6px;color:#374151">${_fmEsc(_fa.msg)}${R.length ? ` · ${n('cambiar')} para cambiar · ${n('igual')} ya están bien · ${n('hecho')} cambiadas · ${n('error')} con error` : ''}</div>
+      ${R.length ? `<div style="max-height:420px;overflow:auto;border:1px solid #eef0f4;border-radius:10px"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><thead><tr style="background:#f8fafc;text-align:left"><th style="padding:6px 8px">Publicación</th><th>Cuenta</th><th>Ahora</th><th>Queda</th><th>Estado</th></tr></thead><tbody>
+        ${R.map(r => `<tr style="border-top:1px solid #f1f3f7"><td style="padding:6px 8px"><b>${r.id}</b><br><span style="color:#6b7280">${_fmEsc(r.titulo || '')}</span></td><td>${_fmEsc(r.cuenta || '')}</td><td>${_fmEsc(r.antes || '—')}</td><td>${_fmEsc(r.despues || '')}</td><td style="color:${(est[r.estado] || ['', '#000'])[1]};font-weight:700">${(est[r.estado] || [r.estado])[0]}${r.error ? `<br><span style="font-weight:400">${_fmEsc(r.error)}</span>` : ''}${r.estado === 'hecho' ? ` · <a href="#" data-fades="${r.id}">Deshacer</a>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+    </div>`;
+  }
+  function _faLeer() {
+    _fa.texto = document.getElementById('faTxt').value; _fa.atributo = document.getElementById('faAttr').value.trim() || 'Lado';
+    const vistos = new Set(), L = [];
+    for (const ln of _fa.texto.split(/\n/)) { const m = ln.trim().match(/^(MLA-?\d{6,})[\s;,\t|]+(.+)$/i); if (!m) continue; const id = m[1].toUpperCase().replace('-', ''); if (vistos.has(id)) continue; vistos.add(id); L.push({ id, valor: m[2].trim() }) }
+    return L;
+  }
+  async function _faCorrer(items, aplicar) {
+    _fa.corriendo = true; _fmPintar();
+    for (let i = 0; i < items.length; i += 10) {
+      _fa.msg = `${aplicar ? 'Aplicando' : 'Revisando'} ${Math.min(i + 10, items.length)} de ${items.length}…`; _fmPintar();
+      try {
+        const r = await fetch('/api/fotosml/atributo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items: items.slice(i, i + 10), atributo: _fa.atributo, aplicar }) }).then(r => r.json());
+        for (const x of r.resultados || []) { const k = _fa.res.findIndex(y => y.id === x.id); if (k >= 0) _fa.res[k] = x; else _fa.res.push(x) }
+      } catch (e) { items.slice(i, i + 10).forEach(x => { const k = _fa.res.findIndex(y => y.id === x.id); const er = { id: x.id, pedido: x.valor, estado: 'error', error: 'Sin respuesta del panel' }; if (k >= 0) _fa.res[k] = er; else _fa.res.push(er) }) }
+    }
+    _fa.corriendo = false; _fa.msg = aplicar ? 'Terminado.' : 'Revisión lista.'; _fmPintar();
+  }
+  function _faBind() {
+    const $q = id => document.getElementById(id); if (!$q('faRevisar')) return;
+    $q('faTxt').oninput = e => { _fa.texto = e.target.value }; $q('faAttr').oninput = e => { _fa.atributo = e.target.value };
+    $q('faRevisar').onclick = () => { const L = _faLeer(); if (!L.length) { _fa.msg = 'No encontré renglones con MLA y valor.'; _fa.res = []; return _fmPintar() } _fa.res = []; _faCorrer(L, false) };
+    $q('faAplicar').onclick = () => { const L = _fa.res.filter(r => r.estado === 'cambiar').map(r => ({ id: r.id, valor: r.pedido })); if (!L.length) return; if (!confirm(`¿Cambiar el atributo "${_fa.atributo}" en ${L.length} publicaciones de Mercado Libre?`)) return; _faCorrer(L, true) };
+    document.querySelectorAll('[data-fades]').forEach(a => a.onclick = async e => {
+      e.preventDefault(); const id = a.dataset.fades; if (!confirm('¿Volver al valor que tenía ' + id + '?')) return;
+      const r = await fetch('/api/fotosml/atributo/deshacer', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item_id: id }) }).then(r => r.json()).catch(() => ({}));
+      const x = _fa.res.find(y => y.id === id); if (r.ok && x) x.estado = 'deshecho'; else alert('No se pudo deshacer: ' + (r.error || 'error')); _fmPintar();
+    });
   }
   // publicaciones que Mercado Libre no deja modificar
   function _fmBloq(x) { if (x.catalogo) return 'Publicación de catálogo: las fotos las pone Mercado Libre.'; if (x.estado === 'under_review') return 'En revisión de Mercado Libre: no deja cambiar nada hasta que termine la revisión (o la corrijas desde Mercado Libre).'; return '' }

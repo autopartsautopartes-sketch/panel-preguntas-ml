@@ -17680,6 +17680,82 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
+
+  // ---------- ATRIBUTOS EN MASA (ej. "Lado") ----------
+  // items: [{id:'MLA..', valor:'derecho'}] · atributo: nombre o id del atributo (por defecto Lado) · aplicar: false = solo revisar
+  const faHistPath = () => path.join(DATA_DIR, 'atributos_ml_historial.json');
+  const faHist = () => { try { return JSON.parse(fs.readFileSync(faHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
+  const faNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const _faCat = new Map();
+  async function faAtributosCategoria(cat, token) {
+    if (_faCat.has(cat)) return _faCat.get(cat);
+    const r = await mlGet(`https://api.mercadolibre.com/categories/${cat}/attributes`, token).catch(() => mlGet(`https://api.mercadolibre.com/categories/${cat}/attributes`));
+    _faCat.set(cat, r || []); return r || [];
+  }
+  function faBuscarAtributo(lista, nombre) {
+    const n = faNorm(nombre); const ids = n === 'lado' ? ['SIDE', 'SIDE_POSITION'] : [String(nombre).toUpperCase()];
+    return lista.find(a => ids.includes(String(a.id).toUpperCase())) || lista.find(a => faNorm(a.name) === n) || lista.find(a => faNorm(a.name).startsWith(n));
+  }
+  function faValor(attr, valor) {
+    let v = faNorm(valor);
+    const lado = { d: 'derecho', der: 'derecho', dcho: 'derecho', derecha: 'derecho', acompanante: 'derecho', i: 'izquierdo', izq: 'izquierdo', izquierda: 'izquierdo', conductor: 'izquierdo' };
+    if (lado[v]) v = lado[v];
+    const vals = attr.values || [];
+    if (!vals.length) return { value_name: String(valor).trim() };
+    const m = vals.find(x => faNorm(x.name) === v) || vals.find(x => faNorm(x.name).startsWith(v)) || vals.find(x => faNorm(x.name).split(' ').includes(v));
+    return m ? { value_id: m.id, value_name: m.name } : null;
+  }
+  route('POST', '/api/fotosml/atributo', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    const items = (b.items || []).slice(0, 25), nombre = b.atributo || 'Lado';
+    const accs = fmCuentas(); const porSeller = new Map(accs.map(a => [String(a.seller_id), a]));
+    const tokens = new Map(); const tok = async acc => { if (!tokens.has(acc.id)) tokens.set(acc.id, await getValidToken(acc)); return tokens.get(acc.id) };
+    let t0 = null; for (const a of accs) { try { t0 = await tok(a); break } catch (e) { } }
+    const out = [];
+    for (const x of items) {
+      const id = String(x.id || '').toUpperCase().replace('-', '');
+      const r = { id, pedido: x.valor };
+      try {
+        let it = await mlGet(`https://api.mercadolibre.com/items/${id}`, t0, { attributes: 'id,seller_id,title,category_id,attributes,variations,status,catalog_listing' }).catch(() => mlGet(`https://api.mercadolibre.com/items/${id}`));
+        const acc = porSeller.get(String(it.seller_id)); if (!acc) throw new Error('No es de ninguna cuenta activa');
+        r.cuenta = acc.name; r.titulo = it.title; r.estado_ml = it.status;
+        const token = await tok(acc);
+        const attr = faBuscarAtributo(await faAtributosCategoria(it.category_id, token), nombre);
+        if (!attr) throw new Error(`La categoría no tiene el atributo "${nombre}"`);
+        r.atributo = attr.name;
+        if ((it.variations || []).some(v => (v.attribute_combinations || []).some(c => c.id === attr.id))) throw new Error(`El ${attr.name} está en las variaciones: hay que cambiarlo a mano`);
+        const act = (it.attributes || []).find(a => a.id === attr.id);
+        r.antes = act ? (act.value_name || '') : '';
+        const nv = faValor(attr, x.valor);
+        if (!nv) throw new Error(`"${x.valor}" no es un valor válido. Valores: ${(attr.values || []).map(v => v.name).join(', ')}`);
+        r.despues = nv.value_name;
+        if (faNorm(r.antes) === faNorm(r.despues)) { r.estado = 'igual'; out.push(r); continue }
+        r.estado = 'cambiar';
+        if (b.aplicar) {
+          await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: [{ id: attr.id, ...nv }] }, token);
+          const h = faHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: id, cuenta_id: acc.id, attr: attr.id, antes: act ? { value_id: act.value_id, value_name: act.value_name } : null, despues: nv });
+          h.cambios = h.cambios.slice(0, 5000); fs.writeFileSync(faHistPath(), JSON.stringify(h));
+          r.estado = 'hecho';
+        }
+      } catch (e) { r.estado = 'error'; r.error = e && e.message && !e.response ? e.message : fmErr(e) }
+      out.push(r);
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
+  route('POST', '/api/fotosml/atributo/deshacer', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    const h = faHist(); const c = h.cambios.find(c => c.item_id === b.item_id && !c.deshecho);
+    if (!c) return sendJSON(res, 404, { error: 'No hay cambios para deshacer' });
+    try {
+      const token = await getValidToken(fmCuenta(c.cuenta_id));
+      const val = c.antes && (c.antes.value_id || c.antes.value_name) ? c.antes : { value_id: '-1', value_name: null };
+      await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, { attributes: [{ id: c.attr, ...val }] }, token);
+      c.deshecho = new Date().toISOString(); fs.writeFileSync(faHistPath(), JSON.stringify(h));
+      sendJSON(res, 200, { ok: true });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
 }
 
 const server = http.createServer(async (req, res) => {
