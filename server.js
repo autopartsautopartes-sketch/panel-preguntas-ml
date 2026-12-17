@@ -17745,6 +17745,26 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         const acc = porSeller.get(String(it.seller_id)); if (!acc) throw new Error('No es de ninguna cuenta activa');
         r.cuenta = acc.name; r.titulo = it.title; r.estado_ml = it.status;
         const token = await tok(acc);
+        // SKU: va en el atributo SELLER_SKU y, en publicaciones viejas, también en seller_custom_field
+        if (/^(seller[ _]?)?sku$/i.test(String(nombre).trim())) {
+          const skuAttr = (it.attributes || []).find(a => a.id === 'SELLER_SKU');
+          r.atributo = 'SKU'; r.antes = (skuAttr && skuAttr.value_name) || it.seller_custom_field || ''; r.despues = String(x.valor).trim();
+          if ((it.variations || []).length) throw new Error('Tiene variaciones: el SKU va en cada variación, hay que cambiarlo a mano');
+          if (r.antes === r.despues) { r.estado = 'igual'; out.push(r); continue }
+          r.estado = 'cambiar';
+          if (b.aplicar) {
+            const cuerpo = { attributes: [{ id: 'SELLER_SKU', value_name: r.despues }] };
+            if (it.seller_custom_field) cuerpo.seller_custom_field = r.despues;
+            for (let k = 0; ; k++) {
+              try { await mlPut(`https://api.mercadolibre.com/items/${id}`, cuerpo, token); break }
+              catch (e) { const m = fmErr(e); if (k < 4 && (/rate_limit|too many/i.test(m) || (e.response && e.response.status === 429))) { await new Promise(z => setTimeout(z, 2000 * (k + 1))); continue } throw e }
+            }
+            const h = faHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: id, cuenta_id: acc.id, sku: true, antes: r.antes, scf: !!it.seller_custom_field });
+            h.cambios = h.cambios.slice(0, 5000); fs.writeFileSync(faHistPath(), JSON.stringify(h));
+            r.estado = 'hecho';
+          }
+          out.push(r); continue;
+        }
         let attr = faBuscarAtributo(await faAtributosCategoria(it.category_id, token), nombre);
         if (!attr && faNorm(nombre) === 'lado') {   // en algunas categorías el lado es otro atributo (valores "Izquierdo/conductor", "Derecho/pasajero")
           const cats = await faAtributosCategoria(it.category_id, token);
@@ -17815,6 +17835,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!c) return sendJSON(res, 404, { error: 'No hay cambios para deshacer' });
     try {
       const token = await getValidToken(fmCuenta(c.cuenta_id));
+      if (c.sku) {
+        const cuerpo = { attributes: [{ id: 'SELLER_SKU', value_name: c.antes }] }; if (c.scf) cuerpo.seller_custom_field = c.antes;
+        await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, cuerpo, token);
+        c.deshecho = new Date().toISOString(); fs.writeFileSync(faHistPath(), JSON.stringify(h));
+        return sendJSON(res, 200, { ok: true });
+      }
       const val = c.antes && (c.antes.value_id || c.antes.value_name) ? c.antes : { value_id: '-1', value_name: null };
       await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, { attributes: [c.attr ? { id: c.attr, ...val } : { name: c.attr_nombre, value_name: val.value_name }, ...(c.extras || []).map(e => ({ ...(e.id ? { id: e.id } : { name: e.name }), value_name: e.antes }))] }, token);
       c.deshecho = new Date().toISOString(); fs.writeFileSync(faHistPath(), JSON.stringify(h));
