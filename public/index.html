@@ -11009,7 +11009,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         <div class="fm-log" id="fmLog">${_fm.log || ''}</div>
       </div>
     </div>
-    ${_faHTML()}`;
+    ${_faHTML()}
+    ${_mvHTML()}`;
     const $q = id => document.getElementById(id);
     $q('fmCuenta').onchange = e => { _fm.cuenta = e.target.value };
     $q('fmQ').onkeydown = e => { if (e.key === 'Enter') _fmBuscar() };
@@ -11048,10 +11049,50 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       _fmPintar();
     };
     $q('fmAplicar').onclick = _fmAplicar;
-    _faBind();
+    _faBind(); _mvBind();
   }
   // ---------- Atributos en masa (ej. Lado) ----------
   var _fa = { texto: '', atributo: 'Lado', res: [], corriendo: false, msg: '' };
+  // ---- Catálogo de vehículos de Mercado Libre (para compatibilidades) ----
+  var _mv = { st: null, prueba: '', timer: null };
+  function _mvHTML() {
+    const s = _mv.st || {}; const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const pct = s.marcasTotal ? Math.round(100 * (s.marcaIdx || 0) / s.marcasTotal) : 0;
+    return `<div class="fm-box" id="mvBox" style="position:static;margin-top:18px">
+      <h3 style="margin:0 0 4px;font-size:15px">Catálogo de vehículos de Mercado Libre</h3>
+      <p style="margin:0 0 10px;font-size:12px;color:#6b7280">Baja todos los autos y camionetas que Mercado Libre usa para las compatibilidades (marca, modelo, año, versión y motor). Corre de fondo: podés cerrar esta pantalla y volver. Cuando termine, tocá <b>Descargar</b> y pasale el archivo a Claude.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button class="fm-btn" id="mvIniciar" style="width:auto" ${s.corriendo ? 'disabled' : ''}>${s.corriendo ? 'Descargando…' : (s.marcasTotal && s.fase !== 'terminado' ? 'Seguir la descarga' : 'Empezar la descarga')}</button>
+        ${s.corriendo ? '<button class="fm-btn" id="mvDetener" style="width:auto;background:#6b7280">Pausar</button>' : ''}
+        ${s.vehiculos ? '<a class="fm-btn" href="/api/mlvehiculos/descargar" style="width:auto;text-decoration:none;display:inline-block">Descargar (' + s.vehiculos.toLocaleString('es-AR') + ' vehículos)</a>' : ''}
+        <button class="fm-btn" id="mvProbar" style="width:auto;background:#fff;color:#111;border:1px solid #d1d5db">Probar con una marca</button>
+        ${s.marcasTotal && !s.corriendo ? '<button class="fm-btn" id="mvReiniciar" style="width:auto;background:#fff;color:#c0392b;border:1px solid #d1d5db">Empezar de cero</button>' : ''}
+      </div>
+      ${s.marcasTotal ? `<div style="height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden;margin-bottom:6px"><div style="height:100%;width:${pct}%;background:#12805C"></div></div>
+      <div style="font-size:12px;color:#374151">${esc(s.fase)} · ${pct}% de las marcas · ${(s.modelosListos || 0).toLocaleString('es-AR')} modelos · ${(s.vehiculos || 0).toLocaleString('es-AR')} vehículos · ${(s.llamadas || 0).toLocaleString('es-AR')} consultas</div>` : (s.fase ? `<div style="font-size:12px;color:#374151">${esc(s.fase)}</div>` : '')}
+      ${(s.errores || []).length ? `<details style="margin-top:6px;font-size:12px"><summary>${s.errores.length} avisos de error</summary>${s.errores.slice(-10).map(e => `<div>${esc(e.donde)}: ${esc(e.status || '')} ${esc(e.msg)}</div>`).join('')}</details>` : ''}
+      ${_mv.prueba ? `<pre style="white-space:pre-wrap;font-size:11px;max-height:300px;overflow:auto;background:#f9fafb;padding:8px;border-radius:6px;margin-top:8px">${esc(_mv.prueba)}</pre>` : ''}
+    </div>`;
+  }
+  async function _mvEstado() {
+    try { _mv.st = await fetch('/api/mlvehiculos/estado').then(r => r.json()) } catch (e) { }
+    _mvPintar();
+  }
+  function _mvPintar() {
+    const el = document.getElementById('mvBox'); if (!el) { clearInterval(_mv.timer); _mv.timer = null; return }
+    el.outerHTML = _mvHTML(); _mvBind();
+    if (_mv.st && !_mv.st.corriendo && _mv.timer) { clearInterval(_mv.timer); _mv.timer = null }
+  }
+  function _mvBind() {
+    const $q = id => document.getElementById(id); if (!$q('mvIniciar')) return;
+    if (!_mv.st) _mvEstado();
+    if (_mv.st && _mv.st.corriendo && !_mv.timer) _mv.timer = setInterval(_mvEstado, 5000);
+    $q('mvIniciar').onclick = async () => { await fetch('/api/mlvehiculos/iniciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); setTimeout(_mvEstado, 1500); if (!_mv.timer) _mv.timer = setInterval(_mvEstado, 5000) };
+    if ($q('mvDetener')) $q('mvDetener').onclick = async () => { await fetch('/api/mlvehiculos/detener', { method: 'POST' }); setTimeout(_mvEstado, 2000) };
+    if ($q('mvReiniciar')) $q('mvReiniciar').onclick = async () => { if (!confirm('¿Borrar lo descargado y empezar de cero?')) return; await fetch('/api/mlvehiculos/iniciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reiniciar: true }) }); setTimeout(_mvEstado, 1500); if (!_mv.timer) _mv.timer = setInterval(_mvEstado, 5000) };
+    $q('mvProbar').onclick = async () => { _mv.prueba = 'Probando…'; _mvPintar(); try { _mv.prueba = JSON.stringify(await fetch('/api/mlvehiculos/probar', { method: 'POST' }).then(r => r.json()), null, 2) } catch (e) { _mv.prueba = 'Sin respuesta del panel' } _mvPintar() };
+  }
+
   function _faHTML() {
     const R = _fa.res, n = k => R.filter(r => r.estado === k).length;
     const est = { igual: ['Ya está bien', '#6b7280'], cambiar: ['Para cambiar', '#b45309'], hecho: ['✓ Cambiado', '#12805C'], error: ['✗ Error', '#c0392b'], deshecho: ['↩ Deshecho', '#6b7280'] };

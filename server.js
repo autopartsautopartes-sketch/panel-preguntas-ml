@@ -17847,6 +17847,167 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
+
+  // ---------- CATÁLOGO DE VEHÍCULOS DE ML (compatibilidades) ----------
+  // Recorre MLA-CARS_AND_VANS: marcas → modelos → vehículos (products_search/chunks), de fondo.
+  // Guarda en DATA_DIR/ml_vehiculos/: estado.json (avance, se retoma solo si se reinicia el server) y vehiculos.jsonl.
+  const MV_DIR = path.join(DATA_DIR, 'ml_vehiculos');
+  const MV_DOM = 'MLA-CARS_AND_VANS';
+  const mvP = f => path.join(MV_DIR, f);
+  const mvNuevo = () => ({ corriendo: false, fase: 'sin empezar', iniciado: null, terminado: null, marcas: [], marcaIdx: 0, modelosHechos: {}, modelosTotal: 0, modelosListos: 0, vehiculos: 0, llamadas: 0, errores: [], muestras: {}, aviso: '' });
+  let MV = (() => { try { return JSON.parse(fs.readFileSync(mvP('estado.json'), 'utf8')) } catch (e) { return mvNuevo() } })();
+  let _mvStop = false, _mvGuardado = 0;
+  const mvGuardar = (forzar) => { if (!forzar && Date.now() - _mvGuardado < 5000) return; _mvGuardado = Date.now(); try { fs.mkdirSync(MV_DIR, { recursive: true }); fs.writeFileSync(mvP('estado.json'), JSON.stringify(MV)) } catch (e) { } };
+  const mvErr = (donde, e) => { const d = e && e.response && e.response.data; MV.errores.push({ t: new Date().toISOString(), donde, status: e && e.response && e.response.status, msg: (d && (d.message || d.error)) || (e && e.message) || String(e) }); if (MV.errores.length > 40) MV.errores = MV.errores.slice(-40) };
+  const mvDormir = ms => new Promise(r => setTimeout(r, ms));
+  async function mvToken() {
+    const accs = fmCuentas(); if (!accs.length) throw new Error('No hay cuentas de ML');
+    let ult; for (const a of accs) { try { return await getValidToken(a) } catch (e) { ult = e } } throw ult;
+  }
+  // llamada a ML con reintentos (límite de velocidad / token vencido / caída)
+  async function mvLlamar(metodo, url, body, etiqueta) {
+    let espera = 2000;
+    for (let i = 0; i < 6; i++) {
+      if (_mvStop) throw new Error('detenido');
+      try {
+        const tk = await mvToken(); MV.llamadas++;
+        const r = metodo === 'GET' ? await mlGet(url, tk) : await mlPost(url, body, tk);
+        if (etiqueta && !MV.muestras[etiqueta]) MV.muestras[etiqueta] = JSON.stringify(r).slice(0, 1500);
+        return r;
+      } catch (e) {
+        const st = e && e.response && e.response.status;
+        if (st === 429 || st >= 500 || !st) { await mvDormir(espera); espera = Math.min(espera * 2, 60000); continue }
+        if (st === 401 || st === 403) { const db = loadDB(); for (const a of (db.ml_accounts || [])) { try { await refreshToken(a) } catch (x) { } } await mvDormir(1000); if (i < 2) continue }
+        throw e;
+      }
+    }
+    throw new Error('ML no respondió después de varios intentos');
+  }
+  const mvLista = r => Array.isArray(r) ? r : (r && (r.results || r.values || r.products || r.content || r.data)) || [];
+  async function mvTop(attr, known, etiqueta) {
+    const r = await mvLlamar('POST', `https://api.mercadolibre.com/catalog_domains/${MV_DOM}/attributes/${attr}/top_values`, { known_attributes: known }, etiqueta);
+    return mvLista(r).map(v => ({ id: v.id, name: v.name })).filter(v => v.id);
+  }
+  function mvCompacto(p) {
+    const at = {}; for (const a of (p.attributes || [])) { const v = a.value_name != null ? a.value_name : (a.values && a.values[0] && a.values[0].name); at[a.id] = a.value_id ? [a.value_id, v] : v }
+    return { id: p.id, name: p.name || p.title || '', at };
+  }
+  // trae todos los vehículos de un filtro (paginando de a 50); si ML corta por offset, devuelve null para partir por año
+  async function mvVehiculos(known, etiqueta) {
+    const out = []; let offset = 0, total = null;
+    while (true) {
+      let r;
+      try { r = await mvLlamar('POST', 'https://api.mercadolibre.com/catalog_compatibilities/products_search/chunks', { domain_id: MV_DOM, site_id: 'MLA', known_attributes: known, limit: 50, offset }, etiqueta) }
+      catch (e) { if (offset > 0 && /offset|limit/i.test(JSON.stringify((e.response && e.response.data) || e.message || ''))) return { lista: out, cortado: true, total }; throw e }
+      const L = mvLista(r); total = (r && ((r.paging && r.paging.total) != null ? r.paging.total : r.total)) ?? total;
+      out.push(...L.map(mvCompacto));
+      offset += 50;
+      if (!L.length || (total != null && offset >= total)) break;
+      if (offset >= 10000) return { lista: out, cortado: true, total };
+    }
+    return { lista: out, cortado: false, total };
+  }
+  function mvAnotar(lista, marca, modelo) {
+    if (!lista.length) return;
+    fs.mkdirSync(MV_DIR, { recursive: true });
+    fs.appendFileSync(mvP('vehiculos.jsonl'), lista.map(v => JSON.stringify({ ...v, marca: marca.name, marca_id: marca.id, modelo: modelo.name, modelo_id: modelo.id })).join('\n') + '\n');
+    MV.vehiculos += lista.length;
+  }
+  async function mvCorrer() {
+    _mvStop = false; MV.corriendo = true; MV.aviso = ''; mvGuardar(true);
+    try {
+      if (!MV.marcas.length) {
+        MV.fase = 'bajando marcas';
+        MV.marcas = await mvTop('BRAND', [], 'marcas');
+        if (!MV.marcas.length) throw new Error('ML no devolvió marcas');
+        mvGuardar(true);
+      }
+      for (; MV.marcaIdx < MV.marcas.length; MV.marcaIdx++) {
+        const marca = MV.marcas[MV.marcaIdx];
+        MV.fase = `${marca.name} (${MV.marcaIdx + 1} de ${MV.marcas.length})`;
+        let modelos;
+        try { modelos = marca.modelos || (marca.modelos = await mvTop('MODEL', [{ id: 'BRAND', value_id: marca.id }], 'modelos')); MV.modelosTotal = MV.marcas.reduce((s, m) => s + ((m.modelos || []).length), 0) }
+        catch (e) { if (e.message === 'detenido') throw e; mvErr('modelos ' + marca.name, e); continue }
+        for (const modelo of modelos) {
+          const k = marca.id + '|' + modelo.id; if (MV.modelosHechos[k]) continue;
+          const known = [{ id: 'BRAND', value_ids: [marca.id] }, { id: 'MODEL', value_ids: [modelo.id] }];
+          try {
+            const r = await mvVehiculos(known, 'vehiculos');
+            if (!r.cortado) mvAnotar(r.lista, marca, modelo);
+            else {
+              // demasiados: se parte por año
+              const anios = await mvTop('VEHICLE_YEAR', [{ id: 'BRAND', value_id: marca.id }, { id: 'MODEL', value_id: modelo.id }], 'anios');
+              const vistos = new Set();
+              for (const a of anios) {
+                const ra = await mvVehiculos([...known, { id: 'VEHICLE_YEAR', value_ids: [a.id] }], 'vehiculos_anio');
+                mvAnotar(ra.lista.filter(v => !vistos.has(v.id) && vistos.add(v.id)), marca, modelo);
+              }
+            }
+            MV.modelosHechos[k] = 1; MV.modelosListos = Object.keys(MV.modelosHechos).length;
+          } catch (e) { if (e.message === 'detenido') throw e; mvErr(`${marca.name} ${modelo.name}`, e) }
+          mvGuardar();
+        }
+        mvGuardar(true);
+      }
+      MV.fase = 'terminado'; MV.terminado = new Date().toISOString();
+    } catch (e) {
+      if (e.message === 'detenido') MV.fase = 'detenido (se puede seguir)'; else { mvErr('general', e); MV.fase = 'cortado por error (se puede seguir)' }
+    }
+    MV.corriendo = false; mvGuardar(true);
+  }
+  // si el server se reinició en medio de la descarga, sigue sola
+  if (MV.corriendo) setTimeout(() => { mvCorrer().catch(() => { }) }, 20000);
+
+  route('GET', '/api/mlvehiculos/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const { marcas, modelosHechos, ...resto } = MV;
+    let bytes = 0; try { bytes = fs.statSync(mvP('vehiculos.jsonl')).size } catch (e) { }
+    sendJSON(res, 200, { ...resto, marcasTotal: marcas.length, bytes });
+  });
+  route('POST', '/api/mlvehiculos/iniciar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    if (MV.corriendo) return sendJSON(res, 200, { ok: true, yaCorria: true });
+    if (b.reiniciar) { MV = mvNuevo(); try { fs.unlinkSync(mvP('vehiculos.jsonl')) } catch (e) { } }
+    if (!MV.iniciado || b.reiniciar) MV.iniciado = new Date().toISOString();
+    mvCorrer().catch(() => { });
+    sendJSON(res, 200, { ok: true });
+  });
+  route('POST', '/api/mlvehiculos/detener', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    _mvStop = true; sendJSON(res, 200, { ok: true });
+  });
+  // prueba de una marca (para ver la forma de las respuestas sin bajar todo)
+  route('POST', '/api/mlvehiculos/probar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const out = {};
+    try {
+      const tk = await mvToken();
+      const paso = async (n, fn) => { try { out[n] = await fn() } catch (e) { out[n] = { error: (e.response && e.response.data) || e.message, status: e.response && e.response.status } } };
+      await paso('dominio', async () => JSON.stringify(await mlGet(`https://api.mercadolibre.com/catalog_domains/${MV_DOM}`, tk)).slice(0, 1500));
+      await paso('marcas', async () => JSON.stringify(await mlPost(`https://api.mercadolibre.com/catalog_domains/${MV_DOM}/attributes/BRAND/top_values`, { known_attributes: [] }, tk)).slice(0, 1500));
+      const marcas = mvLista(await mlPost(`https://api.mercadolibre.com/catalog_domains/${MV_DOM}/attributes/BRAND/top_values`, { known_attributes: [] }, tk).catch(() => []));
+      const fiat = marcas.find(m => /^fiat$/i.test(m.name)) || marcas[0];
+      out.cantidadMarcas = marcas.length; out.marcaPrueba = fiat;
+      if (fiat) {
+        const mods = mvLista(await mlPost(`https://api.mercadolibre.com/catalog_domains/${MV_DOM}/attributes/MODEL/top_values`, { known_attributes: [{ id: 'BRAND', value_id: fiat.id }] }, tk).catch(e => { out.modelosError = e.response && e.response.data; return [] }));
+        out.cantidadModelos = mods.length; out.modelos = mods.slice(0, 15).map(m => m.name);
+        const pal = mods.find(m => /^palio$/i.test(m.name)) || mods[0];
+        if (pal) await paso('vehiculos', async () => JSON.stringify(await mlPost('https://api.mercadolibre.com/catalog_compatibilities/products_search/chunks', { domain_id: MV_DOM, site_id: 'MLA', known_attributes: [{ id: 'BRAND', value_ids: [fiat.id] }, { id: 'MODEL', value_ids: [pal.id] }], limit: 3, offset: 0 }, tk)).slice(0, 3000));
+      }
+    } catch (e) { out.error = e.message }
+    sendJSON(res, 200, out);
+  });
+  // descarga: JSON comprimido (gzip) con vehículos únicos
+  route('GET', '/api/mlvehiculos/descargar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let txt = ''; try { txt = fs.readFileSync(mvP('vehiculos.jsonl'), 'utf8') } catch (e) { return sendJSON(res, 404, { error: 'Todavía no hay vehículos descargados' }) }
+    const vistos = new Set(), lista = [];
+    for (const l of txt.split('\n')) { if (!l) continue; try { const v = JSON.parse(l); if (vistos.has(v.id)) continue; vistos.add(v.id); lista.push(v) } catch (e) { } }
+    const gz = require('zlib').gzipSync(JSON.stringify({ dominio: MV_DOM, generado: new Date().toISOString(), terminado: MV.terminado, total: lista.length, vehiculos: lista }));
+    res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="vehiculos_ml_${new Date().toISOString().slice(0, 10)}.json.gz"`, 'Content-Length': gz.length });
+    res.end(gz);
+  });
 }
 
 const server = http.createServer(async (req, res) => {
