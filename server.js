@@ -17774,6 +17774,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         const extras = [];
         if (quiereLado) for (const a of it.attributes || []) {
           if (a === act || !a.value_name || !/^(derech|izquierd)/i.test(String(a.value_name).trim())) continue;
+          if (/derech/i.test(a.value_name) && /izquierd/i.test(a.value_name)) continue;   // "Derecho/Izquierdo" = los dos lados: no se toca
           if (/color|material|marca|modelo/i.test(a.name || '')) continue;
           const nuevo = libre(a.value_name, quiereLado);
           if (nuevo !== a.value_name) extras.push({ a, nuevo });
