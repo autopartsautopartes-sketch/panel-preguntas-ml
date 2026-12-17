@@ -17760,8 +17760,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         // texto libre con lado: cambia derecho<->izquierdo respetando el formato ("Derecho", "Derecho/pasajero", "Derecho : Acompañante"…)
         const libre = (antes, quiere) => {
           const tiene = /derech/i.test(antes) ? 'D' : /izquierd/i.test(antes) ? 'I' : null;
-          if (!tiene || tiene === quiere) return antes;
-          const cap = (m, w) => (m[0] === m[0].toUpperCase() ? w[0].toUpperCase() : w[0]) + w.slice(1);
+          // arregla mayúsculas mezcladas de una pasada anterior ("DerechO" -> "Derecho")
+          const arreglar = t => t.replace(/([Dd]erech|[Ii]zquierd)([OA])\b/g, (m, a, o) => a + o.toLowerCase());
+          if (!tiene || tiene === quiere) return arreglar(antes);
+          // respeta el estilo de la palabra original: TODO MAYÚSCULAS, Primera mayúscula o minúsculas
+          const cap = (m, w) => m === m.toUpperCase() && m !== m.toLowerCase() ? w.toUpperCase() : (m[0] === m[0].toUpperCase() ? w[0].toUpperCase() : w[0]) + w.slice(1);
           if (quiere === 'I') return antes.replace(/derech([ao])/i, (m, o) => cap(m, 'izquierd' + o)).replace(/pasajero|acompa[ñn]ante/i, m => cap(m, 'conductor'));
           return antes.replace(/izquierd([ao])/i, (m, o) => cap(m, 'derech' + o)).replace(/conductor/i, m => cap(m, 'pasajero'));
         };
@@ -17773,7 +17776,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         // otros atributos de la publicación que también dicen el lado (por ejemplo uno propio "lados"): se cambian igual
         const extras = [];
         if (quiereLado) for (const a of it.attributes || []) {
-          if (a === act || !a.value_name || !/^(derech|izquierd)/i.test(String(a.value_name).trim())) continue;
+          if (a === act || !a.value_name || !/\b(derech|izquierd)/i.test(String(a.value_name))) continue;
           if (/derech/i.test(a.value_name) && /izquierd/i.test(a.value_name)) continue;   // "Derecho/Izquierdo" = los dos lados: no se toca
           if (/color|material|marca|modelo/i.test(a.name || '')) continue;
           const nuevo = libre(a.value_name, quiereLado);
