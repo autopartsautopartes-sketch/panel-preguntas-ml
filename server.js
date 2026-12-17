@@ -17889,7 +17889,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     return mvLista(r).map(v => ({ id: v.id, name: v.name })).filter(v => v.id);
   }
   function mvCompacto(p) {
-    const at = {}; for (const a of (p.attributes || [])) { const v = a.value_name != null ? a.value_name : (a.values && a.values[0] && a.values[0].name); at[a.id] = a.value_id ? [a.value_id, v] : v }
+    const at = {}; for (const a of (p.attributes || [])) { if (!/^(BRAND|MODEL|VEHICLE_YEAR|TRIM|SHORT_VERSION|MARKET|FUEL_TYPE|DOORS|TRANSMISSION|TRACTION|DRIVE|VEHICLE_BODY|BODY|ENGINE|POWER|DISPLACEMENT|CYLINDER|VALVES|GENERATION|VERSION)/.test(a.id || '')) continue; const v = a.value_name != null ? a.value_name : (a.values && a.values[0] && a.values[0].name); at[a.id] = a.value_id ? [a.value_id, v] : v }
     return { id: p.id, name: p.name || p.title || '', at };
   }
   // trae todos los vehículos de un filtro (paginando de a 50); si ML corta por offset, devuelve null para partir por año
@@ -17899,7 +17899,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       let r;
       try { r = await mvLlamar('POST', 'https://api.mercadolibre.com/catalog_compatibilities/products_search/chunks', { domain_id: MV_DOM, site_id: 'MLA', known_attributes: known, limit: 50, offset }, etiqueta) }
       catch (e) { if (offset > 0 && /offset|limit/i.test(JSON.stringify((e.response && e.response.data) || e.message || ''))) return { lista: out, cortado: true, total }; throw e }
-      const L = mvLista(r); total = (r && ((r.paging && r.paging.total) != null ? r.paging.total : r.total)) ?? total;
+      const L = mvLista(r);
+      if (L.length && out.length && L[0].id === out[out.length - L.length]?.id) break; // ML ignoró el offset
+      total = (r && ((r.paging && r.paging.total) != null ? r.paging.total : r.total)) ?? total;
       out.push(...L.map(mvCompacto));
       offset += 50;
       if (!L.length || (total != null && offset >= total)) break;
