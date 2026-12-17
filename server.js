@@ -17686,7 +17686,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const faHistPath = () => path.join(DATA_DIR, 'atributos_ml_historial.json');
   const faHist = () => { try { return JSON.parse(fs.readFileSync(faHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
   const faNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const _faCat = new Map();
+  const _faCat = new Map(), _faDueno = new Map();
   async function faAtributosCategoria(cat, token) {
     if (_faCat.has(cat)) return _faCat.get(cat);
     const r = await mlGet(`https://api.mercadolibre.com/categories/${cat}/attributes`, token).catch(() => mlGet(`https://api.mercadolibre.com/categories/${cat}/attributes`));
@@ -17701,7 +17701,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const lado = { d: 'derecho', der: 'derecho', dcho: 'derecho', derecha: 'derecho', acompanante: 'derecho', i: 'izquierdo', izq: 'izquierdo', izquierda: 'izquierdo', conductor: 'izquierdo' };
     if (lado[v]) v = lado[v];
     const vals = attr.values || [];
-    if (!vals.length) return { value_name: String(valor).trim() };
+    if (!vals.length) { if (v === 'derecho') return { value_name: 'Derecho/pasajero' }; if (v === 'izquierdo') return { value_name: 'Izquierdo/conductor' }; return { value_name: String(valor).trim() } }
     const m = vals.find(x => faNorm(x.name) === v) || vals.find(x => faNorm(x.name).startsWith(v)) || vals.find(x => faNorm(x.name).split(' ').includes(v));
     return m ? { value_id: m.id, value_name: m.name } : null;
   }
@@ -17711,17 +17711,29 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const items = (b.items || []).slice(0, 25), nombre = b.atributo || 'Lado';
     const accs = fmCuentas(); const porSeller = new Map(accs.map(a => [String(a.seller_id), a]));
     const tokens = new Map(); const tok = async acc => { if (!tokens.has(acc.id)) tokens.set(acc.id, await getValidToken(acc)); return tokens.get(acc.id) };
-    let t0 = null; for (const a of accs) { try { t0 = await tok(a); break } catch (e) { } }
     const out = [];
     for (const x of items) {
       const id = String(x.id || '').toUpperCase().replace('-', '');
       const r = { id, pedido: x.valor };
       try {
-        let it = await mlGet(`https://api.mercadolibre.com/items/${id}`, t0, { attributes: 'id,seller_id,title,category_id,attributes,variations,status,catalog_listing' }).catch(() => mlGet(`https://api.mercadolibre.com/items/${id}`));
+        // se lee con el permiso de cada cuenta hasta dar con la dueña (ML no deja leer publicaciones ajenas)
+        let it = null, ult = null;
+        const orden = x.cuenta ? [...accs.filter(a => a.name === x.cuenta), ...accs.filter(a => a.name !== x.cuenta)] : accs;
+        for (const a of [{ _cache: true }, ...orden]) {
+          if (a._cache) { const sid = _faDueno.get(id); const ac = sid && porSeller.get(sid); if (!ac) continue; try { it = await mlGet(`https://api.mercadolibre.com/items/${id}`, await tok(ac)); break } catch (e) { ult = e; continue } }
+          try { it = await mlGet(`https://api.mercadolibre.com/items/${id}`, await tok(a)); if (String(it.seller_id) === String(a.seller_id)) break; } catch (e) { ult = e; it = null }
+        }
+        if (!it) throw (ult || new Error('No se pudo leer la publicación'));
+        _faDueno.set(id, String(it.seller_id));
         const acc = porSeller.get(String(it.seller_id)); if (!acc) throw new Error('No es de ninguna cuenta activa');
         r.cuenta = acc.name; r.titulo = it.title; r.estado_ml = it.status;
         const token = await tok(acc);
-        const attr = faBuscarAtributo(await faAtributosCategoria(it.category_id, token), nombre);
+        let attr = faBuscarAtributo(await faAtributosCategoria(it.category_id, token), nombre);
+        if (!attr && faNorm(nombre) === 'lado') {   // en algunas categorías el lado es otro atributo (valores "Izquierdo/conductor", "Derecho/pasajero")
+          const cats = await faAtributosCategoria(it.category_id, token);
+          attr = cats.find(a => (a.values || []).some(v => /izquierd/i.test(v.name)) && (a.values || []).some(v => /derech/i.test(v.name)));
+          if (!attr) { const ia = (it.attributes || []).find(a => /izquierd|derech/i.test(a.value_name || '')); if (ia) attr = { id: ia.id, name: ia.name, values: [] } }
+        }
         if (!attr) throw new Error(`La categoría no tiene el atributo "${nombre}"`);
         r.atributo = attr.name;
         if ((it.variations || []).some(v => (v.attribute_combinations || []).some(c => c.id === attr.id))) throw new Error(`El ${attr.name} está en las variaciones: hay que cambiarlo a mano`);
