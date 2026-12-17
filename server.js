@@ -17760,7 +17760,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
           h.cambios = h.cambios.slice(0, 5000); fs.writeFileSync(faHistPath(), JSON.stringify(h));
           r.estado = 'hecho';
         }
-      } catch (e) { r.estado = 'error'; r.error = e && e.message && !e.response ? e.message : fmErr(e) }
+      } catch (e) {
+        r.estado = 'error'; r.error = e && e.message && !e.response ? e.message : fmErr(e);
+        const d = e && e.response && e.response.data;   // el detalle de ML (cause) dice qué atributo o dato falla
+        const det = d && Array.isArray(d.cause) ? d.cause.map(c => c && (c.message || c.code)).filter(Boolean) : [];
+        if (det.length) r.error += ' — ' + [...new Set(det)].slice(0, 4).join(' · ');
+        if (d && !det.length && d.error && d.error !== r.error) r.error += ' (' + d.error + ')';
+      }
       out.push(r);
     }
     sendJSON(res, 200, { resultados: out });
