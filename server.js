@@ -17732,12 +17732,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         if (!attr && faNorm(nombre) === 'lado') {   // en algunas categorías el lado es otro atributo (valores "Izquierdo/conductor", "Derecho/pasajero")
           const cats = await faAtributosCategoria(it.category_id, token);
           attr = cats.find(a => (a.values || []).some(v => /izquierd/i.test(v.name)) && (a.values || []).some(v => /derech/i.test(v.name)));
-          if (!attr) { const ia = (it.attributes || []).find(a => /izquierd|derech/i.test(a.value_name || '')); if (ia) attr = { id: ia.id, name: ia.name, values: [] } }
+          if (!attr) { const ia = (it.attributes || []).find(a => /izquierd|derech/i.test(a.value_name || '')); if (ia) attr = { id: ia.id || null, name: ia.name, values: [] } }
         }
+        if (!attr) { const ia = (it.attributes || []).find(a => faNorm(a.name) === faNorm(nombre) || (faNorm(nombre) === 'lado' && /^lados?$/.test(faNorm(a.name)))); if (ia) attr = { id: ia.id || null, name: ia.name, values: [] } }
         if (!attr) throw new Error(`La categoría no tiene el atributo "${nombre}"`);
         r.atributo = attr.name;
         if ((it.variations || []).some(v => (v.attribute_combinations || []).some(c => c.id === attr.id))) throw new Error(`El ${attr.name} está en las variaciones: hay que cambiarlo a mano`);
-        const act = (it.attributes || []).find(a => a.id === attr.id);
+        const act = (it.attributes || []).find(a => attr.id ? a.id === attr.id : faNorm(a.name) === faNorm(attr.name));
         r.antes = act ? (act.value_name || '') : '';
         let nv = faValor(attr, x.valor);
         // atributo de texto libre: se respeta el formato que ya tiene ("Derecho" o "Derecho/pasajero")
@@ -17753,10 +17754,10 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         r.estado = 'cambiar';
         if (b.aplicar) {
           for (let k = 0; ; k++) {   // si ML dice que vamos muy rápido, se espera y se reintenta
-            try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: [{ id: attr.id, ...nv }] }, token); break }
+            try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: [{ ...(attr.id ? { id: attr.id } : { name: attr.name }), ...(attr.id ? nv : { value_name: nv.value_name }) }] }, token); break }
             catch (e) { const m = fmErr(e); if (k < 4 && (/rate_limit|too many/i.test(m) || (e.response && e.response.status === 429))) { await new Promise(z => setTimeout(z, 2000 * (k + 1))); continue } throw e }
           }
-          const h = faHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: id, cuenta_id: acc.id, attr: attr.id, antes: act ? { value_id: act.value_id, value_name: act.value_name } : null, despues: nv });
+          const h = faHist(); h.cambios.unshift({ t: new Date().toISOString(), por: sess.username || 'admin', item_id: id, cuenta_id: acc.id, attr: attr.id, attr_nombre: attr.name, antes: act ? { value_id: act.value_id, value_name: act.value_name } : null, despues: nv });
           h.cambios = h.cambios.slice(0, 5000); fs.writeFileSync(faHistPath(), JSON.stringify(h));
           r.estado = 'hecho';
         }
@@ -17779,7 +17780,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try {
       const token = await getValidToken(fmCuenta(c.cuenta_id));
       const val = c.antes && (c.antes.value_id || c.antes.value_name) ? c.antes : { value_id: '-1', value_name: null };
-      await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, { attributes: [{ id: c.attr, ...val }] }, token);
+      await mlPut(`https://api.mercadolibre.com/items/${c.item_id}`, { attributes: [c.attr ? { id: c.attr, ...val } : { name: c.attr_nombre, value_name: val.value_name }] }, token);
       c.deshecho = new Date().toISOString(); fs.writeFileSync(faHistPath(), JSON.stringify(h));
       sendJSON(res, 200, { ok: true });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
