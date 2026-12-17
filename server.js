@@ -3595,9 +3595,26 @@ route('GET', '/api/export-listings', async (req, res) => {
   const db = loadDB();
   const account = db.ml_accounts.find(a => a.id === accountId);
   if (!account) return sendJSON(res, 404, { error: 'Cuenta no encontrada' });
-  const token = await getValidToken(account);
+  let token = await getValidToken(account);
   if (!token) return sendJSON(res, 401, { error: 'Token inválido' });
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Transfer-Encoding': 'chunked', 'X-Accel-Buffering': 'no' });
+  // La exportación es larga: si en el medio otro proceso renueva el token de la cuenta, el viejo deja de servir.
+  // Ante "invalid access token" se relee la cuenta, se renueva el token y se reintenta.
+  const esAuth = e => { const st = e?.response?.status; const m = String(e?.response?.data?.message || e?.response?.data?.error || e?.message || ''); return st === 401 || /invalid.*token|expired|unauthorized/i.test(m) };
+  const renovar = async (forzar) => {
+    const fresca = (loadDB().ml_accounts || []).find(a => a.id === accountId) || account;
+    token = forzar ? await refreshToken(fresca) : await getValidToken(fresca);
+  };
+  const mlGetT = async (url, params) => {
+    for (let k = 0; ; k++) {
+      try { return await mlGet(url, token, params) }
+      catch (e) {
+        if (esAuth(e) && k < 2) { await renovar(k === 1); continue }
+        if (e?.response?.status === 429 && k < 4) { await new Promise(z => setTimeout(z, 2000 * (k + 1))); continue }
+        throw e;
+      }
+    }
+  };
   try {
     const LIMIT = 100;
     const BATCH_SIZE = 20;
@@ -3606,8 +3623,8 @@ route('GET', '/api/export-listings', async (req, res) => {
     // Obtener totales de activas y pausadas por separado
     // (items/search sin status solo devuelve activas por defecto)
     const [activeFirst, pausedFirst] = await Promise.all([
-      mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, { limit: 1, status: 'active' }),
-      mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, { limit: 1, status: 'paused' }),
+      mlGetT(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, { limit: 1, status: 'active' }),
+      mlGetT(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, { limit: 1, status: 'paused' }),
     ]);
     const activeTotal = activeFirst.paging?.total || 0;
     const pausedTotal = pausedFirst.paging?.total || 0;
@@ -3620,7 +3637,7 @@ route('GET', '/api/export-listings', async (req, res) => {
       while (fetched < statusTotal) {
         const params = { limit: LIMIT, status, search_type: 'scan' };
         if (scrollId) params.scroll_id = scrollId;
-        const pageData = await mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, params);
+        const pageData = await mlGetT(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, params);
         scrollId = pageData.scroll_id || null;
         const ids = pageData.results || [];
         if (!ids.length) break;
@@ -3630,8 +3647,8 @@ route('GET', '/api/export-listings', async (req, res) => {
         for (let j = 0; j < batches.length; j += DETAIL_CONCURRENCY) {
           const concurrent = batches.slice(j, j + DETAIL_CONCURRENCY);
           const responses = await Promise.all(concurrent.map(b =>
-            mlGet(`https://api.mercadolibre.com/items?ids=${b.join(',')}&attributes=id,title,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`, token)
-              .catch(() => [])
+            mlGetT(`https://api.mercadolibre.com/items?ids=${b.join(',')}&attributes=id,title,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`)
+              .catch(() => Promise.all(b.map(id => mlGetT(`https://api.mercadolibre.com/items/${id}`).then(body => ({ code: 200, body })).catch(() => null))))
           ));
           for (const itemsData of responses) {
             for (const entry of (Array.isArray(itemsData) ? itemsData : [])) {
