@@ -18001,6 +18001,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { out.error = e.message }
     sendJSON(res, 200, out);
   });
+  // consulta de prueba al catálogo de ML (solo admin, solo /catalog_*)
+  route('POST', '/api/mlvehiculos/consulta', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const url = String(b.url || '');
+    if (!/^https:\/\/api\.mercadolibre\.com\/catalog_[a-z_]+\//.test(url)) return sendJSON(res, 400, { error: 'url no permitida' });
+    try { const tk = await mvToken(); const r = b.body ? await mlPost(url, b.body, tk) : await mlGet(url, tk); sendJSON(res, 200, r) }
+    catch (e) { sendJSON(res, 200, { error: (e.response && e.response.data) || e.message, status: e.response && e.response.status }) }
+  });
   // descarga: JSON comprimido (gzip) con vehículos únicos
   route('GET', '/api/mlvehiculos/descargar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
