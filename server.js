@@ -17897,7 +17897,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const out = []; let offset = 0, total = null;
     while (true) {
       let r;
-      try { r = await mvLlamar('POST', 'https://api.mercadolibre.com/catalog_compatibilities/products_search/chunks', { domain_id: MV_DOM, site_id: 'MLA', known_attributes: known, limit: 50, offset }, etiqueta) }
+      try { r = await mvLlamar('POST', `https://api.mercadolibre.com/catalog_compatibilities/products_search/chunks?offset=${offset}&limit=50`, { domain_id: MV_DOM, site_id: 'MLA', known_attributes: known }, etiqueta) }
       catch (e) { if (offset > 0 && /offset|limit/i.test(JSON.stringify((e.response && e.response.data) || e.message || ''))) return { lista: out, cortado: true, total }; throw e }
       const L = mvLista(r);
       if (L.length && out.length && L[0].id === out[out.length - L.length]?.id) break; // ML ignoró el offset
