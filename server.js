@@ -17698,6 +17698,52 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
 
+  // ---------- FOTOS DESDE URLs (placas + fotos de proveedor) ----------
+  // items: [{id:'MLA..', fotos:['https://...']}] · aplicar:false = solo revisar · guarda en el mismo historial (se deshace con /api/fotosml/deshacer)
+  async function fuExiste(u) {
+    for (let k = 0; k < 2; k++) {
+      try { const r = await fetch(u, { method: 'HEAD', redirect: 'follow' }); if (r.ok) return true; if (r.status === 404 || r.status === 403) return false }
+      catch (e) { }
+      await new Promise(z => setTimeout(z, 700));
+    }
+    return false;
+  }
+  async function fuUno(x, aplicar, por) {
+    const id = String(x.id || '').toUpperCase().replace('-', ''); const r = { id };
+    const { acc, token } = await cpDueno(id); r.cuenta = acc.name;
+    const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,title,status,pictures,variations,catalog_listing,seller_id' });
+    r.titulo = it.title; r.status = it.status; r.antes = (it.pictures || []).length;
+    if (it.catalog_listing) { r.estado = 'catálogo (no se tocan)'; return r }
+    const pedidas = [...new Set((x.fotos || []).map(String).filter(u => /^https:\/\//.test(u)))];
+    const ok = []; for (const u of pedidas) if (await fuExiste(u)) ok.push(u);
+    r.pedidas = pedidas.length; r.validas = ok.length; r.faltan = pedidas.filter(u => !ok.includes(u)).slice(0, 10);
+    if (!ok.length) { r.estado = 'sin fotos válidas'; return r }
+    if (!aplicar) { r.estado = 'para cargar'; return r }
+    const fotos = ok.slice(0, 10);
+    const body = { pictures: fotos.map(u => ({ source: u })) };
+    let resp; let espera = 2000;
+    for (let k = 0; ; k++) {
+      try { resp = await mlPut(`https://api.mercadolibre.com/items/${id}`, body, token); break }
+      catch (e) { const st = e.response && e.response.status; if ((st === 429 || st >= 500) && k < 4) { await mvDormir(espera); espera *= 2; continue } throw e }
+    }
+    const despues = ((resp && resp.pictures) || []).map(p => p.id);
+    if (despues.length && (it.variations || []).length) {
+      try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { variations: it.variations.map(v => ({ id: v.id, picture_ids: despues })) }, token) } catch (e) { r.aviso = 'variaciones: ' + fmErr(e) }
+    }
+    const h = fmHist(); h.cambios.unshift({ t: new Date().toISOString(), por, item_id: id, cuenta_id: acc.id, cuenta: acc.name, modo: 'urls', antes: (it.pictures || []).map(p => p.id), despues, urls: fotos });
+    h.cambios = h.cambios.slice(0, 200000); fs.writeFileSync(fmHistPath(), JSON.stringify(h));
+    r.despues = despues.length; r.estado = 'hecho'; return r;
+  }
+  route('POST', '/api/fotosml/urls', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const out = [];
+    for (const x of (b.items || []).slice(0, 25)) {
+      try { out.push(await fuUno(x, !!b.aplicar, sess.username || 'admin')) }
+      catch (e) { const d = e && e.response && e.response.data; out.push({ id: x.id, estado: 'error', error: fmErr(e), detalle: d ? JSON.stringify(d).slice(0, 800) : undefined }) }
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
+
   // ---------- ATRIBUTOS EN MASA (ej. "Lado") ----------
   // items: [{id:'MLA..', valor:'derecho'}] · atributo: nombre o id del atributo (por defecto Lado) · aplicar: false = solo revisar
   const faHistPath = () => path.join(DATA_DIR, 'atributos_ml_historial.json');
