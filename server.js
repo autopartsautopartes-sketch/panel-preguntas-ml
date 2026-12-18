@@ -18371,9 +18371,10 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!P.length) return { e: 'sin fotos' };
     P = P.slice(0, 10 - fin.length - (placa ? 1 : 0));
     const pics = [P[0], ...(placa ? [{ source: placa }] : []), ...P.slice(1), ...fin.map(u => ({ source: u }))];
-    const resp = await mlPut(`https://api.mercadolibre.com/items/${it}`, { pictures: pics }, token);
+    const body = { pictures: pics };
+    if ((item.variations || []).length) body.variations = item.variations.map(v => ({ id: v.id, picture_ids: pics.map(p => p.id || p.source) }));
+    const resp = await mlPut(`https://api.mercadolibre.com/items/${it}`, body, token);
     const despues = ((resp && resp.pictures) || []).map(p => p.id);
-    if (despues.length && (item.variations || []).length) { try { await mlPut(`https://api.mercadolibre.com/items/${it}`, { variations: item.variations.map(v => ({ id: v.id, picture_ids: despues })) }, token) } catch (e) { } }
     return { e: 'cargada', antes: ex, n: despues.length, conserva };
   }
   async function fjCorrer() {
