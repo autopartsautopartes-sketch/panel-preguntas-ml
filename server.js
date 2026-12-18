@@ -17714,13 +17714,28 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,title,status,pictures,variations,catalog_listing,seller_id' });
     r.titulo = it.title; r.status = it.status; r.antes = (it.pictures || []).length;
     if (it.catalog_listing) { r.estado = 'catálogo (no se tocan)'; return r }
-    const pedidas = [...new Set((x.fotos || []).map(String).filter(u => /^https:\/\//.test(u)))];
-    const ok = []; for (const u of pedidas) if (await fuExiste(u)) ok.push(u);
-    r.pedidas = pedidas.length; r.validas = ok.length; r.faltan = pedidas.filter(u => !ok.includes(u)).slice(0, 10);
-    if (!ok.length) { r.estado = 'sin fotos válidas'; return r }
+    const val = async L => { const o = []; for (const u of [...new Set((L || []).map(String).filter(u => /^https:\/\//.test(u)))]) if (await fuExiste(u)) o.push(u); return o };
+    let pics;
+    if (x.prod) {   // formato armado: fotos de producto + placa de lado + placas finales
+      const prod = await val(x.prod), placa = x.placa ? (await val([x.placa]))[0] : null, fin = await val(x.fin);
+      const ex = (it.pictures || []).map(p => p.id);
+      let P;
+      if (prod.length <= 1 && ex.length > 1) { P = ex.map(id => ({ id })); r.conserva = ex.length }   // una sola foto nuestra: quedan las del producto que ya tiene
+      else P = prod.map(u => ({ source: u }));
+      if (!P.length) { r.estado = 'sin fotos válidas'; return r }
+      const lugar = 10 - fin.length - (placa ? 1 : 0);
+      P = P.slice(0, lugar);
+      pics = [P[0], ...(placa ? [{ source: placa }] : []), ...P.slice(1), ...fin.map(u => ({ source: u }))];
+      r.pedidas = (x.prod || []).length + (x.placa ? 1 : 0) + (x.fin || []).length; r.validas = prod.length + (placa ? 1 : 0) + fin.length;
+    } else {
+      const ok = await val(x.fotos); r.pedidas = (x.fotos || []).length; r.validas = ok.length;
+      if (!ok.length) { r.estado = 'sin fotos válidas'; return r }
+      pics = ok.slice(0, 10).map(u => ({ source: u }));
+    }
+    r.total = pics.length;
     if (!aplicar) { r.estado = 'para cargar'; return r }
-    const fotos = ok.slice(0, 10);
-    const body = { pictures: fotos.map(u => ({ source: u })) };
+    const fotos = pics.map(p => p.source || p.id);
+    const body = { pictures: pics };
     let resp; let espera = 2000;
     for (let k = 0; ; k++) {
       try { resp = await mlPut(`https://api.mercadolibre.com/items/${id}`, body, token); break }
