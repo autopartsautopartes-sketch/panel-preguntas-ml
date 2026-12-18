@@ -18043,7 +18043,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     for (let i = 0; i < ids.length; i += 200) {
       const lote = ids.slice(i, i + 200); let espera = 2000;
       for (let k = 0; ; k++) {
-        try { const r = await mlPost(cpBase(id, it), { products: lote.map(x => ({ id: x })) }, token); n += (r && r.created_compatibilities_count) || 0; break }
+        try { const r = await mlPost(cpBase(id, it), it && it.user_product_id ? { domain_id: MV_DOM, products: lote.map(x => ({ id: x })) } : { products: lote.map(x => ({ id: x })) }, token); n += (r && r.created_compatibilities_count) || 0; break }
         catch (e) { const st = e.response && e.response.status; if ((st === 429 || st >= 500) && k < 5) { await mvDormir(espera); espera *= 2; continue } throw e }
       }
     }
@@ -18064,7 +18064,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
           r.despues = cpIds(await cpLeer(id, token, it)).length; r.estado = 'hecho';
         } else r.estado = nuevos.length ? 'para cargar' : 'ya está';
         if (b.muestra) r.muestra = JSON.stringify(antes).slice(0, 1500);
-      } catch (e) { r.estado = 'error'; r.error = fmErr(e); const d = e && e.response && e.response.data; if (d && d.cause) r.detalle = JSON.stringify(d.cause).slice(0, 500) }
+      } catch (e) { r.estado = 'error'; r.error = fmErr(e); const d = e && e.response && e.response.data; if (d) r.detalle = JSON.stringify(d).slice(0, 1500) }
       out.push(r);
     }
     sendJSON(res, 200, { resultados: out });
