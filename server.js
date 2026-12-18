@@ -18087,11 +18087,21 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!cs.length) return sendJSON(res, 404, { error: 'No hay cargas para deshacer en ' + id });
     try {
       const { token, it } = await cpDueno(id);
-      await fetch(cpBase(id, it), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-      const antes = cs[0].antes || [];
-      if (antes.length) await cpCargar(id, antes, token, it);
-      cs.forEach(c => c.deshecho = new Date().toISOString()); fs.writeFileSync(cpHistPath(), JSON.stringify(h));
-      sendJSON(res, 200, { ok: true, restauradas: antes.length, ahora: cpIds(await cpLeer(id, token, it)).length });
+      const nuestros = new Set(cs.flatMap(c => c.cargados || []));
+      const act = await cpLeer(id, token, it); const L = (act && act.products) || [];
+      let borradas = 0; const errores = [];
+      for (const x of L) {
+        if (!nuestros.has(x.catalog_product_id)) continue;
+        let ok = false;
+        for (const u of [it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities/${x.id}` : null, `https://api.mercadolibre.com/items/${id}/compatibilities/${x.id}`].filter(Boolean)) {
+          const r = await fetch(u, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+          if (r.ok) { ok = true; break } else errores.push(r.status + ' ' + (await r.text()).slice(0, 150));
+        }
+        if (ok) borradas++;
+      }
+      const ahora = cpIds(await cpLeer(id, token, it)).length;
+      if (borradas) { cs.forEach(c => c.deshecho = new Date().toISOString()); fs.writeFileSync(cpHistPath(), JSON.stringify(h)) }
+      sendJSON(res, 200, { ok: borradas > 0, borradas, ahora, errores: errores.slice(0, 4) });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
 }
