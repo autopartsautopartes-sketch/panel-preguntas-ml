@@ -18019,6 +18019,70 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': `attachment; filename="vehiculos_ml_${new Date().toISOString().slice(0, 10)}.json.gz"`, 'Content-Length': gz.length });
     res.end(gz);
   });
+
+  // ---------- COMPATIBILIDADES (vehículos) EN PUBLICACIONES ----------
+  // items: [{id:'MLA..', productos:['MLA8697780',...]}] · aplicar:false = solo leer cómo está · guarda historial para deshacer
+  const cpHistPath = () => path.join(DATA_DIR, 'compat_ml_historial.json');
+  const cpHist = () => { try { return JSON.parse(fs.readFileSync(cpHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
+  async function cpDueno(id) {
+    const accs = fmCuentas(); let it = null, ult = null;
+    for (const a of accs) { try { it = await mlGet(`https://api.mercadolibre.com/items/${id}`, await getValidToken(a), { attributes: 'id,seller_id,title,status' }); break } catch (e) { ult = e } }
+    if (!it) throw ult || new Error('No se pudo leer la publicación');
+    const acc = accs.find(a => String(a.seller_id) === String(it.seller_id));
+    if (!acc) throw new Error('La publicación no es de ninguna cuenta del panel');
+    return { it, acc, token: await getValidToken(acc) };
+  }
+  const cpIds = r => { const L = (r && (r.products || r.compatibilities || r.results)) || (Array.isArray(r) ? r : []); return L.map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean) };
+  async function cpLeer(id, token) {
+    try { return await mlGet(`https://api.mercadolibre.com/items/${id}/compatibilities`, token, { extended: 'true' }) }
+    catch (e) { if (e.response && e.response.status === 404) return { products: [] }; throw e }
+  }
+  async function cpCargar(id, ids, token) {
+    let n = 0;
+    for (let i = 0; i < ids.length; i += 200) {
+      const lote = ids.slice(i, i + 200); let espera = 2000;
+      for (let k = 0; ; k++) {
+        try { const r = await mlPost(`https://api.mercadolibre.com/items/${id}/compatibilities`, { products: lote.map(x => ({ id: x })) }, token); n += (r && r.created_compatibilities_count) || 0; break }
+        catch (e) { const st = e.response && e.response.status; if ((st === 429 || st >= 500) && k < 5) { await mvDormir(espera); espera *= 2; continue } throw e }
+      }
+    }
+    return n;
+  }
+  route('POST', '/api/compat/cargar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const out = [];
+    for (const x of (b.items || []).slice(0, 25)) {
+      const id = String(x.id || '').toUpperCase().replace('-', ''); const r = { id };
+      try {
+        const { it, acc, token } = await cpDueno(id); r.cuenta = acc.name; r.titulo = it.title; r.status = it.status;
+        const antes = await cpLeer(id, token); const ya = cpIds(antes); r.antes = ya.length;
+        const nuevos = [...new Set(x.productos || [])].filter(p => !ya.includes(p)); r.pedidos = (x.productos || []).length; r.nuevos = nuevos.length;
+        if (b.aplicar && nuevos.length) {
+          r.creados = await cpCargar(id, nuevos, token);
+          const h = cpHist(); h.cambios.push({ fecha: new Date().toISOString(), item_id: id, cuenta: acc.name, antes: ya, cargados: nuevos, creados: r.creados }); fs.writeFileSync(cpHistPath(), JSON.stringify(h));
+          r.despues = cpIds(await cpLeer(id, token)).length; r.estado = 'hecho';
+        } else r.estado = nuevos.length ? 'para cargar' : 'ya está';
+        if (b.muestra) r.muestra = JSON.stringify(antes).slice(0, 1500);
+      } catch (e) { r.estado = 'error'; r.error = fmErr(e); const d = e && e.response && e.response.data; if (d && d.cause) r.detalle = JSON.stringify(d.cause).slice(0, 500) }
+      out.push(r);
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
+  // deshacer: borra las compatibilidades de la publicación y vuelve a poner las que tenía antes de la primera carga
+  route('POST', '/api/compat/deshacer', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
+    const h = cpHist(); const cs = h.cambios.filter(c => c.item_id === id && !c.deshecho);
+    if (!cs.length) return sendJSON(res, 404, { error: 'No hay cargas para deshacer en ' + id });
+    try {
+      const { token } = await cpDueno(id);
+      await fetch(`https://api.mercadolibre.com/items/${id}/compatibilities`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const antes = cs[0].antes || [];
+      if (antes.length) await cpCargar(id, antes, token);
+      cs.forEach(c => c.deshecho = new Date().toISOString()); fs.writeFileSync(cpHistPath(), JSON.stringify(h));
+      sendJSON(res, 200, { ok: true, restauradas: antes.length, ahora: cpIds(await cpLeer(id, token)).length });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
 }
 
 const server = http.createServer(async (req, res) => {
