@@ -18026,23 +18026,24 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const cpHist = () => { try { return JSON.parse(fs.readFileSync(cpHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
   async function cpDueno(id) {
     const accs = fmCuentas(); let it = null, ult = null;
-    for (const a of accs) { try { it = await mlGet(`https://api.mercadolibre.com/items/${id}`, await getValidToken(a), { attributes: 'id,seller_id,title,status' }); break } catch (e) { ult = e } }
+    for (const a of accs) { try { it = await mlGet(`https://api.mercadolibre.com/items/${id}`, await getValidToken(a), { attributes: 'id,seller_id,title,status,user_product_id' }); break } catch (e) { ult = e } }
     if (!it) throw ult || new Error('No se pudo leer la publicación');
     const acc = accs.find(a => String(a.seller_id) === String(it.seller_id));
     if (!acc) throw new Error('La publicación no es de ninguna cuenta del panel');
     return { it, acc, token: await getValidToken(acc) };
   }
+  const cpBase = (id, it) => it && it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities` : `https://api.mercadolibre.com/items/${id}/compatibilities`;
   const cpIds = r => { const L = (r && (r.products || r.compatibilities || r.results)) || (Array.isArray(r) ? r : []); return L.map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean) };
-  async function cpLeer(id, token) {
-    try { return await mlGet(`https://api.mercadolibre.com/items/${id}/compatibilities`, token, { extended: 'true' }) }
+  async function cpLeer(id, token, it) {
+    try { return await mlGet(cpBase(id, it), token, { extended: 'true' }) }
     catch (e) { if (e.response && e.response.status === 404) return { products: [] }; throw e }
   }
-  async function cpCargar(id, ids, token) {
+  async function cpCargar(id, ids, token, it) {
     let n = 0;
     for (let i = 0; i < ids.length; i += 200) {
       const lote = ids.slice(i, i + 200); let espera = 2000;
       for (let k = 0; ; k++) {
-        try { const r = await mlPost(`https://api.mercadolibre.com/items/${id}/compatibilities`, { products: lote.map(x => ({ id: x })) }, token); n += (r && r.created_compatibilities_count) || 0; break }
+        try { const r = await mlPost(cpBase(id, it), { products: lote.map(x => ({ id: x })) }, token); n += (r && r.created_compatibilities_count) || 0; break }
         catch (e) { const st = e.response && e.response.status; if ((st === 429 || st >= 500) && k < 5) { await mvDormir(espera); espera *= 2; continue } throw e }
       }
     }
@@ -18055,12 +18056,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const id = String(x.id || '').toUpperCase().replace('-', ''); const r = { id };
       try {
         const { it, acc, token } = await cpDueno(id); r.cuenta = acc.name; r.titulo = it.title; r.status = it.status;
-        const antes = await cpLeer(id, token); const ya = cpIds(antes); r.antes = ya.length;
+        r.user_product = it.user_product_id; const antes = await cpLeer(id, token, it); const ya = cpIds(antes); r.antes = ya.length;
         const nuevos = [...new Set(x.productos || [])].filter(p => !ya.includes(p)); r.pedidos = (x.productos || []).length; r.nuevos = nuevos.length;
         if (b.aplicar && nuevos.length) {
-          r.creados = await cpCargar(id, nuevos, token);
-          const h = cpHist(); h.cambios.push({ fecha: new Date().toISOString(), item_id: id, cuenta: acc.name, antes: ya, cargados: nuevos, creados: r.creados }); fs.writeFileSync(cpHistPath(), JSON.stringify(h));
-          r.despues = cpIds(await cpLeer(id, token)).length; r.estado = 'hecho';
+          r.creados = await cpCargar(id, nuevos, token, it);
+          const h = cpHist(); h.cambios.push({ fecha: new Date().toISOString(), item_id: id, cuenta: acc.name, user_product: it.user_product_id, antes: ya, cargados: nuevos, creados: r.creados }); fs.writeFileSync(cpHistPath(), JSON.stringify(h));
+          r.despues = cpIds(await cpLeer(id, token, it)).length; r.estado = 'hecho';
         } else r.estado = nuevos.length ? 'para cargar' : 'ya está';
         if (b.muestra) r.muestra = JSON.stringify(antes).slice(0, 1500);
       } catch (e) { r.estado = 'error'; r.error = fmErr(e); const d = e && e.response && e.response.data; if (d && d.cause) r.detalle = JSON.stringify(d.cause).slice(0, 500) }
@@ -18075,12 +18076,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const h = cpHist(); const cs = h.cambios.filter(c => c.item_id === id && !c.deshecho);
     if (!cs.length) return sendJSON(res, 404, { error: 'No hay cargas para deshacer en ' + id });
     try {
-      const { token } = await cpDueno(id);
-      await fetch(`https://api.mercadolibre.com/items/${id}/compatibilities`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+      const { token, it } = await cpDueno(id);
+      await fetch(cpBase(id, it), { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
       const antes = cs[0].antes || [];
-      if (antes.length) await cpCargar(id, antes, token);
+      if (antes.length) await cpCargar(id, antes, token, it);
       cs.forEach(c => c.deshecho = new Date().toISOString()); fs.writeFileSync(cpHistPath(), JSON.stringify(h));
-      sendJSON(res, 200, { ok: true, restauradas: antes.length, ahora: cpIds(await cpLeer(id, token)).length });
+      sendJSON(res, 200, { ok: true, restauradas: antes.length, ahora: cpIds(await cpLeer(id, token, it)).length });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
 }
