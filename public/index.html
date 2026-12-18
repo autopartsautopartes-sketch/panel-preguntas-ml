@@ -11010,7 +11010,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       </div>
     </div>
     ${_faHTML()}
-    ${_mvHTML()}`;
+    ${_mvHTML()}
+    ${_cjHTML()}`;
     const $q = id => document.getElementById(id);
     $q('fmCuenta').onchange = e => { _fm.cuenta = e.target.value };
     $q('fmQ').onkeydown = e => { if (e.key === 'Enter') _fmBuscar() };
@@ -11049,12 +11050,42 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       _fmPintar();
     };
     $q('fmAplicar').onclick = _fmAplicar;
-    _faBind(); _mvBind();
+    _faBind(); _mvBind(); _cjBind();
   }
   // ---------- Atributos en masa (ej. Lado) ----------
   var _fa = { texto: '', atributo: 'Lado', res: [], corriendo: false, msg: '' };
   // ---- Catálogo de vehículos de Mercado Libre (para compatibilidades) ----
   var _mv = { st: null, prueba: '', timer: null };
+  // ---- Carga masiva de compatibilidades ----
+  var _cj = { st: null, timer: null };
+  function _cjHTML() {
+    const s = _cj.st || {}; const f = n => (n || 0).toLocaleString('es-AR'); const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const filas = Object.entries(s.porHoja || {}).map(([h, tot]) => { const c = (s.cuentas || {})[h] || {}; const hechas = (c.cargadas || 0) + (c.yaEstaban || 0) + (c.noActivas || 0) + (c.errores || 0); return `<tr><td>${h}</td><td>${f(tot)}</td><td>${f(hechas)}</td><td>${f(c.cargadas)}</td><td>${f(c.compat)}</td><td>${f(c.yaEstaban)}</td><td>${f(c.noActivas)}</td><td>${f(c.errores)}</td></tr>` }).join('');
+    return `<div class="fm-box" id="cjBox" style="position:static;margin-top:18px">
+      <h3 style="margin:0 0 4px;font-size:15px">Compatibilidades: carga masiva</h3>
+      <p style="margin:0 0 10px;font-size:12px;color:#6b7280">Carga en cada publicación los vehículos de Mercado Libre que le corresponden según el catálogo. Va de a una cuenta, de fondo; podés cerrar esta pantalla. Plan: ${f(s.planTotal)} publicaciones.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button class="fm-btn" id="cjIniciar" style="width:auto" ${s.corriendo ? 'disabled' : ''}>${s.corriendo ? 'Cargando…' : (s.hechosTotal ? 'Seguir la carga' : 'Empezar la carga')}</button>
+        ${s.corriendo ? '<button class="fm-btn" id="cjDetener" style="width:auto;background:#6b7280">Pausar</button>' : ''}
+        ${!s.corriendo && (s.ultimosErrores || []).length ? '<button class="fm-btn" id="cjReintentar" style="width:auto;background:#fff;color:#111;border:1px solid #d1d5db">Reintentar las que dieron error</button>' : ''}
+      </div>
+      <div style="font-size:12px;color:#374151;margin-bottom:6px">${esc(s.fase || '')}</div>
+      <div style="overflow:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:#6b7280"><th>Cuenta</th><th>Plan</th><th>Hechas</th><th>Cargadas</th><th>Vehículos</th><th>Ya estaban</th><th>No activas</th><th>Errores</th></tr>${filas}</table></div>
+      ${(s.ultimosErrores || []).length ? `<details style="margin-top:6px;font-size:12px"><summary>Últimos errores</summary>${s.ultimosErrores.map(e => `<div>${esc(e.it)} (${esc(e.hoja)}): ${esc(e.m)}</div>`).join('')}</details>` : ''}
+    </div>`;
+  }
+  async function _cjEstado() { try { _cj.st = await fetch('/api/compat/job/estado').then(r => r.json()) } catch (e) { } _cjPintar() }
+  function _cjPintar() { const el = document.getElementById('cjBox'); if (!el) { clearInterval(_cj.timer); _cj.timer = null; return } el.outerHTML = _cjHTML(); _cjBind(); if (_cj.st && !_cj.st.corriendo && _cj.timer) { clearInterval(_cj.timer); _cj.timer = null } }
+  function _cjBind() {
+    const $q = id => document.getElementById(id); if (!$q('cjIniciar')) return;
+    if (!_cj.st) _cjEstado();
+    if (_cj.st && _cj.st.corriendo && !_cj.timer) _cj.timer = setInterval(_cjEstado, 5000);
+    const arrancar = async body => { await fetch('/api/compat/job/iniciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); setTimeout(_cjEstado, 1500); if (!_cj.timer) _cj.timer = setInterval(_cjEstado, 5000) };
+    $q('cjIniciar').onclick = () => { if (confirm('¿Cargar las compatibilidades en las publicaciones de Mercado Libre?')) arrancar({}) };
+    if ($q('cjDetener')) $q('cjDetener').onclick = async () => { await fetch('/api/compat/job/detener', { method: 'POST' }); setTimeout(_cjEstado, 2000) };
+    if ($q('cjReintentar')) $q('cjReintentar').onclick = () => arrancar({ reintentarErrores: true });
+  }
+
   function _mvHTML() {
     const s = _mv.st || {}; const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const pct = s.marcasTotal ? Math.round(100 * (s.marcaIdx || 0) / s.marcasTotal) : 0;

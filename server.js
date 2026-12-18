@@ -18104,6 +18104,115 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: borradas > 0, borradas, ahora, errores: errores.slice(0, 4) });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
+
+  // ---------- CARGA MASIVA DE COMPATIBILIDADES (de fondo) ----------
+  // Plan: compat_plan.json.gz (en el repo) = { listas:[[vehículos]], items:{ MLA: [hoja, índiceLista] } }
+  // Avance en DATA_DIR/compat_job.json · registro por publicación en DATA_DIR/compat_job_log.jsonl (para deshacer)
+  const CJ_HOJA = { MARA: 'MARA_PRATO_8', EXPRESS: 'REPUESTOSEXPRESS_1', MARCOS: 'AUTOCHAPAUTOPARTES07', DARIO: 'RUIZDARIO20220906163653', ANTO: 'AUTOPARTESARG', JORGE: 'SAEZJORGE34' };
+  const CJ_ORDEN = ['MARA', 'EXPRESS', 'MARCOS', 'DARIO', 'ANTO', 'JORGE'];
+  const cjP = f => path.join(DATA_DIR, f);
+  let _cjPlan = null;
+  function cjPlan() {
+    if (_cjPlan) return _cjPlan;
+    const zlib = require('zlib');
+    _cjPlan = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'compat_plan.json.gz'))).toString());
+    _cjPlan.porHoja = {}; for (const [it, [h]] of Object.entries(_cjPlan.items)) (_cjPlan.porHoja[h] = _cjPlan.porHoja[h] || []).push(it);
+    return _cjPlan;
+  }
+  const cjNuevo = () => ({ corriendo: false, hojas: [], hojaIdx: 0, hechos: {}, cuentas: {}, errores: [], iniciado: null, terminado: null, fase: 'sin empezar' });
+  let CJ = (() => { try { return JSON.parse(fs.readFileSync(cjP('compat_job.json'), 'utf8')) } catch (e) { return cjNuevo() } })();
+  let _cjStop = false, _cjG = 0;
+  const cjGuardar = f => { if (!f && Date.now() - _cjG < 5000) return; _cjG = Date.now(); try { fs.writeFileSync(cjP('compat_job.json'), JSON.stringify(CJ)) } catch (e) { } };
+  const cjCuenta = hoja => { const n = CJ_HOJA[hoja]; return fmCuentas().find(a => String(a.name || '').trim().toUpperCase() === n) };
+  async function cjUno(it, hoja, lista) {
+    const acc = cjCuenta(hoja); if (!acc) throw new Error('No encuentro la cuenta ' + hoja);
+    let token = await getValidToken(acc);
+    let item;
+    try { item = await mlGet(`https://api.mercadolibre.com/items/${it}`, token, { attributes: 'id,seller_id,status,user_product_id' }) }
+    catch (e) { const st = e.response && e.response.status; if (st === 401 || st === 403) { const d = await cpDueno(it); token = d.token; item = d.it } else throw e }
+    if (String(item.seller_id) !== String(acc.seller_id)) { const d = await cpDueno(it); token = d.token; item = d.it }
+    if (item.status !== 'active') return { e: 'no activa (' + item.status + ')' };
+    const ya = cpIds(await cpLeer(it, token, item)); const set = new Set(ya);
+    const nuevos = lista.filter(v => !set.has(v));
+    if (!nuevos.length) return { e: 'ya estaba', a: ya.length };
+    const creados = await cpCargar(it, nuevos, token, item);
+    return { e: 'cargada', a: ya.length, n: creados, antes: ya.length ? ya : undefined };
+  }
+  async function cjCorrer() {
+    _cjStop = false; CJ.corriendo = true; cjGuardar(true);
+    const plan = cjPlan();
+    try {
+      for (; CJ.hojaIdx < CJ.hojas.length; CJ.hojaIdx++) {
+        const hoja = CJ.hojas[CJ.hojaIdx]; const items = plan.porHoja[hoja] || [];
+        const c = CJ.cuentas[hoja] = CJ.cuentas[hoja] || { total: items.length, cargadas: 0, yaEstaban: 0, noActivas: 0, errores: 0, compat: 0 };
+        CJ.fase = hoja;
+        const pend = items.filter(it => !CJ.hechos[it]); let k = 0;
+        const trabajador = async () => {
+          while (!_cjStop && k < pend.length) {
+            const it = pend[k++]; const lista = plan.listas[plan.items[it][1]];
+            let r; let espera = 3000;
+            for (let intento = 0; ; intento++) {
+              try { r = await cjUno(it, hoja, lista); break }
+              catch (e) { const st = e && e.response && e.response.status; if ((st === 429 || st >= 500 || !st) && intento < 4 && !_cjStop) { await mvDormir(espera); espera *= 2; continue } r = { e: 'error', m: fmErr(e) }; break }
+            }
+            CJ.hechos[it] = r.e === 'error' ? 'x' : 1;
+            if (r.e === 'cargada') { c.cargadas++; c.compat += r.n || 0 } else if (r.e === 'ya estaba') c.yaEstaban++; else if (r.e && r.e.startsWith('no activa')) c.noActivas++; else { c.errores++; CJ.errores.push({ it, hoja, m: r.m }); if (CJ.errores.length > 300) CJ.errores.shift() }
+            try { fs.appendFileSync(cjP('compat_job_log.jsonl'), JSON.stringify({ t: Date.now(), it, h: hoja, l: plan.items[it][1], ...r }) + '\n') } catch (e) { }
+            cjGuardar();
+          }
+        };
+        await Promise.all([trabajador(), trabajador(), trabajador()]);
+        cjGuardar(true);
+        if (_cjStop) break;
+      }
+      if (_cjStop) CJ.fase = 'pausado (se puede seguir)'; else { CJ.fase = 'terminado'; CJ.terminado = new Date().toISOString() }
+    } catch (e) { CJ.fase = 'cortado por error (se puede seguir): ' + (e.message || e) }
+    CJ.corriendo = false; cjGuardar(true);
+  }
+  if (CJ.corriendo) setTimeout(() => { cjCorrer().catch(() => { }) }, 30000);
+
+  route('GET', '/api/compat/job/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let plan = null; try { plan = cjPlan() } catch (e) { }
+    const porHoja = {}; if (plan) for (const h of CJ_ORDEN) porHoja[h] = (plan.porHoja[h] || []).length;
+    const { hechos, ...resto } = CJ;
+    sendJSON(res, 200, { ...resto, hechosTotal: Object.keys(hechos || {}).length, planTotal: plan ? Object.keys(plan.items).length : 0, porHoja, ultimosErrores: (CJ.errores || []).slice(-15) });
+  });
+  route('POST', '/api/compat/job/iniciar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    if (CJ.corriendo) return sendJSON(res, 200, { ok: true, yaCorria: true });
+    const hojas = (b.hojas && b.hojas.length ? b.hojas : CJ_ORDEN).filter(h => CJ_ORDEN.includes(h));
+    if (b.reintentarErrores) { for (const [k, v] of Object.entries(CJ.hechos)) if (v === 'x') delete CJ.hechos[k]; CJ.errores = []; Object.values(CJ.cuentas).forEach(c => c.errores = 0) }
+    if (JSON.stringify(hojas) !== JSON.stringify(CJ.hojas)) { CJ.hojas = hojas; CJ.hojaIdx = 0 }
+    else if (CJ.hojaIdx >= CJ.hojas.length) CJ.hojaIdx = 0;
+    if (!CJ.iniciado) CJ.iniciado = new Date().toISOString();
+    cjCorrer().catch(() => { });
+    sendJSON(res, 200, { ok: true });
+  });
+  route('POST', '/api/compat/job/detener', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    _cjStop = true; sendJSON(res, 200, { ok: true });
+  });
+  // deshacer las compatibilidades que la carga masiva puso en una publicación
+  route('POST', '/api/compat/job/deshacer', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
+    let reg = null; try { for (const l of fs.readFileSync(cjP('compat_job_log.jsonl'), 'utf8').split('\n')) { if (l.includes('"' + id + '"')) { const x = JSON.parse(l); if (x.it === id && x.e === 'cargada') reg = x } } } catch (e) { }
+    if (!reg) return sendJSON(res, 404, { error: 'La carga masiva no cargó nada en ' + id });
+    try {
+      const { token, it } = await cpDueno(id); const plan = cjPlan();
+      const previas = new Set(reg.antes || []); const nuestros = new Set(plan.listas[reg.l].filter(v => !previas.has(v)));
+      const L = ((await cpLeer(id, token, it)) || {}).products || []; let borradas = 0;
+      for (const x of L) {
+        if (!nuestros.has(x.catalog_product_id)) continue;
+        for (const u of [it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities/${x.id}` : null, `https://api.mercadolibre.com/items/${id}/compatibilities/${x.id}`].filter(Boolean)) {
+          const r = await fetch(u, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); if (r.ok) { borradas++; break }
+        }
+      }
+      sendJSON(res, 200, { ok: true, borradas, ahora: cpIds(await cpLeer(id, token, it)).length });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
 }
 
 const server = http.createServer(async (req, res) => {
