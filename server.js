@@ -18033,6 +18033,17 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     return { it, acc, token: await getValidToken(acc) };
   }
   const cpBase = (id, it) => it && it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities` : `https://api.mercadolibre.com/items/${id}/compatibilities`;
+  async function cpBorrar(urls, token) {
+    for (const u of urls) {
+      for (let k = 0; k < 6; k++) {
+        const r = await fetch(u, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+        if (r.ok) return true;
+        if (r.status === 429 || r.status >= 500) { await new Promise(z => setTimeout(z, 1500 * (k + 1))); continue }
+        break;
+      }
+    }
+    return false;
+  }
   const cpIds = r => { const L = (r && (r.products || r.compatibilities || r.results)) || (Array.isArray(r) ? r : []); return L.map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean) };
   async function cpLeer(id, token, it) {
     try { return await mlGet(`https://api.mercadolibre.com/items/${id}/compatibilities`, token, { extended: 'true' }) }
@@ -18083,7 +18094,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/compat/deshacer', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
-    const h = cpHist(); const cs = h.cambios.filter(c => c.item_id === id && !c.deshecho);
+    const h = cpHist(); const cs = h.cambios.filter(c => c.item_id === id && (b.forzar || !c.deshecho));
     if (!cs.length) return sendJSON(res, 404, { error: 'No hay cargas para deshacer en ' + id });
     try {
       const { token, it } = await cpDueno(id);
@@ -18092,12 +18103,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       let borradas = 0; const errores = [];
       for (const x of L) {
         if (!nuestros.has(x.catalog_product_id)) continue;
-        let ok = false;
-        for (const u of [it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities/${x.id}` : null, `https://api.mercadolibre.com/items/${id}/compatibilities/${x.id}`].filter(Boolean)) {
-          const r = await fetch(u, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-          if (r.ok) { ok = true; break } else errores.push(r.status + ' ' + (await r.text()).slice(0, 150));
-        }
-        if (ok) borradas++;
+        const ok = await cpBorrar([it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities/${x.id}` : null, `https://api.mercadolibre.com/items/${id}/compatibilities/${x.id}`].filter(Boolean), token);
+        if (ok) borradas++; else errores.push('no se pudo borrar ' + x.catalog_product_id);
       }
       const ahora = cpIds(await cpLeer(id, token, it)).length;
       if (borradas) { cs.forEach(c => c.deshecho = new Date().toISOString()); fs.writeFileSync(cpHistPath(), JSON.stringify(h)) }
@@ -18206,9 +18213,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const L = ((await cpLeer(id, token, it)) || {}).products || []; let borradas = 0;
       for (const x of L) {
         if (!nuestros.has(x.catalog_product_id)) continue;
-        for (const u of [it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities/${x.id}` : null, `https://api.mercadolibre.com/items/${id}/compatibilities/${x.id}`].filter(Boolean)) {
-          const r = await fetch(u, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } }); if (r.ok) { borradas++; break }
-        }
+        if (await cpBorrar([it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities/${x.id}` : null, `https://api.mercadolibre.com/items/${id}/compatibilities/${x.id}`].filter(Boolean), token)) borradas++;
       }
       sendJSON(res, 200, { ok: true, borradas, ahora: cpIds(await cpLeer(id, token, it)).length });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
