@@ -18035,7 +18035,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const cpBase = (id, it) => it && it.user_product_id ? `https://api.mercadolibre.com/user-products/${it.user_product_id}/compatibilities` : `https://api.mercadolibre.com/items/${id}/compatibilities`;
   const cpIds = r => { const L = (r && (r.products || r.compatibilities || r.results)) || (Array.isArray(r) ? r : []); return L.map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean) };
   async function cpLeer(id, token, it) {
-    try { return await mlGet(cpBase(id, it), token, { extended: 'true' }) }
+    try { return await mlGet(`https://api.mercadolibre.com/items/${id}/compatibilities`, token, { extended: 'true' }) }
     catch (e) { if (e.response && e.response.status === 404) return { products: [] }; throw e }
   }
   async function cpCargar(id, ids, token, it) {
@@ -18070,6 +18070,16 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     sendJSON(res, 200, { resultados: out });
   });
   // deshacer: borra las compatibilidades de la publicación y vuelve a poner las que tenía antes de la primera carga
+  route('POST', '/api/compat/probar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    try {
+      const { token, it } = await cpDueno(String(b.id || '').toUpperCase()); const u = String(b.url || '').replace('{UP}', it.user_product_id || '').replace('{ID}', it.id);
+      if (!/^https:\/\/api\.mercadolibre\.com\/(user-products|items)\//.test(u)) return sendJSON(res, 400, { error: 'url no permitida' });
+      if (b.metodo && b.metodo !== 'GET') return sendJSON(res, 400, { error: 'solo GET' });
+      sendJSON(res, 200, await mlGet(u, token));
+    } catch (e) { sendJSON(res, 200, { error: (e.response && e.response.data) || e.message, status: e.response && e.response.status }) }
+  });
   route('POST', '/api/compat/deshacer', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
