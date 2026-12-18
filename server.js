@@ -17720,7 +17720,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const prod = await val(x.prod), placa = x.placa ? (await val([x.placa]))[0] : null, fin = await val(x.fin);
       const ex = (it.pictures || []).map(p => p.id);
       let P;
-      if (prod.length <= 1 && ex.length > 1) { P = ex.map(id => ({ id })); r.conserva = ex.length }   // una sola foto nuestra: quedan las del producto que ya tiene
+      const gen = fgGenericas(); const exP = ex.filter(id => !gen.has(String(id)));
+      if (prod.length <= 1 && exP.length > 1) { P = exP.map(id => ({ id })); r.conserva = exP.length; r.sacadas = ex.length - exP.length }   // una sola foto nuestra: quedan las del producto que ya tiene
       else P = prod.map(u => ({ source: u }));
       if (!P.length) { r.estado = 'sin fotos válidas'; return r }
       const lugar = 10 - fin.length - (placa ? 1 : 0);
@@ -17749,6 +17750,57 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     h.cambios = h.cambios.slice(0, 200000); fs.writeFileSync(fmHistPath(), JSON.stringify(h));
     r.despues = despues.length; r.estado = 'hecho'; return r;
   }
+  // ---------- FOTOS GENÉRICAS (placas viejas) en publicaciones con una sola foto nuestra ----------
+  const fgP = f => path.join(DATA_DIR, f);
+  let FG = (() => { try { return JSON.parse(fs.readFileSync(fgP('fotos_actuales_estado.json'), 'utf8')) } catch (e) { return { corriendo: false, hechos: 0, total: 0 } } })();
+  const fgGenericas = () => { try { return new Set(JSON.parse(fs.readFileSync(fgP('fotos_genericas.json'), 'utf8'))) } catch (e) { return new Set() } };
+  async function fgEscanear() {
+    const lista = JSON.parse(fs.readFileSync(path.join(__dirname, 'fotos_una.json'), 'utf8'));
+    let act = {}; try { act = JSON.parse(fs.readFileSync(fgP('fotos_actuales.json'), 'utf8')) } catch (e) { }
+    FG = { corriendo: true, hechos: 0, total: lista.length, inicio: new Date().toISOString() };
+    const porH = {}; for (const [id, h, p] of lista) if (!act[id]) (porH[h] = porH[h] || []).push(id);
+    for (const [h, ids] of Object.entries(porH)) {
+      const acc = cjCuenta(h); if (!acc) continue; let token = await getValidToken(acc);
+      for (let i = 0; i < ids.length; i += 20) {
+        const lote = ids.slice(i, i + 20); let r;
+        for (let k = 0; k < 4; k++) { try { r = await mlGet('https://api.mercadolibre.com/items', token, { ids: lote.join(','), attributes: 'id,pictures' }); break } catch (e) { await mvDormir(2000 * (k + 1)); token = await getValidToken(acc) } }
+        for (const x of r || []) if (x && x.body && x.body.id) act[x.body.id] = (x.body.pictures || []).map(p => p.id);
+        FG.hechos = Object.keys(act).length;
+      }
+      fs.writeFileSync(fgP('fotos_actuales.json'), JSON.stringify(act));
+    }
+    fs.writeFileSync(fgP('fotos_actuales.json'), JSON.stringify(act));
+    FG.corriendo = false; FG.fin = new Date().toISOString(); fs.writeFileSync(fgP('fotos_actuales_estado.json'), JSON.stringify(FG));
+  }
+  route('POST', '/api/fotosml/genericas/escanear', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    if (FG.corriendo) return sendJSON(res, 200, { ok: true, yaCorria: true });
+    fgEscanear().catch(e => { FG.corriendo = false; FG.error = String(e.message || e) }); sendJSON(res, 200, { ok: true });
+  });
+  // estado + fotos que se repiten en publicaciones de productos distintos
+  route('GET', '/api/fotosml/genericas/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let act = {}; try { act = JSON.parse(fs.readFileSync(fgP('fotos_actuales.json'), 'utf8')) } catch (e) { }
+    const prod = {}; try { for (const [id, h, p] of JSON.parse(fs.readFileSync(path.join(__dirname, 'fotos_una.json'), 'utf8'))) prod[id] = p } catch (e) { }
+    const cnt = {}, pos = {};
+    for (const [id, L] of Object.entries(act)) L.forEach((f, i) => { (cnt[f] = cnt[f] || new Set()).add(prod[id] || id); (pos[f] = pos[f] || []).push(i) });
+    const top = Object.entries(cnt).map(([f, s]) => [f, s.size]).filter(x => x[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 400);
+    sendJSON(res, 200, { ...FG, leidas: Object.keys(act).length, conFotos: Object.values(act).filter(l => l.length > 1).length, top, genericas: [...fgGenericas()] });
+  });
+  route('POST', '/api/fotosml/genericas/guardar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); fs.writeFileSync(fgP('fotos_genericas.json'), JSON.stringify([...new Set((b.ids || []).map(String))]));
+    sendJSON(res, 200, { ok: true, n: fgGenericas().size });
+  });
+  // miniatura de una foto de ML (para revisarlas desde el panel)
+  route('GET', '/api/fotosml/mini', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
+    if (!/^[0-9]+-MLA[0-9_]+$/.test(id)) return sendJSON(res, 400, { error: 'id' });
+    try { const r = await fetch(`https://http2.mlstatic.com/D_${id}-I.jpg`); const b = Buffer.from(await r.arrayBuffer()); res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'max-age=86400' }); res.end(b) }
+    catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
+
   route('POST', '/api/fotosml/urls', async (req, res) => {
     const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
