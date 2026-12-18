@@ -17787,6 +17787,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const top = Object.entries(cnt).map(([f, s]) => [f, s.size]).filter(x => x[1] >= 2).sort((a, b) => b[1] - a[1]).slice(0, 400);
     sendJSON(res, 200, { ...FG, leidas: Object.keys(act).length, conFotos: Object.values(act).filter(l => l.length > 1).length, top, genericas: [...fgGenericas()] });
   });
+  route('GET', '/api/fotosml/genericas/actuales', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let act = {}; try { act = JSON.parse(fs.readFileSync(fgP('fotos_actuales.json'), 'utf8')) } catch (e) { }
+    sendJSON(res, 200, act);
+  });
   route('POST', '/api/fotosml/genericas/guardar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); fs.writeFileSync(fgP('fotos_genericas.json'), JSON.stringify([...new Set((b.ids || []).map(String))]));
