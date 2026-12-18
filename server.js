@@ -18336,6 +18336,113 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, borradas, ahora: cpIds(await cpLeer(id, token, it)).length });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
+  // ---------- CARGA MASIVA DE FOTOS (de fondo) ----------
+  // Plan: fotos_plan.json.gz (en el repo) = { sb: prefijo, items: { MLA: [hoja, [fotos del producto ('~' = sb)], placaDeLado|0] } }
+  // Avance en DATA_DIR/fotos_job.json · registro por publicación en DATA_DIR/fotos_job_log.jsonl (fotos de antes, para deshacer)
+  let _fjPlan = null;
+  function fjPlan() {
+    if (_fjPlan) return _fjPlan;
+    const zlib = require('zlib');
+    _fjPlan = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, 'fotos_plan.json.gz'))).toString());
+    _fjPlan.porHoja = {}; for (const [it, [h]] of Object.entries(_fjPlan.items)) (_fjPlan.porHoja[h] = _fjPlan.porHoja[h] || []).push(it);
+    return _fjPlan;
+  }
+  const fjNuevo = () => ({ corriendo: false, hojas: [], hojaIdx: 0, hechos: {}, cuentas: {}, errores: [], iniciado: null, terminado: null, fase: 'sin empezar' });
+  let FJ = (() => { try { return JSON.parse(fs.readFileSync(cjP('fotos_job.json'), 'utf8')) } catch (e) { return fjNuevo() } })();
+  let _fjStop = false, _fjG = 0;
+  const fjGuardar = f => { if (!f && Date.now() - _fjG < 5000) return; _fjG = Date.now(); try { fs.writeFileSync(cjP('fotos_job.json'), JSON.stringify(FJ)) } catch (e) { } };
+  async function fjUno(it, hoja, x, plan, gen) {
+    const acc = cjCuenta(hoja); if (!acc) throw new Error('No encuentro la cuenta ' + hoja);
+    let token = await getValidToken(acc); let item;
+    const attrs = { attributes: 'id,seller_id,status,pictures,variations,catalog_listing' };
+    try { item = await mlGet(`https://api.mercadolibre.com/items/${it}`, token, attrs) }
+    catch (e) { const st = e.response && e.response.status; if (st === 401 || st === 403) { const d = await cpDueno(it); token = d.token; item = await mlGet(`https://api.mercadolibre.com/items/${it}`, token, attrs) } else throw e }
+    if (String(item.seller_id) !== String(acc.seller_id)) { const d = await cpDueno(it); token = d.token; item = await mlGet(`https://api.mercadolibre.com/items/${it}`, token, attrs) }
+    if (item.status !== 'active') return { e: 'no activa (' + item.status + ')' };
+    if (item.catalog_listing) return { e: 'catálogo' };
+    const U = u => u.replace(/^~/, plan.sb);
+    const prod = (x[1] || []).map(U), placa = x[2] ? `${plan.sb}ml/placas2/${hoja}__${x[2]}.jpg` : null;
+    const fin = ['ubicacion', 'vendemos', 'logo'].map(n => `${plan.sb}ml/placas2/${hoja}__${n}.jpg`);
+    const ex = (item.pictures || []).map(p => p.id);
+    let P, conserva = 0;
+    const exP = ex.filter(id => !gen.has(String(id)));
+    if (prod.length <= 1 && exP.length > 1) { P = exP.map(id => ({ id })); conserva = exP.length }
+    else P = prod.map(u => ({ source: u }));
+    if (!P.length) return { e: 'sin fotos' };
+    P = P.slice(0, 10 - fin.length - (placa ? 1 : 0));
+    const pics = [P[0], ...(placa ? [{ source: placa }] : []), ...P.slice(1), ...fin.map(u => ({ source: u }))];
+    const resp = await mlPut(`https://api.mercadolibre.com/items/${it}`, { pictures: pics }, token);
+    const despues = ((resp && resp.pictures) || []).map(p => p.id);
+    if (despues.length && (item.variations || []).length) { try { await mlPut(`https://api.mercadolibre.com/items/${it}`, { variations: item.variations.map(v => ({ id: v.id, picture_ids: despues })) }, token) } catch (e) { } }
+    return { e: 'cargada', antes: ex, n: despues.length, conserva };
+  }
+  async function fjCorrer() {
+    _fjStop = false; FJ.corriendo = true; fjGuardar(true);
+    const plan = fjPlan(); const gen = fgGenericas();
+    try {
+      for (; FJ.hojaIdx < FJ.hojas.length; FJ.hojaIdx++) {
+        const hoja = FJ.hojas[FJ.hojaIdx]; const items = plan.porHoja[hoja] || [];
+        const c = FJ.cuentas[hoja] = FJ.cuentas[hoja] || { total: items.length, cargadas: 0, conservadas: 0, noActivas: 0, errores: 0 };
+        FJ.fase = hoja;
+        const pend = items.filter(it => !FJ.hechos[it]); let k = 0;
+        const trabajador = async () => {
+          while (!_fjStop && k < pend.length) {
+            const it = pend[k++]; let r; let espera = 3000;
+            for (let intento = 0; ; intento++) {
+              try { r = await fjUno(it, hoja, plan.items[it], plan, gen); break }
+              catch (e) { const st = e && e.response && e.response.status; if ((st === 429 || st >= 500 || !st) && intento < 4 && !_fjStop) { await mvDormir(espera); espera *= 2; continue } r = { e: 'error', m: fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 300) : '') }; break }
+            }
+            FJ.hechos[it] = r.e === 'error' ? 'x' : 1;
+            if (r.e === 'cargada') { c.cargadas++; if (r.conserva) c.conservadas++ } else if (r.e && (r.e.startsWith('no activa') || r.e === 'catálogo')) c.noActivas++; else { c.errores++; FJ.errores.push({ it, hoja, m: r.m || r.e }); if (FJ.errores.length > 300) FJ.errores.shift() }
+            try { fs.appendFileSync(cjP('fotos_job_log.jsonl'), JSON.stringify({ t: Date.now(), it, h: hoja, ...r }) + '\n') } catch (e) { }
+            fjGuardar();
+          }
+        };
+        await Promise.all([trabajador(), trabajador(), trabajador()]);
+        fjGuardar(true);
+        if (_fjStop) break;
+      }
+      if (_fjStop) FJ.fase = 'pausado (se puede seguir)'; else { FJ.fase = 'terminado'; FJ.terminado = new Date().toISOString() }
+    } catch (e) { FJ.fase = 'cortado por error (se puede seguir): ' + (e.message || e) }
+    FJ.corriendo = false; fjGuardar(true);
+  }
+  if (FJ.corriendo) setTimeout(() => { fjCorrer().catch(() => { }) }, 40000);
+  route('GET', '/api/fotosml/job/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let plan = null; try { plan = fjPlan() } catch (e) { }
+    const porHoja = {}; if (plan) for (const h of CJ_ORDEN) porHoja[h] = (plan.porHoja[h] || []).length;
+    const { hechos, ...resto } = FJ;
+    sendJSON(res, 200, { ...resto, hechosTotal: Object.keys(hechos || {}).length, planTotal: plan ? Object.keys(plan.items).length : 0, porHoja, ultimosErrores: (FJ.errores || []).slice(-15) });
+  });
+  route('POST', '/api/fotosml/job/iniciar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    if (FJ.corriendo) return sendJSON(res, 200, { ok: true, yaCorria: true });
+    const hojas = (b.hojas && b.hojas.length ? b.hojas : CJ_ORDEN).filter(h => CJ_ORDEN.includes(h));
+    if (b.reintentarErrores) { for (const [k, v] of Object.entries(FJ.hechos)) if (v === 'x') delete FJ.hechos[k]; FJ.errores = []; Object.values(FJ.cuentas).forEach(c => c.errores = 0) }
+    for (const id of (b.saltear || [])) FJ.hechos[String(id)] = FJ.hechos[String(id)] || 1;
+    if (JSON.stringify(hojas) !== JSON.stringify(FJ.hojas)) { FJ.hojas = hojas; FJ.hojaIdx = 0 }
+    else if (FJ.hojaIdx >= FJ.hojas.length) FJ.hojaIdx = 0;
+    if (!FJ.iniciado) FJ.iniciado = new Date().toISOString();
+    fjCorrer().catch(() => { });
+    sendJSON(res, 200, { ok: true });
+  });
+  route('POST', '/api/fotosml/job/detener', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    _fjStop = true; sendJSON(res, 200, { ok: true });
+  });
+  // volver a las fotos que tenía una publicación antes de la carga masiva
+  route('POST', '/api/fotosml/job/deshacer', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
+    let reg = null; try { for (const l of fs.readFileSync(cjP('fotos_job_log.jsonl'), 'utf8').split('\n')) { if (l.includes('"' + id + '"')) { const x = JSON.parse(l); if (x.it === id && x.e === 'cargada') reg = x } } } catch (e) { }
+    if (!reg) return sendJSON(res, 404, { error: 'La carga masiva no cambió las fotos de ' + id });
+    try {
+      const { token } = await cpDueno(id);
+      await mlPut(`https://api.mercadolibre.com/items/${id}`, { pictures: (reg.antes || []).map(x => ({ id: x })) }, token);
+      sendJSON(res, 200, { ok: true, fotos: (reg.antes || []).length });
+    } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
 }
 
 const server = http.createServer(async (req, res) => {
