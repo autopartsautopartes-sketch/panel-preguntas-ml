@@ -11012,7 +11012,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     ${_faHTML()}
     ${_mvHTML()}
     ${_cjHTML()}
-    ${_fjHTML()}`;
+    ${_fjHTML()}
+    ${_djHTML()}`;
     const $q = id => document.getElementById(id);
     $q('fmCuenta').onchange = e => { _fm.cuenta = e.target.value };
     $q('fmQ').onkeydown = e => { if (e.key === 'Enter') _fmBuscar() };
@@ -11051,7 +11052,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       _fmPintar();
     };
     $q('fmAplicar').onclick = _fmAplicar;
-    _faBind(); _mvBind(); _cjBind(); _fjBind();
+    _faBind(); _mvBind(); _cjBind(); _fjBind(); _djBind();
   }
   // ---------- Atributos en masa (ej. Lado) ----------
   var _fa = { texto: '', atributo: 'Lado', res: [], corriendo: false, msg: '' };
@@ -11060,6 +11061,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   // ---- Carga masiva de compatibilidades ----
   var _cj = { st: null, timer: null };
   var _fj = { st: null, timer: null };
+  var _dj = { st: null, timer: null };
   function _cjHTML() {
     const s = _cj.st || {}; const f = n => (n || 0).toLocaleString('es-AR'); const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const filas = Object.entries(s.porHoja || {}).map(([h, tot]) => { const c = (s.cuentas || {})[h] || {}; const hechas = (c.cargadas || 0) + (c.yaEstaban || 0) + (c.noActivas || 0) + (c.errores || 0); return `<tr><td>${h}</td><td>${f(tot)}</td><td>${f(hechas)}</td><td>${f(c.cargadas)}</td><td>${f(c.compat)}</td><td>${f(c.yaEstaban)}</td><td>${f(c.noActivas)}</td><td>${f(c.errores)}</td></tr>` }).join('');
@@ -11086,6 +11088,34 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     $q('cjIniciar').onclick = () => { if (confirm('¿Cargar las compatibilidades en las publicaciones de Mercado Libre?')) arrancar({}) };
     if ($q('cjDetener')) $q('cjDetener').onclick = async () => { await fetch('/api/compat/job/detener', { method: 'POST' }); setTimeout(_cjEstado, 2000) };
     if ($q('cjReintentar')) $q('cjReintentar').onclick = () => arrancar({ reintentarErrores: true });
+  }
+
+  function _djHTML() {
+    const s = _dj.st || {}; const f = n => (n || 0).toLocaleString('es-AR'); const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const filas = Object.entries(s.porHoja || {}).map(([h, tot]) => { const c = (s.cuentas || {})[h] || {}; const hechas = (c.cargadas || 0) + (c.yaEstaban || 0) + (c.noActivas || 0) + (c.errores || 0); return `<tr><td>${h}</td><td>${f(tot || c.total)}</td><td>${f(hechas)}</td><td>${f(c.cargadas)}</td><td>${f(c.yaEstaban)}</td><td>${f(c.noActivas)}</td><td>${f(c.errores)}</td></tr>` }).join('');
+    return `<div class="fm-box" id="djBox" style="position:static;margin-top:18px">
+      <h3 style="margin:0 0 4px;font-size:15px">Descripciones: carga masiva</h3>
+      <p style="margin:0 0 10px;font-size:12px;color:#6b7280">Reemplaza la descripción de cada publicación por la nueva (estilo de cada cuenta, características, lado contrario, variantes, compatibilidades y datos de AUTOCHAP). Va de a una cuenta, de fondo; podés cerrar esta pantalla.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <button class="fm-btn" id="djIniciar" style="width:auto" ${s.corriendo ? 'disabled' : ''}>${s.corriendo ? 'Cargando…' : (s.hechosTotal ? 'Seguir la carga' : 'Empezar la carga')}</button>
+        ${s.corriendo ? '<button class="fm-btn" id="djDetener" style="width:auto;background:#6b7280">Pausar</button>' : ''}
+        ${!s.corriendo && (s.ultimosErrores || []).length ? '<button class="fm-btn" id="djReintentar" style="width:auto;background:#fff;color:#111;border:1px solid #d1d5db">Reintentar las que dieron error</button>' : ''}
+      </div>
+      <div style="font-size:12px;color:#374151;margin-bottom:6px">${esc(s.fase || '')}</div>
+      <div style="overflow:auto"><table style="width:100%;font-size:12px;border-collapse:collapse"><tr style="text-align:left;color:#6b7280"><th>Cuenta</th><th>Plan</th><th>Hechas</th><th>Cambiadas</th><th>Ya estaban</th><th>No activas</th><th>Errores</th></tr>${filas}</table></div>
+      ${(s.ultimosErrores || []).length ? `<details style="margin-top:6px;font-size:12px"><summary>Últimos errores</summary>${s.ultimosErrores.map(e => `<div>${esc(e.it)} (${esc(e.hoja)}): ${esc(e.m)}</div>`).join('')}</details>` : ''}
+    </div>`;
+  }
+  async function _djEstado() { try { _dj.st = await fetch('/api/desc/job/estado').then(r => r.json()) } catch (e) { } _djPintar() }
+  function _djPintar() { const el = document.getElementById('djBox'); if (!el) { clearInterval(_dj.timer); _dj.timer = null; return } el.outerHTML = _djHTML(); _djBind(); if (_dj.st && !_dj.st.corriendo && _dj.timer) { clearInterval(_dj.timer); _dj.timer = null } }
+  function _djBind() {
+    const $q = id => document.getElementById(id); if (!$q('djIniciar')) return;
+    if (!_dj.st) _djEstado();
+    if (_dj.st && _dj.st.corriendo && !_dj.timer) _dj.timer = setInterval(_djEstado, 5000);
+    const arrancar = async body => { await fetch('/api/desc/job/iniciar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); setTimeout(_djEstado, 1500); if (!_dj.timer) _dj.timer = setInterval(_djEstado, 5000) };
+    $q('djIniciar').onclick = () => { if (confirm('¿Reemplazar las descripciones de las publicaciones de Mercado Libre?')) arrancar({}) };
+    if ($q('djDetener')) $q('djDetener').onclick = async () => { await fetch('/api/desc/job/detener', { method: 'POST' }); setTimeout(_djEstado, 2000) };
+    if ($q('djReintentar')) $q('djReintentar').onclick = () => arrancar({ reintentarErrores: true });
   }
 
   function _fjHTML() {

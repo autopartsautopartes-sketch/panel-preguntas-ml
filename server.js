@@ -18444,6 +18444,101 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, fotos: (reg.antes || []).length });
     } catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
+  // ---------- CARGA MASIVA DE DESCRIPCIONES (de fondo) ----------
+  // Textos: desc/<HOJA>.json.gz (en el repo) = { MLA: texto }. Avance en DATA_DIR/desc_job.json
+  // Registro en DATA_DIR/desc_job_log.jsonl con la descripción anterior comprimida (para deshacer)
+  const zlibD = require('zlib');
+  const _djTxt = {};
+  function djTextos(h) { if (!_djTxt[h]) { for (const k of Object.keys(_djTxt)) delete _djTxt[k]; try { _djTxt[h] = JSON.parse(zlibD.gunzipSync(fs.readFileSync(path.join(__dirname, 'desc', h + '.json.gz'))).toString()) } catch (e) { _djTxt[h] = {} } } return _djTxt[h] }
+  const djTotales = (() => { const t = {}; try { for (const h of CJ_ORDEN) { const f = path.join(__dirname, 'desc', h + '.json.gz'); t[h] = fs.existsSync(f) ? null : 0 } } catch (e) { } return t })();
+  let DJ = (() => { try { return JSON.parse(fs.readFileSync(cjP('desc_job.json'), 'utf8')) } catch (e) { return fjNuevo() } })();
+  let _djStop = false, _djG = 0;
+  const djGuardar = f => { if (!f && Date.now() - _djG < 5000) return; _djG = Date.now(); try { fs.writeFileSync(cjP('desc_job.json'), JSON.stringify(DJ)) } catch (e) { } };
+  async function djUno(it, hoja, texto) {
+    const acc = cjCuenta(hoja); if (!acc) throw new Error('No encuentro la cuenta ' + hoja);
+    let token = await getValidToken(acc); let item;
+    try { item = await mlGet(`https://api.mercadolibre.com/items/${it}`, token, { attributes: 'id,seller_id,status' }) }
+    catch (e) { const st = e.response && e.response.status; if (st === 401 || st === 403) { const d = await cpDueno(it); token = d.token; item = d.it } else throw e }
+    if (String(item.seller_id) !== String(acc.seller_id)) { const d = await cpDueno(it); token = d.token; item = d.it }
+    if (item.status !== 'active') return { e: 'no activa (' + item.status + ')' };
+    let antes = '';
+    try { const d = await mlGet(`https://api.mercadolibre.com/items/${it}/description`, token, {}); antes = (d && d.plain_text) || '' } catch (e) { }
+    if (antes.trim() === texto.trim()) return { e: 'ya estaba' };
+    await mlPut(`https://api.mercadolibre.com/items/${it}/description?api_version=2`, { plain_text: texto }, token);
+    return { e: 'cargada', a: antes ? zlibD.gzipSync(Buffer.from(antes)).toString('base64') : '' };
+  }
+  async function djCorrer() {
+    _djStop = false; DJ.corriendo = true; djGuardar(true);
+    try {
+      for (; DJ.hojaIdx < DJ.hojas.length; DJ.hojaIdx++) {
+        const hoja = DJ.hojas[DJ.hojaIdx]; const T = djTextos(hoja); const items = Object.keys(T);
+        const c = DJ.cuentas[hoja] = DJ.cuentas[hoja] || { total: items.length, cargadas: 0, yaEstaban: 0, noActivas: 0, errores: 0 };
+        c.total = items.length; DJ.fase = hoja;
+        const pend = items.filter(it => !DJ.hechos[it]); let k = 0;
+        const trabajador = async () => {
+          while (!_djStop && k < pend.length) {
+            const it = pend[k++]; let r; let espera = 3000;
+            for (let intento = 0; ; intento++) {
+              try { r = await djUno(it, hoja, T[it]); break }
+              catch (e) { const st = e && e.response && e.response.status; if ((st === 429 || st >= 500 || !st) && intento < 4 && !_djStop) { await mvDormir(espera); espera *= 2; continue } r = { e: 'error', m: fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 300) : '') }; break }
+            }
+            DJ.hechos[it] = r.e === 'error' ? 'x' : 1;
+            if (r.e === 'cargada') c.cargadas++; else if (r.e === 'ya estaba') c.yaEstaban++; else if (r.e && r.e.startsWith('no activa')) c.noActivas++; else { c.errores++; DJ.errores.push({ it, hoja, m: r.m || r.e }); if (DJ.errores.length > 300) DJ.errores.shift() }
+            if (r.e === 'cargada' || r.e === 'error') try { fs.appendFileSync(cjP('desc_job_log.jsonl'), JSON.stringify({ t: Date.now(), it, h: hoja, ...r }) + '\n') } catch (e) { }
+            djGuardar();
+          }
+        };
+        await Promise.all([trabajador(), trabajador()]);
+        djGuardar(true);
+        if (_djStop) break;
+      }
+      if (_djStop) DJ.fase = 'pausado (se puede seguir)'; else { DJ.fase = 'terminado'; DJ.terminado = new Date().toISOString() }
+    } catch (e) { DJ.fase = 'cortado por error (se puede seguir): ' + (e.message || e) }
+    DJ.corriendo = false; djGuardar(true);
+  }
+  if (DJ.corriendo) setTimeout(() => { djCorrer().catch(() => { }) }, 50000);
+  route('GET', '/api/desc/job/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const porHoja = {}; for (const h of CJ_ORDEN) porHoja[h] = (DJ.cuentas[h] && DJ.cuentas[h].total) || null;
+    const { hechos, ...resto } = DJ;
+    sendJSON(res, 200, { ...resto, hechosTotal: Object.keys(hechos || {}).length, porHoja, ultimosErrores: (DJ.errores || []).slice(-15) });
+  });
+  route('POST', '/api/desc/job/iniciar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    if (DJ.corriendo) return sendJSON(res, 200, { ok: true, yaCorria: true });
+    const hojas = (b.hojas && b.hojas.length ? b.hojas : CJ_ORDEN).filter(h => CJ_ORDEN.includes(h));
+    if (b.reintentarErrores) { for (const [k, v] of Object.entries(DJ.hechos)) if (v === 'x') delete DJ.hechos[k]; DJ.errores = []; Object.values(DJ.cuentas).forEach(c => c.errores = 0) }
+    if (JSON.stringify(hojas) !== JSON.stringify(DJ.hojas)) { DJ.hojas = hojas; DJ.hojaIdx = 0 }
+    else if (DJ.hojaIdx >= DJ.hojas.length) DJ.hojaIdx = 0;
+    if (!DJ.iniciado) DJ.iniciado = new Date().toISOString();
+    djCorrer().catch(() => { });
+    sendJSON(res, 200, { ok: true });
+  });
+  route('POST', '/api/desc/job/detener', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    _djStop = true; sendJSON(res, 200, { ok: true });
+  });
+  // prueba: cargar la descripción nueva en algunas publicaciones puntuales
+  route('POST', '/api/desc/probar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const out = [];
+    for (const x of (b.items || []).slice(0, 25)) {
+      try { const T = djTextos(x.h); if (!T[x.id]) { out.push({ id: x.id, e: 'sin texto' }); continue } const r = await djUno(x.id, x.h, T[x.id]); if (r.e === 'cargada') fs.appendFileSync(cjP('desc_job_log.jsonl'), JSON.stringify({ t: Date.now(), it: x.id, h: x.h, ...r }) + '\n'); out.push({ id: x.id, e: r.e }) }
+      catch (e) { out.push({ id: x.id, e: 'error', m: fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 300) : '') }) }
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
+  // volver a la descripción anterior
+  route('POST', '/api/desc/deshacer', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
+    let reg = null; try { for (const l of fs.readFileSync(cjP('desc_job_log.jsonl'), 'utf8').split('\n')) { if (l.includes('"' + id + '"')) { const x = JSON.parse(l); if (x.it === id && x.e === 'cargada') { reg = x; break } } } } catch (e) { }
+    if (!reg) return sendJSON(res, 404, { error: 'No cambié la descripción de ' + id });
+    try { const { token } = await cpDueno(id); const antes = reg.a ? zlibD.gunzipSync(Buffer.from(reg.a, 'base64')).toString() : ' '; await mlPut(`https://api.mercadolibre.com/items/${id}/description?api_version=2`, { plain_text: antes }, token); sendJSON(res, 200, { ok: true }) }
+    catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
+  });
+
 }
 
 const server = http.createServer(async (req, res) => {
