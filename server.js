@@ -17801,6 +17801,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     sendJSON(res, 200, { ok: true, n: fgGenericas().size });
   });
   // miniatura de una foto de ML (para revisarlas desde el panel)
+  // foto de nuestro Supabase servida desde el panel (para poder retocarla en el navegador)
+  route('GET', '/api/fotosml/proxy', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const u = new URL(req.url, 'http://x').searchParams.get('url') || '';
+    if (!/^https:\/\/(yeqzkqcoahrhpcmoyzwr\.supabase\.co|s3\.amazonaws\.com\/distribuidoradm|www\.autopartesotero\.com\.ar)\//.test(u)) return sendJSON(res, 400, { error: 'url' });
+    try { const r = await fetch(u); const b = Buffer.from(await r.arrayBuffer()); res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg' }); res.end(b) } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
   route('GET', '/api/fotosml/mini', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
