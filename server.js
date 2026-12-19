@@ -18603,9 +18603,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const id = String(x.id || '').toUpperCase(); const r = { id };
       try {
         const token = await getValidToken(acc);
-        const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,seller_id,attributes' });
+        const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,seller_id,attributes,variations' });
         if (String(it.seller_id) !== String(acc.seller_id)) throw new Error('No es de la cuenta ' + acc.name);
-        const ids = new Set((x.attrs || []).map(a => a.id));
+        const enVar = new Set(); for (const v of it.variations || []) for (const a of [...(v.attribute_combinations || []), ...(v.attributes || [])]) enVar.add(a.id);
+        const attrs = (x.attrs || []).filter(a => !enVar.has(a.id)); const omit = (x.attrs || []).filter(a => enVar.has(a.id)).map(a => a.id);
+        if (omit.length) r.omitidos_por_variaciones = omit;
+        if (!attrs.length) { r.estado = 'sin cambios (todo en variaciones)'; out.push(r); continue }
+        x.attrs = attrs;
+        const ids = new Set(attrs.map(a => a.id));
         const antes = (it.attributes || []).filter(a => ids.has(a.id)).map(a => ({ id: a.id, value_id: a.value_id, value_name: a.value_name, values: a.values }));
         await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: x.attrs }, token);
         try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id, ids: [...ids], antes, nuevo: x.attrs }) + '\n') } catch (e) { }
@@ -18615,6 +18620,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       await new Promise(z => setTimeout(z, 300));
     }
     sendJSON(res, 200, { resultados: out });
+  });
+  // ver: GET ?ids=MLA1,MLA2 — atributos actuales (para controlar)
+  route('GET', '/api/atributos/ver', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const ids = String(new URL(req.url, 'http://x').searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 20); const out = [];
+    for (const id of ids) { try { const { it } = await cpDueno(id); const { token } = await cpDueno(id); const f = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,status,title,attributes' }); out.push({ id, status: f.status, title: f.title, a: (f.attributes || []).map(a => [a.id, a.value_name]) }) } catch (e) { out.push({ id, error: fmErr(e) }) } }
+    sendJSON(res, 200, out);
   });
   // deshacer body: { ids:['MLA..'], confirmar:true } — vuelve a poner lo que había antes de la última aplicación de cada publicación
   route('POST', '/api/atributos/deshacer', async (req, res) => {
