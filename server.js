@@ -18596,7 +18596,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   let AL = (() => { try { return JSON.parse(fs.readFileSync(cjP('atributos_estado.json'), 'utf8')) } catch (e) { return { corriendo: false, hechos: 0, total: 0, fase: 'sin empezar' } } })();
   let _alStop = false;
   async function alCorrer() {
-    _alStop = false; AL.corriendo = true; AL.inicio = AL.inicio || new Date().toISOString();
+    _alStop = false; AL.corriendo = true; AL.inicio = AL.inicio || new Date().toISOString(); try { fs.writeFileSync(cjP('atributos_estado.json'), JSON.stringify(AL)) } catch (e) { }
     try {
       const plan = fjPlan(); const ya = new Set();
       try { for (const l of fs.readFileSync(cjP('atributos_ml.jsonl'), 'utf8').split('\n')) if (l) ya.add(JSON.parse(l).id) } catch (e) { }
@@ -18629,6 +18629,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { AL.fase = 'error: ' + (e.message || e) }
     AL.corriendo = false; try { fs.writeFileSync(cjP('atributos_estado.json'), JSON.stringify(AL)) } catch (e) { }
   }
+  if (AL.corriendo) setTimeout(() => { alCorrer().catch(() => { }) }, 45000);
   route('POST', '/api/atributos/leer', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); if (b.detener) { _alStop = true; return sendJSON(res, 200, { ok: true }) }
@@ -18639,10 +18640,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('GET', '/api/atributos/descargar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     try {
-      const items = fs.readFileSync(cjP('atributos_ml.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+      let items = fs.readFileSync(cjP('atributos_ml.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
       let C = {}; try { C = JSON.parse(fs.readFileSync(cjP('atributos_categorias.json'), 'utf8')) } catch (e) { }
+      const hoja = new URL(req.url, 'http://x').searchParams.get('hoja'); if (hoja) items = items.filter(x => x.h === hoja);
+      for (const c of new Set(items.map(x => x.c))) { if (!c || C[c]) continue; try { const r = await fetch(`https://api.mercadolibre.com/categories/${c}/attributes`); if (r.ok) C[c] = (await r.json()).map(a => ({ id: a.id, n: a.name, t: a.tags || {}, vt: a.value_type, v: (a.values || []).map(v => [v.id, v.name]), u: a.allowed_units ? a.allowed_units.map(u => u.id) : undefined })) } catch (e) { } }
+      try { fs.writeFileSync(cjP('atributos_categorias.json'), JSON.stringify(C)) } catch (e) { }
       const gz = require('zlib').gzipSync(Buffer.from(JSON.stringify({ items, categorias: C })));
-      res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="atributos_ml_' + new Date().toISOString().slice(0, 10) + '.json.gz"' }); res.end(gz);
+      res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="atributos_ml_' + (hoja || 'todas') + '_' + new Date().toISOString().slice(0, 10) + '.json.gz"' }); res.end(gz);
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
 
