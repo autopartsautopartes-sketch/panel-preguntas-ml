@@ -18613,7 +18613,18 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         const ids = new Set(attrs.map(a => a.id));
         const antes = (it.attributes || []).filter(a => ids.has(a.id)).map(a => ({ id: a.id, value_id: a.value_id, value_name: a.value_name, values: a.values }));
         await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: x.attrs }, token);
-        try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id, ids: [...ids], antes, nuevo: x.attrs }) + '\n') } catch (e) { }
+        let descAntes;
+        if (x.nota_desc) {
+          try {
+            let txt = ''; try { txt = (await mlGet(`https://api.mercadolibre.com/items/${id}/description`, token)).plain_text || '' } catch (e) { }
+            if (!txt.includes(x.nota_desc)) {
+              const p = txt.split('\n\n'); p.splice(Math.min(2, p.length), 0, x.nota_desc);
+              await mlPut(`https://api.mercadolibre.com/items/${id}/description?api_version=2`, { plain_text: p.join('\n\n').trim() }, token);
+              descAntes = zlibD.gzipSync(Buffer.from(txt || ' ')).toString('base64'); r.desc = 'ok';
+            } else r.desc = 'ya estaba';
+          } catch (e) { r.desc = 'error ' + fmErr(e) }
+        }
+        try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id, ids: [...ids], antes, nuevo: x.attrs, descAntes }) + '\n') } catch (e) { }
         r.estado = 'ok';
       } catch (e) { r.estado = 'error'; r.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 600) : '') }
       out.push(r);
@@ -18642,6 +18653,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         const prev = {}; for (const a of o.antes || []) prev[a.id] = a;
         const attrs = o.ids.map(k => prev[k] ? (prev[k].values && prev[k].values.length > 1 ? { id: k, values: prev[k].values.map(v => ({ id: v.id, name: v.name })) } : prev[k].value_id ? { id: k, value_id: prev[k].value_id } : { id: k, value_name: prev[k].value_name }) : { id: k, value_id: '-1', value_name: null });
         await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: attrs }, token);
+        if (o.descAntes) { try { await mlPut(`https://api.mercadolibre.com/items/${id}/description?api_version=2`, { plain_text: zlibD.gunzipSync(Buffer.from(o.descAntes, 'base64')).toString() }, token); r.desc = 'restaurada' } catch (e) { r.desc = 'error ' + fmErr(e) } }
         try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: o.cuenta, id, deshecho: true, puso: attrs }) + '\n') } catch (e) { }
         r.estado = 'deshecho';
       } catch (e) { r.estado = 'error'; r.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 400) : '') }
