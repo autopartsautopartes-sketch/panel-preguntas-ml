@@ -17637,7 +17637,10 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req);
     const acc = fmCuenta(b.cuenta_id); if (!acc) return sendJSON(res, 400, { error: 'Cuenta inválida' });
-    const m = String(b.data || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    let m = String(b.data || '').match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if (!m && /^https:\/\/yeqzkqcoahrhpcmoyzwr\.supabase\.co\//.test(String(b.url || ''))) {   // foto de nuestro Supabase: la baja el servidor
+      try { const r0 = await fetch(b.url); if (r0.ok) { const ct = (r0.headers.get('content-type') || 'image/jpeg').split(';')[0]; m = [null, ct, Buffer.from(await r0.arrayBuffer()).toString('base64')] } } catch (e) { }
+    }
     if (!m) return sendJSON(res, 400, { error: 'Foto inválida' });
     try {
       const token = await getValidToken(acc);
