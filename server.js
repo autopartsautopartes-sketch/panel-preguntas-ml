@@ -18569,6 +18569,28 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { out.error = det(e); sendJSON(res, 200, out) }
   });
 
+  // ---------- ELIMINAR PUBLICACIONES (finalizar + borrar en Mercado Libre) ----------
+  // body: { ids: ['MLA..'], confirmar: true }  — no se puede deshacer
+  route('POST', '/api/items/eliminar', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'Falta confirmar' });
+    const out = [];
+    for (const raw of (b.ids || []).slice(0, 60)) {
+      const id = String(raw).toUpperCase(); const r = { id };
+      try {
+        const { acc, token, it } = await cpDueno(id); r.cuenta = acc.name;
+        const st = (it && it.status) || '';
+        if (st !== 'closed') { try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'closed' }, token) } catch (e) { r.cerrar = fmErr(e) } }
+        await new Promise(z => setTimeout(z, 800));
+        await mlPut(`https://api.mercadolibre.com/items/${id}`, { deleted: 'true' }, token);
+        r.estado = 'eliminada';
+        try { fs.appendFileSync(cjP('items_eliminados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id }) + '\n') } catch (e) { }
+      } catch (e) { r.estado = 'error'; r.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 300) : '') }
+      out.push(r);
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
+
 }
 
 const server = http.createServer(async (req, res) => {
