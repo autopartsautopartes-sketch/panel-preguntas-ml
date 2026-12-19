@@ -18539,6 +18539,26 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
 
+  // ---------- CREAR UNA PUBLICACIÓN NUEVA ----------
+  // body: { cuenta: 'DARIO', item: {cuerpo para POST /items}, descripcion: 'texto', flex: true, aplicar: false }
+  // aplicar:false -> solo valida con Mercado Libre (/items/validate), no publica nada.
+  route('POST', '/api/items/crear', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    const acc = cjCuenta(String(b.cuenta || '').toUpperCase()); if (!acc) return sendJSON(res, 400, { error: 'Cuenta desconocida' });
+    const token = await getValidToken(acc); const out = { cuenta: acc.name };
+    const det = e => fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 1500) : '');
+    try {
+      if (!b.aplicar) { await mlPost('https://api.mercadolibre.com/items/validate', b.item, token); out.valido = true; return sendJSON(res, 200, out) }
+      const it = await mlPost('https://api.mercadolibre.com/items', b.item, token);
+      out.id = it.id; out.permalink = it.permalink; out.status = it.status;
+      try { fs.appendFileSync(cjP('items_creados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id: it.id, titulo: b.item.title }) + '\n') } catch (e) { }
+      if (b.descripcion) { try { await mlPost(`https://api.mercadolibre.com/items/${it.id}/description`, { plain_text: b.descripcion }, token); out.descripcion = 'ok' } catch (e) { out.descripcion = det(e) } }
+      if (b.flex) { try { out.flex = await updateFlexForItem(it.id, 'si', token) } catch (e) { out.flex = det(e) } }
+      sendJSON(res, 200, out);
+    } catch (e) { out.error = det(e); sendJSON(res, 200, out) }
+  });
+
 }
 
 const server = http.createServer(async (req, res) => {
