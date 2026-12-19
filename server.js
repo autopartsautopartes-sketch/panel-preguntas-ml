@@ -18674,6 +18674,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     AJ = { corriendo: false, hojas: (b.hojas || []).map(x => String(x).toUpperCase()), inicio: new Date().toISOString(), hechos: 0, ok: 0, errores: 0 };
     ajCorrer().catch(() => { }); sendJSON(res, 200, { ok: true });
   });
+  route('GET', '/api/atributos/job/errores', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const out = []; try { for (const l of fs.readFileSync(cjP('atrib_job_log.jsonl'), 'utf8').split('\n')) { if (!l) continue; const o = JSON.parse(l); if (o.e !== 'ok') out.push([o.h, o.id, o.e, (o.err || '').slice(0, 160)]) } } catch (e) { }
+    sendJSON(res, 200, out);
+  });
   route('POST', '/api/atributos/job/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); _ajStop = true; sendJSON(res, 200, { ok: true }) });
   route('GET', '/api/atributos/job/estado', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
