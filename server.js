@@ -18591,6 +18591,53 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     sendJSON(res, 200, { resultados: out });
   });
 
+  // ---------- APLICAR / DESHACER ATRIBUTOS (desde el catálogo) ----------
+  // aplicar body: { cuenta, confirmar:true, items:[{ id, attrs:[{ id, value_name } | { id, value_id } | { id, values:[{name}] }] }] }
+  // Guarda lo que había antes en DATA_DIR/atributos_aplicados.jsonl para poder deshacer.
+  route('POST', '/api/atributos/aplicar', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'Falta confirmar' });
+    const acc = cjCuenta(String(b.cuenta || '').toUpperCase()); if (!acc) return sendJSON(res, 400, { error: 'Cuenta desconocida' });
+    const out = [];
+    for (const x of (b.items || []).slice(0, 60)) {
+      const id = String(x.id || '').toUpperCase(); const r = { id };
+      try {
+        const token = await getValidToken(acc);
+        const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,seller_id,attributes' });
+        if (String(it.seller_id) !== String(acc.seller_id)) throw new Error('No es de la cuenta ' + acc.name);
+        const ids = new Set((x.attrs || []).map(a => a.id));
+        const antes = (it.attributes || []).filter(a => ids.has(a.id)).map(a => ({ id: a.id, value_id: a.value_id, value_name: a.value_name, values: a.values }));
+        await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: x.attrs }, token);
+        try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id, ids: [...ids], antes, nuevo: x.attrs }) + '\n') } catch (e) { }
+        r.estado = 'ok';
+      } catch (e) { r.estado = 'error'; r.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 600) : '') }
+      out.push(r);
+      await new Promise(z => setTimeout(z, 300));
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
+  // deshacer body: { ids:['MLA..'], confirmar:true } — vuelve a poner lo que había antes de la última aplicación de cada publicación
+  route('POST', '/api/atributos/deshacer', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'Falta confirmar' });
+    const want = new Set((b.ids || []).map(x => String(x).toUpperCase())); const ult = {};
+    try { for (const l of fs.readFileSync(cjP('atributos_aplicados.jsonl'), 'utf8').split('\n')) { if (!l) continue; const o = JSON.parse(l); if (want.has(o.id) && !o.deshecho) ult[o.id] = o } } catch (e) { }
+    const out = [];
+    for (const id of want) {
+      const o = ult[id]; const r = { id }; if (!o) { r.estado = 'sin registro'; out.push(r); continue }
+      try {
+        const acc = cjCuenta(o.cuenta); const token = await getValidToken(acc);
+        const prev = {}; for (const a of o.antes || []) prev[a.id] = a;
+        const attrs = o.ids.map(k => prev[k] ? (prev[k].values && prev[k].values.length > 1 ? { id: k, values: prev[k].values.map(v => ({ id: v.id, name: v.name })) } : prev[k].value_id ? { id: k, value_id: prev[k].value_id } : { id: k, value_name: prev[k].value_name }) : { id: k, value_id: '-1', value_name: null });
+        await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: attrs }, token);
+        try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: o.cuenta, id, deshecho: true, puso: attrs }) + '\n') } catch (e) { }
+        r.estado = 'deshecho';
+      } catch (e) { r.estado = 'error'; r.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 400) : '') }
+      out.push(r);
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
+
   // ---------- LEER ATRIBUTOS ACTUALES DE TODAS LAS PUBLICACIONES (solo lectura) ----------
   // Usa la lista de publicaciones de fotos_plan.json.gz. Guarda DATA_DIR/atributos_ml.jsonl + atributos_categorias.json
   let AL = (() => { try { return JSON.parse(fs.readFileSync(cjP('atributos_estado.json'), 'utf8')) } catch (e) { return { corriendo: false, hechos: 0, total: 0, fase: 'sin empezar' } } })();
