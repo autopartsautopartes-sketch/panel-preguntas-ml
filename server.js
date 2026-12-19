@@ -18679,6 +18679,37 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const out = []; try { for (const l of fs.readFileSync(cjP('atrib_job_log.jsonl'), 'utf8').split('\n')) { if (!l) continue; const o = JSON.parse(l); if (o.e !== 'ok') out.push([o.h, o.id, o.e, (o.err || '').slice(0, 160)]) } } catch (e) { }
     sendJSON(res, 200, out);
   });
+  // duplicados: body {cuenta, ids, eliminar} — prueba el cambio, lee la publicación con la que choca y, si está activa, elimina la repetida
+  route('POST', '/api/atributos/duplicados', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const h = String(b.cuenta || '').toUpperCase(); const acc = cjCuenta(h); if (!acc) return sendJSON(res, 400, { error: 'Cuenta desconocida' });
+    let plan = {}; try { for (const x of JSON.parse(zlibD.gunzipSync(fs.readFileSync(path.join(__dirname, 'attr', h + '.json.gz'))).toString())) plan[x.id] = x } catch (e) { }
+    const out = [];
+    for (const id of (b.ids || []).slice(0, 40)) {
+      const r = { id };
+      try {
+        const x = plan[id]; if (!x) { r.estado = 'sin plan'; out.push(r); continue }
+        const u = await ajUno(acc, { id, attrs: x.attrs }, 'dup');
+        if (u.estado === 'ok') { r.estado = 'aplicado'; out.push(r); continue }
+        const m = /Conflict id: (MLAU\d+)/.exec(u.error || ''); if (!m) { r.estado = 'otro error'; r.error = String(u.error || '').slice(0, 200); out.push(r); continue }
+        r.up = m[1]; const token = await getValidToken(acc);
+        const s = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, { user_product_id: m[1] });
+        const otros = (s.results || []).filter(z => z !== id); r.otros = otros;
+        const act = [];
+        for (const o of otros) { try { const it = await mlGet(`https://api.mercadolibre.com/items/${o}`, token, { attributes: 'id,status' }); if (it.status === 'active') act.push(o) } catch (e) { } }
+        r.activas = act;
+        if (!act.length) { r.estado = 'la otra no está activa: no se elimina'; out.push(r); continue }
+        if (b.eliminar) {
+          try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'closed' }, token) } catch (e) { }
+          await new Promise(z => setTimeout(z, 800));
+          await mlPut(`https://api.mercadolibre.com/items/${id}`, { deleted: 'true' }, token); r.estado = 'eliminada';
+          try { fs.appendFileSync(cjP('items_eliminados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id, motivo: 'duplicado de ' + act.join(',') }) + '\n') } catch (e) { }
+        } else r.estado = 'se eliminaría';
+      } catch (e) { r.estado = 'error'; r.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 200) : '') }
+      out.push(r);
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
   route('POST', '/api/atributos/job/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); _ajStop = true; sendJSON(res, 200, { ok: true }) });
   route('GET', '/api/atributos/job/estado', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
