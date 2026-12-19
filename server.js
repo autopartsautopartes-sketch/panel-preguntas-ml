@@ -18710,6 +18710,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     sendJSON(res, 200, { resultados: out });
   });
+  route('GET', '/api/atributos/archivo', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const n = String(new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_]/g, '');
+    try { sendJSON(res, 200, JSON.parse(fs.readFileSync(path.join(__dirname, 'attr', n + '.json'), 'utf8'))) } catch (e) { sendJSON(res, 404, { error: 'no existe' }) }
+  });
   route('POST', '/api/atributos/job/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); _ajStop = true; sendJSON(res, 200, { ok: true }) });
   route('GET', '/api/atributos/job/estado', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
