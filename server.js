@@ -18644,7 +18644,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     _ajStop = false; AJ.corriendo = true; ajGuardar();
     try {
       for (const h of AJ.hojas) {
-        const acc = cjCuenta(h); if (!acc) continue;
+        const acc = cjCuenta(h.replace(/\d+$/, '')); if (!acc) continue;
         let plan = []; try { plan = JSON.parse(zlibD.gunzipSync(fs.readFileSync(path.join(__dirname, 'attr', h + '.json.gz'))).toString()) } catch (e) { AJ.errores = (AJ.errores || 0) + 1; continue }
         const ya = new Set(); try { for (const l of fs.readFileSync(cjP('atrib_job_log.jsonl'), 'utf8').split('\n')) if (l) { const o = JSON.parse(l); if (o.h === h) ya.add(o.id) } } catch (e) { }
         AJ.fase = h; AJ.total_hoja = plan.length; AJ.hechos_hoja = ya.size;
