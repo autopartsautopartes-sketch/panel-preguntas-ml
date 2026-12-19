@@ -18608,7 +18608,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         const enVar = new Set(); for (const v of it.variations || []) for (const a of [...(v.attribute_combinations || []), ...(v.attributes || [])]) enVar.add(a.id);
         const attrs = (x.attrs || []).filter(a => !enVar.has(a.id)); const omit = (x.attrs || []).filter(a => enVar.has(a.id)).map(a => a.id);
         if (omit.length) r.omitidos_por_variaciones = omit;
-        if (!attrs.length) { r.estado = 'sin cambios (todo en variaciones)'; out.push(r); continue }
+        if (x.title) {
+          try { const t0 = (await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'title' })).title; await mlPut(`https://api.mercadolibre.com/items/${id}`, { title: x.title }, token); r.titulo = 'ok'; try { fs.appendFileSync(cjP('titulos_cambiados.jsonl'), JSON.stringify({ t: Date.now(), cuenta: acc.name, id, antes: t0, nuevo: x.title }) + '\n') } catch (e) { } }
+          catch (e) { r.titulo = 'error ' + fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 300) : '') }
+        }
+        if (!attrs.length) { r.estado = x.title ? 'solo título' : 'sin cambios (todo en variaciones)'; out.push(r); continue }
         x.attrs = attrs;
         const ids = new Set(attrs.map(a => a.id));
         const antes = (it.attributes || []).filter(a => ids.has(a.id)).map(a => ({ id: a.id, value_id: a.value_id, value_name: a.value_name, values: a.values }));
