@@ -18594,12 +18594,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // ---------- APLICAR / DESHACER ATRIBUTOS (desde el catálogo) ----------
   // aplicar body: { cuenta, confirmar:true, items:[{ id, attrs:[{ id, value_name } | { id, value_id } | { id, values:[{name}] }] }] }
   // Guarda lo que había antes en DATA_DIR/atributos_aplicados.jsonl para poder deshacer.
-  route('POST', '/api/atributos/aplicar', async (req, res) => {
-    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
-    const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'Falta confirmar' });
-    const acc = cjCuenta(String(b.cuenta || '').toUpperCase()); if (!acc) return sendJSON(res, 400, { error: 'Cuenta desconocida' });
-    const out = [];
-    for (const x of (b.items || []).slice(0, 60)) {
+  async function ajUno(acc, x, por) {
       const id = String(x.id || '').toUpperCase(); const r = { id };
       try {
         const token = await getValidToken(acc);
@@ -18612,7 +18607,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
           try { const t0 = (await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'title' })).title; await mlPut(`https://api.mercadolibre.com/items/${id}`, { title: x.title }, token); r.titulo = 'ok'; try { fs.appendFileSync(cjP('titulos_cambiados.jsonl'), JSON.stringify({ t: Date.now(), cuenta: acc.name, id, antes: t0, nuevo: x.title }) + '\n') } catch (e) { } }
           catch (e) { r.titulo = 'error ' + fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 300) : '') }
         }
-        if (!attrs.length) { r.estado = x.title ? 'solo título' : 'sin cambios (todo en variaciones)'; out.push(r); continue }
+        if (!attrs.length) { r.estado = x.title ? 'solo título' : 'sin cambios (todo en variaciones)'; return r }
         x.attrs = attrs;
         const ids = new Set(attrs.map(a => a.id));
         const antes = (it.attributes || []).filter(a => ids.has(a.id)).map(a => ({ id: a.id, value_id: a.value_id, value_name: a.value_name, values: a.values }));
@@ -18628,13 +18623,62 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
             } else r.desc = 'ya estaba';
           } catch (e) { r.desc = 'error ' + fmErr(e) }
         }
-        try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id, ids: [...ids], antes, nuevo: x.attrs, descAntes }) + '\n') } catch (e) { }
+        try { fs.appendFileSync(cjP('atributos_aplicados.jsonl'), JSON.stringify({ t: Date.now(), por: por, cuenta: acc.name, id, ids: [...ids], antes, nuevo: x.attrs, descAntes }) + '\n') } catch (e) { }
         r.estado = 'ok';
       } catch (e) { r.estado = 'error'; r.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 600) : '') }
-      out.push(r);
-      await new Promise(z => setTimeout(z, 300));
-    }
+      return r;
+  }
+  route('POST', '/api/atributos/aplicar', async (req, res) => {
+    const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'Falta confirmar' });
+    const acc = cjCuenta(String(b.cuenta || '').toUpperCase()); if (!acc) return sendJSON(res, 400, { error: 'Cuenta desconocida' });
+    const out = [];
+    for (const x of (b.items || []).slice(0, 60)) { out.push(await ajUno(acc, x, sess.username || 'admin')); await new Promise(z => setTimeout(z, 300)) }
     sendJSON(res, 200, { resultados: out });
+  });
+  // ---------- CARGA MASIVA DE ATRIBUTOS (plan en attr/<HOJA>.json.gz: [{id, attrs, nota_desc?}]) ----------
+  let AJ = (() => { try { return JSON.parse(fs.readFileSync(cjP('atrib_job_estado.json'), 'utf8')) } catch (e) { return { corriendo: false } } })();
+  let _ajStop = false;
+  const ajGuardar = () => { try { fs.writeFileSync(cjP('atrib_job_estado.json'), JSON.stringify(AJ)) } catch (e) { } };
+  async function ajCorrer() {
+    _ajStop = false; AJ.corriendo = true; ajGuardar();
+    try {
+      for (const h of AJ.hojas) {
+        const acc = cjCuenta(h); if (!acc) continue;
+        let plan = []; try { plan = JSON.parse(zlibD.gunzipSync(fs.readFileSync(path.join(__dirname, 'attr', h + '.json.gz'))).toString()) } catch (e) { AJ.errores = (AJ.errores || 0) + 1; continue }
+        const ya = new Set(); try { for (const l of fs.readFileSync(cjP('atrib_job_log.jsonl'), 'utf8').split('\n')) if (l) { const o = JSON.parse(l); if (o.h === h) ya.add(o.id) } } catch (e) { }
+        AJ.fase = h; AJ.total_hoja = plan.length; AJ.hechos_hoja = ya.size;
+        let k = 0; const items = plan.filter(x => !ya.has(x.id));
+        const W = async () => {
+          while (!_ajStop && k < items.length) {
+            const x = items[k++]; let r;
+            try { r = await ajUno(acc, x, 'job') } catch (e) { r = { id: x.id, estado: 'error', error: fmErr(e) } }
+            if (r.estado === 'error' && /429|too many|timeout|ECONN|socket/i.test(r.error || '')) { await mvDormir(5000); try { r = await ajUno(acc, x, 'job') } catch (e) { } }
+            try { fs.appendFileSync(cjP('atrib_job_log.jsonl'), JSON.stringify({ t: Date.now(), h, id: x.id, e: r.estado, err: r.error ? String(r.error).slice(0, 300) : undefined, d: r.desc }) + '\n') } catch (e) { }
+            AJ.hechos_hoja++; AJ.hechos = (AJ.hechos || 0) + 1; if (r.estado === 'ok') AJ.ok = (AJ.ok || 0) + 1; else AJ.errores = (AJ.errores || 0) + 1;
+            if (AJ.hechos % 50 === 0) ajGuardar();
+          }
+        };
+        await Promise.all([W(), W(), W()]);
+        if (_ajStop) break;
+      }
+      AJ.fase = _ajStop ? 'pausado' : 'terminado';
+    } catch (e) { AJ.fase = 'error: ' + (e.message || e) }
+    AJ.corriendo = false; AJ.fin = new Date().toISOString(); ajGuardar();
+  }
+  if (AJ.corriendo) setTimeout(() => { ajCorrer().catch(() => { }) }, 50000);
+  route('POST', '/api/atributos/job/iniciar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'Falta confirmar' });
+    if (AJ.corriendo) return sendJSON(res, 200, { ok: true, ya: true, AJ });
+    AJ = { corriendo: false, hojas: (b.hojas || []).map(x => String(x).toUpperCase()), inicio: new Date().toISOString(), hechos: 0, ok: 0, errores: 0 };
+    ajCorrer().catch(() => { }); sendJSON(res, 200, { ok: true });
+  });
+  route('POST', '/api/atributos/job/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); _ajStop = true; sendJSON(res, 200, { ok: true }) });
+  route('GET', '/api/atributos/job/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const ult = []; try { const L = fs.readFileSync(cjP('atrib_job_log.jsonl'), 'utf8').trim().split('\n'); for (const l of L.slice(-400)) { const o = JSON.parse(l); if (o.e !== 'ok') ult.push(o) } } catch (e) { }
+    sendJSON(res, 200, { ...AJ, ultimos_errores: ult.slice(-15) });
   });
   // ver: GET ?ids=MLA1,MLA2 — atributos actuales (para controlar)
   route('GET', '/api/atributos/ver', async (req, res) => {
