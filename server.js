@@ -18653,7 +18653,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     for (const id of want) {
       const o = ult[id]; const r = { id }; if (!o) { r.estado = 'sin registro'; out.push(r); continue }
       try {
-        const acc = cjCuenta(o.cuenta); const token = await getValidToken(acc);
+        const acc = cjCuenta(o.cuenta) || fmCuentas().find(a => String(a.name || '').trim().toUpperCase() === String(o.cuenta || '').trim().toUpperCase()); const token = await getValidToken(acc);
         const prev = {}; for (const a of o.antes || []) prev[a.id] = a;
         const attrs = o.ids.map(k => prev[k] ? (prev[k].values && prev[k].values.length > 1 ? { id: k, values: prev[k].values.map(v => ({ id: v.id, name: v.name })) } : prev[k].value_id ? { id: k, value_id: prev[k].value_id } : { id: k, value_name: prev[k].value_name }) : { id: k, value_id: '-1', value_name: null });
         await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: attrs }, token);
