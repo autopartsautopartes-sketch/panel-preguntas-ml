@@ -18591,6 +18591,61 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     sendJSON(res, 200, { resultados: out });
   });
 
+  // ---------- LEER ATRIBUTOS ACTUALES DE TODAS LAS PUBLICACIONES (solo lectura) ----------
+  // Usa la lista de publicaciones de fotos_plan.json.gz. Guarda DATA_DIR/atributos_ml.jsonl + atributos_categorias.json
+  let AL = (() => { try { return JSON.parse(fs.readFileSync(cjP('atributos_estado.json'), 'utf8')) } catch (e) { return { corriendo: false, hechos: 0, total: 0, fase: 'sin empezar' } } })();
+  let _alStop = false;
+  async function alCorrer() {
+    _alStop = false; AL.corriendo = true; AL.inicio = AL.inicio || new Date().toISOString();
+    try {
+      const plan = fjPlan(); const ya = new Set();
+      try { for (const l of fs.readFileSync(cjP('atributos_ml.jsonl'), 'utf8').split('\n')) if (l) ya.add(JSON.parse(l).id) } catch (e) { }
+      AL.total = Object.keys(plan.items).length; AL.hechos = ya.size;
+      const cats = new Set();
+      for (const h of CJ_ORDEN) {
+        const acc = cjCuenta(h); if (!acc) continue;
+        const ids = (plan.porHoja[h] || []).filter(x => !ya.has(x)); AL.fase = h;
+        let k = 0;
+        const W = async () => {
+          while (!_alStop && k < ids.length) {
+            const lote = ids.slice(k, k + 20); k += 20; let r = null;
+            for (let i = 0; i < 5 && !r; i++) { try { r = await mlGet('https://api.mercadolibre.com/items', await getValidToken(acc), { ids: lote.join(','), attributes: 'id,category_id,domain_id,title,status,attributes' }) } catch (e) { await mvDormir(2000 * (i + 1)) } }
+            const lines = [];
+            for (const x of r || []) { const b = x && x.body; if (!b || !b.id) continue; cats.add(b.category_id); lines.push(JSON.stringify({ id: b.id, h, c: b.category_id, d: b.domain_id, t: b.title, s: b.status, a: (b.attributes || []).map(a => [a.id, a.value_id, a.value_name]) })) }
+            if (lines.length) fs.appendFileSync(cjP('atributos_ml.jsonl'), lines.join('\n') + '\n');
+            AL.hechos += lines.length;
+          }
+        };
+        await Promise.all([W(), W(), W()]);
+        if (_alStop) break;
+      }
+      if (!_alStop) {
+        AL.fase = 'categorías'; let C = {}; try { C = JSON.parse(fs.readFileSync(cjP('atributos_categorias.json'), 'utf8')) } catch (e) { }
+        try { for (const l of fs.readFileSync(cjP('atributos_ml.jsonl'), 'utf8').split('\n')) if (l) cats.add(JSON.parse(l).c) } catch (e) { }
+        for (const c of cats) { if (!c || C[c]) continue; try { const r = await fetch(`https://api.mercadolibre.com/categories/${c}/attributes`); if (r.ok) C[c] = (await r.json()).map(a => ({ id: a.id, n: a.name, t: a.tags || {}, vt: a.value_type, v: (a.values || []).map(v => [v.id, v.name]), u: a.allowed_units ? a.allowed_units.map(u => u.id) : undefined })) } catch (e) { } }
+        fs.writeFileSync(cjP('atributos_categorias.json'), JSON.stringify(C));
+        AL.fase = 'terminado'; AL.categorias = Object.keys(C).length;
+      } else AL.fase = 'pausado';
+    } catch (e) { AL.fase = 'error: ' + (e.message || e) }
+    AL.corriendo = false; try { fs.writeFileSync(cjP('atributos_estado.json'), JSON.stringify(AL)) } catch (e) { }
+  }
+  route('POST', '/api/atributos/leer', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (b.detener) { _alStop = true; return sendJSON(res, 200, { ok: true }) }
+    if (!AL.corriendo) alCorrer().catch(() => { }); sendJSON(res, 200, { ok: true });
+  });
+  route('GET', '/api/atributos/estado', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, AL) });
+  // descarga en un .json.gz: { items: [...], categorias: {...} }
+  route('GET', '/api/atributos/descargar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    try {
+      const items = fs.readFileSync(cjP('atributos_ml.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
+      let C = {}; try { C = JSON.parse(fs.readFileSync(cjP('atributos_categorias.json'), 'utf8')) } catch (e) { }
+      const gz = require('zlib').gzipSync(Buffer.from(JSON.stringify({ items, categorias: C })));
+      res.writeHead(200, { 'Content-Type': 'application/gzip', 'Content-Disposition': 'attachment; filename="atributos_ml_' + new Date().toISOString().slice(0, 10) + '.json.gz"' }); res.end(gz);
+    } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
+
 }
 
 const server = http.createServer(async (req, res) => {
