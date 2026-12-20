@@ -18682,7 +18682,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // duplicados: body {cuenta, ids, eliminar} — prueba el cambio, lee la publicación con la que choca y, si está activa, elimina la repetida
   route('POST', '/api/atributos/duplicados', async (req, res) => {
     const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
-    const b = await parseBody(req); const h = String(b.cuenta || '').toUpperCase(); const acc = cjCuenta(h); if (!acc) return sendJSON(res, 400, { error: 'Cuenta desconocida' });
+    const b = await parseBody(req); const h = String(b.cuenta || '').toUpperCase(); const acc = cjCuenta(h.replace(/\d+$/, '')); if (!acc) return sendJSON(res, 400, { error: 'Cuenta desconocida' });
     let plan = {}; try { for (const x of JSON.parse(zlibD.gunzipSync(fs.readFileSync(path.join(__dirname, 'attr', h + '.json.gz'))).toString())) plan[x.id] = x } catch (e) { }
     const out = [];
     for (const id of (b.ids || []).slice(0, 40)) {
