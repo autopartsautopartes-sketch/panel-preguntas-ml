@@ -7984,6 +7984,21 @@ route('GET', '/api/ml/calidad-test', async (req, res) => {
 // GET /api/estado?account=MARA   (o ?account_id=1)
 // Header:  x-api-token: <API_TOKEN>
 // Exporta el estado actual (activas + pausadas) como NDJSON: una línea JSON por publicación.
+route('GET', '/api/estado/diag', async (req, res) => {
+  if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+  const url = new URL(req.url, 'http://localhost'); const db = loadDB(); const account = resolveApiAccount(db, url);
+  if (!account) return sendJSON(res, 404, { error: 'cuenta' });
+  const out = { cuenta: account.name };
+  try {
+    const token = await getValidToken(account); out.token = !!token;
+    const p = await mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, { limit: 100, status: 'active', search_type: 'scan' });
+    out.total = p.paging && p.paging.total; out.ids = (p.results || []).length; out.scroll = !!p.scroll_id;
+    const ids = (p.results || []).slice(0, 20);
+    try { const m = await mlGet(`https://api.mercadolibre.com/items?ids=${ids.join(',')}&attributes=id,title,family_name,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`, token); out.multi = Array.isArray(m) ? m.map(e => e.code).join(',') : JSON.stringify(m).slice(0, 300) }
+    catch (e) { out.multiErr = fmErr(e) + ' ' + JSON.stringify(e.response && e.response.data || '').slice(0, 300) }
+  } catch (e) { out.err = fmErr(e) + ' ' + JSON.stringify(e.response && e.response.data || '').slice(0, 300) }
+  sendJSON(res, 200, out);
+});
 route('GET', '/api/estado', async (req, res) => {
   if (!checkApiToken(req)) return sendJSON(res, 401, { error: 'Token de API inválido o ausente' });
   const url = new URL(req.url, 'http://localhost');
