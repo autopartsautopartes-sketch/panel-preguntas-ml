@@ -7985,7 +7985,7 @@ route('GET', '/api/ml/calidad-test', async (req, res) => {
 // Header:  x-api-token: <API_TOKEN>
 // Exporta el estado actual (activas + pausadas) como NDJSON: una línea JSON por publicación.
 route('GET', '/api/estado/diag', async (req, res) => {
-  const _s = requireAuth(req); if (!_s || _s.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+  if (!requireAuth(req)) return sendJSON(res, 403, { error: 'Solo admin' });
   const url = new URL(req.url, 'http://localhost'); const db = loadDB(); const account = resolveApiAccount(db, url);
   if (!account) return sendJSON(res, 404, { error: 'cuenta' });
   const out = { cuenta: account.name };
