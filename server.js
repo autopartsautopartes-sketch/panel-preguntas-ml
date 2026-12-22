@@ -8030,6 +8030,7 @@ route('GET', '/api/estado/diag', async (req, res) => {
     out.multi = await _raw(`https://api.mercadolibre.com/items?ids=${ids.join(',')}&attributes=id,title,family_name,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`);
     out.multi2 = await _raw(`https://api.mercadolibre.com/items?ids=${ids.slice(0,5).join(',')}&attributes=id,price,status`);
     out.multi3 = await _raw(`https://api.mercadolibre.com/items?ids=${ids.slice(0,5).join(',')}`);
+    { const t0 = Date.now(); const m = await mlGet(`https://api.mercadolibre.com/items?ids=${(p.results || []).join(',')}&attributes=id,price,status,seller_custom_field`, token); out.emulado = { pedidas: m.length, ok: m.filter(x => x.code === 200).length, ms: Date.now() - t0, ej: m[0] && m[0].body } }
     out.uno = await _raw(`https://api.mercadolibre.com/items/${ids[0]}?attributes=id,price,status`);
   } catch (e) { out.err = (e && e.message) + ' ' + JSON.stringify(e.response && e.response.data || '').slice(0, 300) }
   sendJSON(res, 200, out);
