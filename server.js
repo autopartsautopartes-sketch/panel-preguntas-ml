@@ -7994,8 +7994,11 @@ route('GET', '/api/estado/diag', async (req, res) => {
     const p = await mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, { limit: 100, status: 'active', search_type: 'scan' });
     out.total = p.paging && p.paging.total; out.ids = (p.results || []).length; out.scroll = !!p.scroll_id;
     const ids = (p.results || []).slice(0, 20);
-    try { const m = await mlGet(`https://api.mercadolibre.com/items?ids=${ids.join(',')}&attributes=id,title,family_name,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`, token); out.multi = Array.isArray(m) ? m.map(e => e.code).join(',') : JSON.stringify(m).slice(0, 300) }
-    catch (e) { out.multiErr = (e.response && e.response.status) + ' ' + JSON.stringify(e.response && e.response.data || e.message || '').slice(0, 400) }
+    const _raw = async (u) => { const r = await fetch(u, { headers: { Authorization: `Bearer ${token}` } }); const t = await r.text(); return r.status + ' ' + t.slice(0, 250).replace(/\s+/g, ' ') };
+    out.multi = await _raw(`https://api.mercadolibre.com/items?ids=${ids.join(',')}&attributes=id,title,family_name,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`);
+    out.multi2 = await _raw(`https://api.mercadolibre.com/items?ids=${ids.slice(0,5).join(',')}&attributes=id,price,status`);
+    out.multi3 = await _raw(`https://api.mercadolibre.com/items?ids=${ids.slice(0,5).join(',')}`);
+    out.uno = await _raw(`https://api.mercadolibre.com/items/${ids[0]}?attributes=id,price,status`);
   } catch (e) { out.err = (e && e.message) + ' ' + JSON.stringify(e.response && e.response.data || '').slice(0, 300) }
   sendJSON(res, 200, out);
 });
