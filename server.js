@@ -614,7 +614,39 @@ function setSecurityHeaders(res) {
   );
 }
 // ==================== HTTP HELPERS ====================
+// ML dio de baja el multiget GET /items?ids=... (responde 410 Gone desde dic-2026).
+// mlGet lo emula pidiendo cada publicación con /items/{id} (varias a la vez) y devuelve
+// la misma forma de siempre: [{ code, body }], así no hay que tocar cada lugar que lo usa.
+async function mlMultiEmulado(ids, attrs, token, extraHeaders) {
+  const out = new Array(ids.length);
+  let i = 0;
+  const uno = async (id) => {
+    const u = `https://api.mercadolibre.com/items/${id}` + (attrs ? `?attributes=${attrs}` : '');
+    for (let k = 0; k < 5; k++) {
+      try {
+        const r = await fetch(u, { headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...extraHeaders } });
+        const t = await r.text(); let d; try { d = JSON.parse(t) } catch (_) { d = { message: t.slice(0, 200) } }
+        if (r.status === 429 || r.status >= 500) { await new Promise(z => setTimeout(z, 1000 * (k + 1))); continue }
+        return r.ok ? { code: 200, body: d } : { code: r.status, body: d };
+      } catch (e) { await new Promise(z => setTimeout(z, 1000 * (k + 1))) }
+    }
+    return { code: 500, body: { id, message: 'sin respuesta' } };
+  };
+  const worker = async () => { while (i < ids.length) { const n = i++; out[n] = await uno(ids[n]) } };
+  await Promise.all(Array.from({ length: Math.min(10, ids.length) }, worker));
+  return out;
+}
 async function mlGet(url, token, params = {}, extraHeaders = {}) {
+  {
+    const base = 'https://api.mercadolibre.com/items';
+    let ids = null, attrs = null;
+    if (url === base && params && params.ids) { ids = String(params.ids); attrs = params.attributes || null }
+    else if (url.startsWith(base + '?')) {
+      const sp = new URL(url).searchParams;
+      if (sp.get('ids')) { ids = sp.get('ids'); attrs = sp.get('attributes') || (params && params.attributes) || null }
+    }
+    if (ids) return mlMultiEmulado(ids.split(',').map(x => x.trim()).filter(Boolean), attrs, token, extraHeaders);
+  }
   const qs = new URLSearchParams(params).toString();
   const fullUrl = qs ? `${url}?${qs}` : url;
   const res = await fetch(fullUrl, {
