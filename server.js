@@ -8044,7 +8044,7 @@ route('GET', '/api/estado', async (req, res) => {
   if (!token) return sendJSON(res, 401, { error: 'Token ML inválido, reconectá la cuenta desde Configuración' });
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Transfer-Encoding': 'chunked', 'X-Accel-Buffering': 'no' });
   try {
-    const LIMIT = 100, BATCH_SIZE = 20, DETAIL_CONCURRENCY = 3;
+    const LIMIT = 100, BATCH_SIZE = 20, DETAIL_CONCURRENCY = 2;
     const _errs = {}; let _fallidos = 0;
     let exported = 0;
     const [activeFirst, pausedFirst] = await Promise.all([
