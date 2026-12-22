@@ -7995,7 +7995,7 @@ route('GET', '/api/estado/diag', async (req, res) => {
     out.total = p.paging && p.paging.total; out.ids = (p.results || []).length; out.scroll = !!p.scroll_id;
     const ids = (p.results || []).slice(0, 20);
     try { const m = await mlGet(`https://api.mercadolibre.com/items?ids=${ids.join(',')}&attributes=id,title,family_name,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`, token); out.multi = Array.isArray(m) ? m.map(e => e.code).join(',') : JSON.stringify(m).slice(0, 300) }
-    catch (e) { out.multiErr = (e && e.message) + ' ' + JSON.stringify(e.response && e.response.data || '').slice(0, 300) }
+    catch (e) { out.multiErr = (e.response && e.response.status) + ' ' + JSON.stringify(e.response && e.response.data || e.message || '').slice(0, 400) }
   } catch (e) { out.err = (e && e.message) + ' ' + JSON.stringify(e.response && e.response.data || '').slice(0, 300) }
   sendJSON(res, 200, out);
 });
@@ -8005,11 +8005,12 @@ route('GET', '/api/estado', async (req, res) => {
   const db = loadDB();
   const account = resolveApiAccount(db, url);
   if (!account) return sendJSON(res, 404, { error: 'Cuenta no encontrada (usá ?account=NOMBRE o ?account_id=ID)' });
-  const token = await getValidToken(account);
+  let token = await getValidToken(account);
   if (!token) return sendJSON(res, 401, { error: 'Token ML inválido, reconectá la cuenta desde Configuración' });
   res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Transfer-Encoding': 'chunked', 'X-Accel-Buffering': 'no' });
   try {
-    const LIMIT = 100, BATCH_SIZE = 20, DETAIL_CONCURRENCY = 5;
+    const LIMIT = 100, BATCH_SIZE = 20, DETAIL_CONCURRENCY = 3;
+    const _errs = {}; let _fallidos = 0;
     let exported = 0;
     const [activeFirst, pausedFirst] = await Promise.all([
       mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, { limit: 1, status: 'active' }),
@@ -8033,9 +8034,19 @@ route('GET', '/api/estado', async (req, res) => {
         for (let j = 0; j < ids.length; j += BATCH_SIZE) batches.push(ids.slice(j, j + BATCH_SIZE));
         for (let j = 0; j < batches.length; j += DETAIL_CONCURRENCY) {
           const concurrent = batches.slice(j, j + DETAIL_CONCURRENCY);
-          const responses = await Promise.all(concurrent.map(b =>
-            mlGet(`https://api.mercadolibre.com/items?ids=${b.join(',')}&attributes=id,title,family_name,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`, token).catch(() => [])
-          ));
+          const responses = await Promise.all(concurrent.map(async b => {
+            for (let k = 0; k < 6; k++) {
+              try { return await mlGet(`https://api.mercadolibre.com/items?ids=${b.join(',')}&attributes=id,title,family_name,available_quantity,status,price,original_price,shipping,seller_custom_field,attributes`, token) }
+              catch (e) {
+                const st = e && e.response && e.response.status;
+                const msg = (st || '') + ' ' + ((e && e.response && e.response.data && (e.response.data.message || e.response.data.error)) || (e && e.message) || '');
+                _errs[msg] = (_errs[msg] || 0) + 1;
+                if (st === 401 || st === 403) { const t2 = await getValidToken(account); if (t2) token = t2 }
+                await new Promise(r => setTimeout(r, 1500 * (k + 1)));
+              }
+            }
+            _fallidos += b.length; return [];
+          }));
           for (const itemsData of responses) {
             for (const entry of (Array.isArray(itemsData) ? itemsData : [])) {
               if (entry.code === 200 && entry.body) {
@@ -8074,6 +8085,7 @@ route('GET', '/api/estado', async (req, res) => {
     };
     await exportByStatus('active', activeTotal);
     await exportByStatus('paused', pausedTotal);
+    if (Object.keys(_errs).length) { console.error('[API-ESTADO] errores', account.name, JSON.stringify(_errs)); res.write(JSON.stringify({ type: 'warn', errores: _errs, fallidos: _fallidos }) + '\n'); }
     res.write(JSON.stringify({ type: 'done', exported }) + '\n');
   } catch (e) {
     console.error('[API-ESTADO]', e?.response?.data || e.message);
