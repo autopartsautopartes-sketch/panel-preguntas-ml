@@ -18657,6 +18657,30 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800' }); res.end();
   });
 
+  // ---------- CLIPS (videos para publicaciones) ----------
+  const PUBCLIP = cjP('pubclip'); try { fs.mkdirSync(PUBCLIP, { recursive: true }) } catch (e) { }
+  route('POST', '/api/pub/clip', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const n = String(b.n || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80);
+    const ext = b.ext === 'webm' ? 'webm' : 'mp4';
+    if (!n || !b.data) return sendJSON(res, 400, { error: 'falta n o data' });
+    const buf = Buffer.from(String(b.data).replace(/^data:[^;]+;base64,/, ''), 'base64');
+    if (buf.length < 1000 || buf.length > 18e6) return sendJSON(res, 400, { error: 'tamaño inválido' });
+    fs.writeFileSync(path.join(PUBCLIP, n + '.' + ext), buf);
+    sendJSON(res, 200, { ok: true, bytes: buf.length, url: 'https://panel-preguntas-ml.onrender.com/pubclip?n=' + encodeURIComponent(n + '.' + ext) });
+  });
+  route('GET', '/pubclip', async (req, res) => {
+    let n = ''; try { n = (new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_.-]/g, '') } catch (e) { }
+    const f = path.join(PUBCLIP, n);
+    if (!n || !/\.(mp4|webm)$/.test(n) || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
+    res.writeHead(200, { 'Content-Type': n.endsWith('.webm') ? 'video/webm' : 'video/mp4', 'Content-Disposition': 'inline; filename="' + n + '"' }); res.end(fs.readFileSync(f));
+  });
+  route('GET', '/api/pub/clips', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let l = []; try { l = fs.readdirSync(PUBCLIP).map(f => ({ n: f, bytes: fs.statSync(path.join(PUBCLIP, f)).size, url: 'https://panel-preguntas-ml.onrender.com/pubclip?n=' + f })) } catch (e) { }
+    sendJSON(res, 200, l);
+  });
+
   // ---------- CREAR UNA PUBLICACIÓN NUEVA ----------
   // body: { cuenta: 'DARIO', item: {cuerpo para POST /items}, descripcion: 'texto', flex: true, aplicar: false }
   // aplicar:false -> solo valida con Mercado Libre (/items/validate), no publica nada.
