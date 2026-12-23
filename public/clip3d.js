@@ -75,7 +75,7 @@ window.CLIP = (() => {
     const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[i * 4 + j] += R[i * 4 + k] * P[k * 4 + j];
     return new Float32Array(o) }
   function dibujar3D(o, ry, rx, s, alpha) {
-    const ar = o.c.width / o.c.height, k0 = Math.min(1180 / ar, 1250), sw = k0 * ar, shh = k0;
+    const ar = o.c.width / o.c.height, k0 = Math.min(980 / ar, 1050), sw = k0 * ar, shh = k0;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.t); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, o.d);
     gl.uniform1i(U('T'), 0); gl.uniform1i(U('D'), 1); gl.uniformMatrix4fv(U('M'), false, mat(ry, rx, s));
     gl.uniform2f(U('S'), sw, shh); gl.uniform1f(U('Z'), Math.max(sw, shh) * .16); gl.uniform2f(U('px'), 2 / o.c.width, 2 / o.c.height);
