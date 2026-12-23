@@ -111,33 +111,57 @@ window.CLIP = (() => {
     const out = [];
     for (const u of urls) { const c = recortar(await load(u)); const d = profundidad(c); out.push({ c, t: tex(c, 0), d: tex(d, 1) }) }
     return out }
+  let BG = null;
+  function fondoFijo() {   // fondo pre-dibujado una vez (el brillo rojo se mueve aparte)
+    if (BG) return BG; BG = document.createElement('canvas'); BG.width = W; BG.height = H; const x = BG.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#22262d'); g.addColorStop(.62, '#121418'); g.addColorStop(1, '#08090b');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    const p = x.createLinearGradient(0, 1380, 0, H); p.addColorStop(0, 'rgba(255,255,255,.05)'); p.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = p; x.fillRect(0, 1380, W, H - 1380);
+    x.fillStyle = 'rgba(0,0,0,.55)'; x.filter = 'blur(26px)'; x.beginPath(); x.ellipse(W / 2, 1420, 380, 46, 0, 0, Math.PI * 2); x.fill(); x.filter = 'none';
+    return BG }
+  function fondoRapido(x, t) {
+    x.drawImage(fondoFijo(), 0, 0);
+    const r = x.createRadialGradient(W / 2 + Math.sin(t * .6) * 120, 900, 40, W / 2, 900, 820);
+    r.addColorStop(0, 'rgba(215,20,26,.34)'); r.addColorStop(.55, 'rgba(215,20,26,.08)'); r.addColorStop(1, 'rgba(215,20,26,0)');
+    x.fillStyle = r; x.fillRect(0, 0, W, 1380) }
+  async function muxerLib() {
+    if (window.Mp4Muxer) return window.Mp4Muxer;
+    await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js'; s.onload = ok; s.onerror = ko; document.head.appendChild(s) });
+    return window.Mp4Muxer }
+  function cuadro(x, fotos, cfg, t, seg) {
+    fondoRapido(x, t);
+    gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const i = Math.min(fotos.length - 1, Math.floor(t / seg)), u = (t - i * seg) / seg;
+    const ease = z => z < .5 ? 2 * z * z : 1 - Math.pow(-2 * z + 2, 2) / 2;
+    const ry = (ease(u) - .5) * 2 * .46 * (i % 2 ? -1 : 1), rx = Math.sin(u * Math.PI) * .07 - .03, s = .92 + .1 * u;
+    const fadeIn = i > 0 ? Math.min(1, u / .12) : Math.min(1, t / .4), fadeOut = i < fotos.length - 1 ? Math.min(1, (1 - u) / .12) : 1;
+    dibujar3D(fotos[i], ry, rx, s, Math.min(fadeIn, fadeOut));
+    x.drawImage(gl_c, 0, 70);
+    textos(x, cfg, t) }
+  // grabación cuadro por cuadro (30 fps exactos, MP4 H.264 con índice: se puede adelantar y Mercado Libre lo lee bien)
   async function grabar(cfg) {
-    const fotos = await preparar(cfg.fotos), seg = cfg.seg || 4.2, dur = seg * fotos.length;
+    const fotos = await preparar(cfg.fotos), seg = cfg.seg || 4.2, dur = seg * fotos.length, nf = Math.round(dur * FPS);
+    const M = await muxerLib();
+    const target = new M.ArrayBufferTarget();
+    const mux = new M.Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: FPS }, fastStart: 'in-memory' });
+    let err = null;
+    const enc = new VideoEncoder({ output: (ch, meta) => mux.addVideoChunk(ch, meta), error: e => err = e });
+    enc.configure({ codec: 'avc1.640028', width: W, height: H, bitrate: 8e6, framerate: FPS, avc: { format: 'avc' } });
     const C = document.createElement('canvas'); C.width = W; C.height = H; const x = C.getContext('2d');
-    const mime = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9'].find(m => MediaRecorder.isTypeSupported(m));
-    const st = C.captureStream(FPS), rec = new MediaRecorder(st, { mimeType: mime, videoBitsPerSecond: 9e6 }), ch = [];
-    rec.ondataavailable = e => e.data.size && ch.push(e.data);
-    const fin = new Promise(ok => rec.onstop = ok);
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    rec.start(250); const t0 = performance.now();
-    await new Promise(ok => { const paso = () => {
-      const t = (performance.now() - t0) / 1000; if (t > dur) return ok();
-      fondo(x, t);
-      gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      const i = Math.min(fotos.length - 1, Math.floor(t / seg)), u = (t - i * seg) / seg;
-      const ease = z => z < .5 ? 2 * z * z : 1 - Math.pow(-2 * z + 2, 2) / 2;
-      const ry = (ease(u) - .5) * 2 * .46 * (i % 2 ? -1 : 1), rx = Math.sin(u * Math.PI) * .07 - .03, s = .92 + .1 * u;
-      const fadeIn = i > 0 ? Math.min(1, u / .12) : Math.min(1, t / .4), fadeOut = i < fotos.length - 1 ? Math.min(1, (1 - u) / .12) : 1;
-      dibujar3D(fotos[i], ry, rx, s, Math.min(fadeIn, fadeOut));
-      x.drawImage(gl_c, 0, 70);
-      textos(x, cfg, t);
-      requestAnimationFrame(paso) }; paso() });
-    rec.stop(); await fin;
-    const blob = new Blob(ch, { type: mime.split(';')[0] });
-    const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+    for (let f = 0; f < nf; f++) {
+      if (err) throw err;
+      cuadro(x, fotos, cfg, f / FPS, seg);
+      const vf = new VideoFrame(C, { timestamp: Math.round(f * 1e6 / FPS), duration: Math.round(1e6 / FPS) });
+      enc.encode(vf, { keyFrame: f % 60 === 0 }); vf.close();
+      if (enc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 5));
+    }
+    await enc.flush(); mux.finalize();
+    const blob = new Blob([target.buffer], { type: 'video/mp4' });
     const b64 = await new Promise(ok => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(blob) });
-    const j = await (await fetch('/api/pub/clip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n: cfg.n, ext, data: b64 }) })).json();
-    return { mime, bytes: blob.size, dur, ...j };
+    const j = await (await fetch('/api/pub/clip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n: cfg.n, ext: 'mp4', data: b64 }) })).json();
+    return { mime: 'video/mp4', bytes: blob.size, dur, frames: nf, ...j };
   }
   // fotograma de prueba (para revisar sin grabar)
   async function foto(cfg, t = 2) {
