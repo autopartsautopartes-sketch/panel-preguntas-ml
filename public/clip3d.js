@@ -62,13 +62,18 @@ window.CLIP = (() => {
   function profundidad(o) {
     const w = o.width, h = o.height, c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d', { willReadFrequently: true });
-    x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
-    const r = Math.max(w, h) * 0.06;
     const s = document.createElement('canvas'); s.width = w; s.height = h; const sx = s.getContext('2d');
     sx.drawImage(o, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#fff'; sx.fillRect(0, 0, w, h);
-    for (const [bl, al] of [[r * 2.2, .55], [r, .3], [r * .35, .15]]) { x.filter = `blur(${bl}px)`; x.globalAlpha = al; x.drawImage(s, 0, 0) }
-    x.filter = 'blur(10px)'; x.globalAlpha = .05; x.globalCompositeOperation = 'lighter'; x.drawImage(o, 0, 0);
-    x.filter = 'none'; x.globalAlpha = 1; x.globalCompositeOperation = 'destination-in'; x.drawImage(s, 0, 0);
+    // silueta achicada: la profundidad empieza a subir recién adentro del borde
+    const e = document.createElement('canvas'); e.width = w; e.height = h; const ex = e.getContext('2d');
+    ex.fillStyle = '#000'; ex.fillRect(0, 0, w, h); ex.filter = `blur(${Math.max(w, h) * .012}px)`; ex.drawImage(s, 0, 0); ex.filter = 'none';
+    const id = ex.getImageData(0, 0, w, h), q = id.data;
+    for (let i = 0; i < q.length; i += 4) { const v = Math.max(0, (q[i] - 200) / 55) * 255; q[i] = q[i + 1] = q[i + 2] = v }
+    ex.putImageData(id, 0, 0);
+    x.fillStyle = '#000'; x.fillRect(0, 0, w, h);
+    const r = Math.max(w, h) * 0.07;
+    for (const [bl, al] of [[r * 2.4, .6], [r, .3], [r * .5, .1]]) { x.filter = `blur(${bl}px)`; x.globalAlpha = al; x.globalCompositeOperation = 'lighter'; x.drawImage(e, 0, 0) }
+    x.filter = 'none'; x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';
     return c;
   }
 
@@ -84,9 +89,9 @@ window.CLIP = (() => {
       float dx=texture2D(D,v+vec2(px.x,0.)).r-texture2D(D,v-vec2(px.x,0.)).r; float dy=texture2D(D,v+vec2(0.,px.y)).r-texture2D(D,v-vec2(0.,px.y)).r;
       vec3 n=normalize(vec3(-dx*9.,dy*9.,1.)); float di=clamp(dot(n,normalize(L)),0.,1.);
       float sp=pow(clamp(dot(reflect(-normalize(L),n),vec3(0.,0.,1.)),0.,1.),24.);
-      vec3 col=c.rgb*(.80+.28*di)+vec3(sp*.22); gl_FragColor=vec4(col,c.a*al); }`));
+      vec3 col=c.rgb*(.90+.14*di)+vec3(sp*.07); gl_FragColor=vec4(col,c.a*al); }`));
   gl.linkProgram(prog); gl.useProgram(prog);
-  const N = 160, vs = [], ix = [];
+  const N = 256, vs = [], ix = [];
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) vs.push(i / N, j / N);
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; ix.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1) }
   const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vs), gl.STATIC_DRAW);
@@ -109,7 +114,7 @@ window.CLIP = (() => {
     const ar = o.c.width / o.c.height, k0 = Math.min(980 / ar, 1050), sw = k0 * ar, shh = k0;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.t); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, o.d);
     gl.uniform1i(U('T'), 0); gl.uniform1i(U('D'), 1); gl.uniformMatrix4fv(U('M'), false, mat(ry, rx, s));
-    gl.uniform2f(U('S'), sw, shh); gl.uniform1f(U('Z'), Math.max(sw, shh) * .16); gl.uniform2f(U('px'), 2 / o.c.width, 2 / o.c.height);
+    gl.uniform2f(U('S'), sw, shh); gl.uniform1f(U('Z'), Math.max(sw, shh) * .075); gl.uniform2f(U('px'), 2 / o.c.width, 2 / o.c.height);
     gl.uniform3f(U('L'), Math.sin(ry * 2.2) * .9 - .3, .6, 1.); gl.uniform1f(U('al'), alpha);
     gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_INT, 0) }
 
@@ -165,7 +170,7 @@ window.CLIP = (() => {
     gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const i = Math.min(fotos.length - 1, Math.floor(t / seg)), u = (t - i * seg) / seg;
     const ease = z => z < .5 ? 2 * z * z : 1 - Math.pow(-2 * z + 2, 2) / 2;
-    const ry = (ease(u) - .5) * 2 * .46 * (i % 2 ? -1 : 1), rx = Math.sin(u * Math.PI) * .07 - .03, s = .92 + .1 * u;
+    const ry = (ease(u) - .5) * 2 * .34 * (i % 2 ? -1 : 1), rx = Math.sin(u * Math.PI) * .07 - .03, s = .92 + .1 * u;
     const fadeIn = i > 0 ? Math.min(1, u / .12) : Math.min(1, t / .4), fadeOut = i < fotos.length - 1 ? Math.min(1, (1 - u) / .12) : 1;
     dibujar3D(fotos[i], ry, rx, s, Math.min(fadeIn, fadeOut));
     x.drawImage(gl_c, 0, 70);
