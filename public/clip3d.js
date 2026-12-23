@@ -36,7 +36,7 @@ window.CLIP = (() => {
     const s = document.createElement('canvas'); s.width = w; s.height = h; const sx = s.getContext('2d');
     sx.drawImage(o, 0, 0); sx.globalCompositeOperation = 'source-in'; sx.fillStyle = '#fff'; sx.fillRect(0, 0, w, h);
     for (const [bl, al] of [[r * 2.2, .55], [r, .3], [r * .35, .15]]) { x.filter = `blur(${bl}px)`; x.globalAlpha = al; x.drawImage(s, 0, 0) }
-    x.filter = 'blur(3px)'; x.globalAlpha = .12; x.globalCompositeOperation = 'lighter'; x.drawImage(o, 0, 0);
+    x.filter = 'blur(10px)'; x.globalAlpha = .05; x.globalCompositeOperation = 'lighter'; x.drawImage(o, 0, 0);
     x.filter = 'none'; x.globalAlpha = 1; x.globalCompositeOperation = 'destination-in'; x.drawImage(s, 0, 0);
     return c;
   }
@@ -51,9 +51,9 @@ window.CLIP = (() => {
   gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision highp float; uniform sampler2D T; uniform sampler2D D; uniform vec2 px; uniform vec3 L; uniform float al; varying vec2 v; varying float dz;
     void main(){ vec4 c=texture2D(T,v); if(c.a<.05) discard;
       float dx=texture2D(D,v+vec2(px.x,0.)).r-texture2D(D,v-vec2(px.x,0.)).r; float dy=texture2D(D,v+vec2(0.,px.y)).r-texture2D(D,v-vec2(0.,px.y)).r;
-      vec3 n=normalize(vec3(-dx*28.,dy*28.,1.)); float di=clamp(dot(n,normalize(L)),0.,1.);
+      vec3 n=normalize(vec3(-dx*9.,dy*9.,1.)); float di=clamp(dot(n,normalize(L)),0.,1.);
       float sp=pow(clamp(dot(reflect(-normalize(L),n),vec3(0.,0.,1.)),0.,1.),24.);
-      vec3 col=c.rgb*(.72+.38*di)+vec3(sp*.35); gl_FragColor=vec4(col,c.a*al); }`));
+      vec3 col=c.rgb*(.80+.28*di)+vec3(sp*.22); gl_FragColor=vec4(col,c.a*al); }`));
   gl.linkProgram(prog); gl.useProgram(prog);
   const N = 160, vs = [], ix = [];
   for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) vs.push(i / N, j / N);
@@ -75,7 +75,7 @@ window.CLIP = (() => {
     const o = new Array(16).fill(0); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[i * 4 + j] += R[i * 4 + k] * P[k * 4 + j];
     return new Float32Array(o) }
   function dibujar3D(o, ry, rx, s, alpha) {
-    const tw = 1500, th = tw * o.c.height / o.c.width, kk = Math.min(1, 1500 / th), sw = tw * kk, shh = th * kk;
+    const ar = o.c.width / o.c.height, k0 = Math.min(1180 / ar, 1250), sw = k0 * ar, shh = k0;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.t); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, o.d);
     gl.uniform1i(U('T'), 0); gl.uniform1i(U('D'), 1); gl.uniformMatrix4fv(U('M'), false, mat(ry, rx, s));
     gl.uniform2f(U('S'), sw, shh); gl.uniform1f(U('Z'), Math.max(sw, shh) * .16); gl.uniform2f(U('px'), 2 / o.c.width, 2 / o.c.height);
