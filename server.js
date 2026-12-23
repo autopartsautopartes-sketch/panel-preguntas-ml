@@ -18624,6 +18624,17 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'max-age=3600' }); res.end(Buffer.from(await r.arrayBuffer())) }
     catch (e) { res.writeHead(502); res.end('fetch failed') }
   });
+  // lecturas de ML para armar publicaciones nuevas (categoría sugerida, atributos de la categoría)
+  route('POST', '/api/pub/ml', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const acc = cjCuenta(String(b.cuenta || 'MARA').toUpperCase()); const token = await getValidToken(acc);
+    const out = [];
+    for (const p of (b.paths || []).slice(0, 40)) {
+      if (!/^\/(sites\/MLA\/domain_discovery\/search|categories\/MLA\d+(\/attributes)?|catalog_domains\/)/.test(p)) { out.push({ p, error: 'no permitido' }); continue }
+      try { out.push({ p, r: await mlGet('https://api.mercadolibre.com' + p, token) }) } catch (e) { out.push({ p, error: fmErr(e), status: e.response && e.response.status }) }
+    }
+    sendJSON(res, 200, { out });
+  });
   const PUBIMG = cjP('pubimg'); try { fs.mkdirSync(PUBIMG, { recursive: true }) } catch (e) { }
   route('POST', '/api/pub/img', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
