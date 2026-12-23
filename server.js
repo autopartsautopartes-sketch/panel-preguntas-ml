@@ -18650,6 +18650,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const f = path.join(PUBIMG, n + '.jpg');
     if (!n || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800' }); res.end(fs.readFileSync(f));
+  });  route('HEAD', '/pubimg', async (req, res) => {   // público: Mercado Libre baja la foto desde acá
+    let n = ''; try { n = (new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_.-]/g, '') } catch (e) { }
+    const f = path.join(PUBIMG, n + '.jpg');
+    if (!n || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800' }); res.end();
   });
 
   // ---------- CREAR UNA PUBLICACIÓN NUEVA ----------
