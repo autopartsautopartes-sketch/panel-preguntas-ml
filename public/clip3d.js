@@ -22,11 +22,12 @@ window.CLIP = (() => {
     // b) huecos blancos encerrados (entre cables, soportes): manchas grandes y muy blancas
     const vis = new Uint8Array(n);
     for (let s0 = 0; s0 < n; s0++) {
-      if (bg[s0] || vis[s0] || !(mn[s0] > 238 && sa[s0] < 16)) continue;
+      if (bg[s0] || vis[s0] || !(mn[s0] > 248 && sa[s0] < 10)) continue;
       const comp = []; let tn = 0; q[tn++] = s0; vis[s0] = 1;
       while (tn) { const i = q[--tn]; comp.push(i); const X = i % w;
-        for (const j of [X > 0 ? i - 1 : -1, X < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !vis[j] && !bg[j] && mn[j] > 232 && sa[j] < 20) { vis[j] = 1; q[tn++] = j } }
-      if (comp.length > n * 0.0012) for (const i of comp) bg[i] = 1;
+        for (const j of [X > 0 ? i - 1 : -1, X < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !vis[j] && !bg[j] && mn[j] > 244 && sa[j] < 14) { vis[j] = 1; q[tn++] = j } }
+      let plano = 0; for (const i of comp) if (mn[i] > 250) plano++;   // fondo de estudio: blanco parejo; un vidrio/espejo tiene matices
+      if (comp.length > n * 0.0012 && plano / comp.length > .85) for (const i of comp) bg[i] = 1;
     }
     // c) máscara del producto, abrir (quita pelusa/púas finas) y cerrar (tapa agujeritos)
     let m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = bg[i] ? 0 : 1;
