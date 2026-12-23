@@ -18612,6 +18612,35 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     catch (e) { sendJSON(res, 500, { error: fmErr(e) }) }
   });
 
+  // ---------- FOTOS PARA PUBLICACIONES NUEVAS (juegos: foto con los dos lados) ----------
+  // proxy de imágenes de proveedores (para armar la foto doble en el navegador sin problemas de CORS)
+  route('GET', '/api/pub/proxy', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let u = ''; try { u = new URL(req.url, 'http://x').searchParams.get('u') || '' } catch (e) { }
+    let host = ''; try { host = new URL(u).hostname.toLowerCase() } catch (e) { }
+    const ok = ['yeqzkqcoahrhpcmoyzwr.supabase.co', 'cromosol-catalog-images.s3-us-west-2.amazonaws.com', 's3.amazonaws.com', 'www.autopartesotero.com.ar', 'www.autochap.com.ar'].includes(host);
+    if (!ok) { res.writeHead(400); return res.end('bad url') }
+    try { const r = await fetch(u); if (!r.ok) { res.writeHead(502); return res.end('upstream ' + r.status) }
+      res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'max-age=3600' }); res.end(Buffer.from(await r.arrayBuffer())) }
+    catch (e) { res.writeHead(502); res.end('fetch failed') }
+  });
+  const PUBIMG = cjP('pubimg'); try { fs.mkdirSync(PUBIMG, { recursive: true }) } catch (e) { }
+  route('POST', '/api/pub/img', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const n = String(b.n || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80);
+    if (!n || !b.data) return sendJSON(res, 400, { error: 'falta n o data' });
+    const buf = Buffer.from(String(b.data).replace(/^data:image\/\w+;base64,/, ''), 'base64');
+    if (buf.length < 1000 || buf.length > 8e6) return sendJSON(res, 400, { error: 'tamaño inválido' });
+    fs.writeFileSync(path.join(PUBIMG, n + '.jpg'), buf);
+    sendJSON(res, 200, { ok: true, url: 'https://panel-preguntas-ml.onrender.com/pubimg?n=' + encodeURIComponent(n) });
+  });
+  route('GET', '/pubimg', async (req, res) => {   // público: Mercado Libre baja la foto desde acá
+    let n = ''; try { n = (new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_.-]/g, '') } catch (e) { }
+    const f = path.join(PUBIMG, n + '.jpg');
+    if (!n || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=604800' }); res.end(fs.readFileSync(f));
+  });
+
   // ---------- CREAR UNA PUBLICACIÓN NUEVA ----------
   // body: { cuenta: 'DARIO', item: {cuerpo para POST /items}, descripcion: 'texto', flex: true, aplicar: false }
   // aplicar:false -> solo valida con Mercado Libre (/items/validate), no publica nada.
