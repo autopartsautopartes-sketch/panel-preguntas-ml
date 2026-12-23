@@ -127,7 +127,7 @@ window.CLIP = (() => {
     x.fillStyle = r; x.fillRect(0, 0, W, 1380) }
   async function muxerLib() {
     if (window.Mp4Muxer) return window.Mp4Muxer;
-    await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js'; s.onload = ok; s.onerror = ko; document.head.appendChild(s) });
+    await new Promise((ok, ko) => { const s = document.createElement('script'); s.src = '/mp4-muxer.js'; s.onload = ok; s.onerror = ko; document.head.appendChild(s) });
     return window.Mp4Muxer }
   function cuadro(x, fotos, cfg, t, seg) {
     fondoRapido(x, t);
