@@ -4,26 +4,56 @@ window.CLIP = (() => {
   const prox = u => '/api/pub/proxy?u=' + encodeURIComponent(u);
   const load = u => new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = prox(u) });
 
-  // 1) quitar fondo blanco (relleno desde los bordes) y recortar
+  // 1) quitar fondo blanco: relleno desde los bordes + huecos blancos internos, limpieza de pelusa y borde suave sin halo
   function recortar(img) {
-    const S = 900, k = S / Math.max(img.width, img.height);
-    const w = Math.round(img.width * k), h = Math.round(img.height * k);
+    const S = 1000, k = S / Math.max(img.width, img.height);
+    const w = Math.round(img.width * k), h = Math.round(img.height * k), n = w * h;
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
-    const d = x.getImageData(0, 0, w, h), p = d.data, fondo = new Uint8Array(w * h);
-    const blanco = i => { const r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2]; return Math.min(r, g, b) > 228 && Math.max(r, g, b) - Math.min(r, g, b) < 22 };
-    const q = []; for (let i = 0; i < w; i++) { q.push(i, (h - 1) * w + i) } for (let j = 0; j < h; j++) { q.push(j * w, j * w + w - 1) }
-    while (q.length) { const i = q.pop(); if (fondo[i] || !blanco(i)) continue; fondo[i] = 1; const X = i % w, Y = (i / w) | 0;
-      if (X > 0) q.push(i - 1); if (X < w - 1) q.push(i + 1); if (Y > 0) q.push(i - w); if (Y < h - 1) q.push(i + w) }
-    let x0 = w, y0 = h, x1 = 0, y1 = 0;
-    for (let i = 0; i < w * h; i++) { const a = fondo[i] ? 0 : 255; p[i * 4 + 3] = a; if (a) { const X = i % w, Y = (i / w) | 0; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y } }
+    const d = x.getImageData(0, 0, w, h), p = d.data;
+    const mn = new Uint8Array(n), sa = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { const r = p[i * 4], g = p[i * 4 + 1], b = p[i * 4 + 2], lo = Math.min(r, g, b); mn[i] = lo; sa[i] = Math.max(r, g, b) - lo }
+    const cand = i => mn[i] > 226 && sa[i] < 24;
+    // a) fondo conectado al borde
+    const bg = new Uint8Array(n), q = new Int32Array(n * 2); let qn = 0;
+    const push = i => { if (!bg[i] && cand(i)) { bg[i] = 1; q[qn++] = i } };
+    for (let i = 0; i < w; i++) { push(i); push((h - 1) * w + i) } for (let j = 0; j < h; j++) { push(j * w); push(j * w + w - 1) }
+    while (qn) { const i = q[--qn], X = i % w; if (X > 0) push(i - 1); if (X < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < n - w) push(i + w) }
+    // b) huecos blancos encerrados (entre cables, soportes): manchas grandes y muy blancas
+    const vis = new Uint8Array(n);
+    for (let s0 = 0; s0 < n; s0++) {
+      if (bg[s0] || vis[s0] || !(mn[s0] > 238 && sa[s0] < 16)) continue;
+      const comp = []; let tn = 0; q[tn++] = s0; vis[s0] = 1;
+      while (tn) { const i = q[--tn]; comp.push(i); const X = i % w;
+        for (const j of [X > 0 ? i - 1 : -1, X < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < n && !vis[j] && !bg[j] && mn[j] > 232 && sa[j] < 20) { vis[j] = 1; q[tn++] = j } }
+      if (comp.length > n * 0.0012) for (const i of comp) bg[i] = 1;
+    }
+    // c) máscara del producto, abrir (quita pelusa/púas finas) y cerrar (tapa agujeritos)
+    let m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = bg[i] ? 0 : 1;
+    const morph = (src, erode) => { const o = new Uint8Array(n);
+      for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) { const i = y * w + X; let v = erode ? 1 : 0;
+        for (let dy = -1; dy <= 1 && (erode ? v : !v); dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = X + dx;
+          const t = (yy < 0 || yy >= h || xx < 0 || xx >= w) ? 0 : src[yy * w + xx]; if (erode && !t) { v = 0; break } if (!erode && t) { v = 1; break } }
+        o[i] = v } return o };
+    m = morph(morph(m, true), true); m = morph(morph(m, false), false);      // apertura 2px
+    m = morph(morph(m, false), true);                                          // cierre 1px
+    // d) borde: alfa según cuánto "blanco" tiene el píxel del borde y descontaminar el color (sin halo claro)
+    const edge = morph(m, true);
+    for (let i = 0; i < n; i++) {
+      let a = m[i] ? 1 : 0;
+      if (m[i] && !edge[i]) { a = Math.max(0, Math.min(1, (250 - mn[i]) / 70)); if (sa[i] > 30) a = Math.max(a, .85) }
+      if (a > 0 && a < 1) { for (let ch = 0; ch < 3; ch++) p[i * 4 + ch] = Math.max(0, Math.min(255, (p[i * 4 + ch] - (1 - a) * 255) / a)) }
+      p[i * 4 + 3] = Math.round(a * 255);
+    }
     x.putImageData(d, 0, 0);
-    // borde suave
-    const m = document.createElement('canvas'); m.width = w; m.height = h; const mx = m.getContext('2d');
-    mx.filter = 'blur(1.2px)'; mx.drawImage(c, 0, 0); mx.filter = 'none';
-    mx.globalCompositeOperation = 'source-in'; mx.drawImage(img, 0, 0, w, h);
-    const pad = 4, cw = x1 - x0 + 1 + pad * 2, ch = y1 - y0 + 1 + pad * 2;
-    const o = document.createElement('canvas'); o.width = cw; o.height = ch; o.getContext('2d').drawImage(m, x0 - pad, y0 - pad, cw, ch, 0, 0, cw, ch);
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let i = 0; i < n; i++) if (p[i * 4 + 3] > 20) { const X = i % w, Y = (i / w) | 0; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y }
+    // suavizado mínimo del alfa (0.6px) para que el borde no se vea serrucho
+    const sm = document.createElement('canvas'); sm.width = w; sm.height = h; const sx = sm.getContext('2d');
+    sx.filter = 'blur(0.6px)'; sx.drawImage(c, 0, 0); sx.filter = 'none';
+    sx.globalCompositeOperation = 'source-in'; sx.drawImage(c, 0, 0);
+    const pad = 4, cw = x1 - x0 + 1 + pad * 2, chh = y1 - y0 + 1 + pad * 2;
+    const o = document.createElement('canvas'); o.width = cw; o.height = chh; o.getContext('2d').drawImage(sm, x0 - pad, y0 - pad, cw, chh, 0, 0, cw, chh);
     return o;
   }
 
@@ -171,6 +201,6 @@ window.CLIP = (() => {
     fondo(x, t); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     dibujar3D(fotos[0], cfg.ry ?? .35, -.03, 1, 1); x.drawImage(gl_c, 0, 70); textos(x, cfg, 5);
     return C }
-  return { grabar, foto };
+  return { grabar, foto, recortar, load };
 })();
 'ok'
