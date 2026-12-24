@@ -71,7 +71,7 @@ window.FOTOSML = (() => {
     if (p.otro) {
       urls.push(await subir(p.info ? await info(p.prod[0], p.otro[0], Object.assign({ delantero: p.del }, p.info)) : await juego(p.prod[0], p.otro[0], p.del !== false), base + '_0'));
       let i = 1; for (const u of p.prod.slice(1)) urls.push(await subir(await simple(u), base + '_' + i++));
-    } else { let i = 0; for (const u of p.prod) urls.push(await subir(await simple(u), base + '_' + i++)) }
+    } else { let i = 0; for (const u of p.prod) urls.push(await subir(i === 0 && p.info ? await info(u, null, p.info) : await simple(u), base + '_' + i++)) }
     return urls.concat(p.placas || []);
   }
   return { simple, juego, info, subir, publicacion };
