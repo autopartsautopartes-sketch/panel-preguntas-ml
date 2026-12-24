@@ -20,8 +20,8 @@ window.FOTOSML = (() => {
   async function simple(u) {
     const p = recorte(await load(u)); const [c, x] = lienzo(); const caja = S - 2 * MARGEN, k = Math.min(caja / p.width, caja / p.height);
     const w = p.width * k, h = p.height * k; x.drawImage(p, (S - w) / 2, (S - h) / 2, w, h); marco(x); return c }
-  async function juego(uIzq, uDer) {   // izquierdo a la izquierda, derecho a la derecha
-    const a = recorte(await load(uIzq)), b = recorte(await load(uDer)); const [c, x] = lienzo();
+  async function juego(uIzq, uDer, delantero = true) {   // piezas delanteras: el izquierdo va a la DERECHA de la foto (se ve el auto de frente); traseras: como son
+    const a = recorte(await load(delantero ? uDer : uIzq)), b = recorte(await load(delantero ? uIzq : uDer)); const [c, x] = lienzo();
     const sep = 40, cajaW = (S - 2 * 90 - sep) / 2, cajaH = S - 2 * MARGEN;
     const k = Math.min(cajaW / a.width, cajaH / a.height, cajaW / b.width, cajaH / b.height);
     const wa = a.width * k, ha = a.height * k, wb = b.width * k, hb = b.height * k;
@@ -38,7 +38,8 @@ window.FOTOSML = (() => {
     x.fillStyle = fuerte ? ROJO : '#FCE4E5'; x.beginPath(); x.roundRect(X, Y, Math.max(w, 250), h, 18); x.fill();
     x.fillStyle = fuerte ? '#fff' : ROJO; lines.forEach((l, i) => { x.font = (i === lines.length - 1 ? '800 ' : '500 ') + (i === lines.length - 1 ? 42 : 34) + 'px Arial, sans-serif'; x.fillText(l, X + 28, Y + 54 + i * 44) });
     return h }
-  async function info(uA, uB, d) {
+  async function info(uIzq, uDer, d) {
+    const del = d.delantero !== false, uA = uDer && del ? uDer : uIzq, uB = uDer ? (del ? uIzq : uDer) : null;
     const [c, x] = lienzo(); x.textBaseline = 'alphabetic';
     // título
     texto(x, d.t1, 70, 175, 92, 900, '#111', 1060);
@@ -68,7 +69,7 @@ window.FOTOSML = (() => {
   async function publicacion(p) {
     const base = p.n.replace(/[^A-Za-z0-9_-]/g, '_'), urls = [];
     if (p.otro) {
-      urls.push(await subir(await juego(p.prod[0], p.otro[0]), base + '_0'));
+      urls.push(await subir(p.info ? await info(p.prod[0], p.otro[0], Object.assign({ delantero: p.del }, p.info)) : await juego(p.prod[0], p.otro[0], p.del !== false), base + '_0'));
       let i = 1; for (const u of p.prod.slice(1)) urls.push(await subir(await simple(u), base + '_' + i++));
     } else { let i = 0; for (const u of p.prod) urls.push(await subir(await simple(u), base + '_' + i++)) }
     return urls.concat(p.placas || []);
