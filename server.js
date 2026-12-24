@@ -18734,6 +18734,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { out.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 400) : '') }
     sendJSON(res, 200, out);
   });
+  route('POST', '/api/pub/flex', async (req, res) => {   // activar Flex en publicaciones nuevas (reintento)
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const out = [];
+    for (const id0 of (b.ids || []).slice(0, 30)) { const id = String(id0).toUpperCase(); const r = { id };
+      try { const { token } = await cpDueno(id); const e = await updateFlexForItem(id, 'si', token); r.ok = !e; if (e) r.error = String(e).slice(0, 200) } catch (e) { r.error = fmErr(e) }
+      out.push(r); await new Promise(z => setTimeout(z, 400)) }
+    sendJSON(res, 200, { resultados: out });
+  });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
