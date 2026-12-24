@@ -18686,6 +18686,34 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     res.writeHead(200, { ...base, 'Content-Length': tam }); fs.createReadStream(f).pipe(res);
   });
+  // subir un clip a una publicación (Clips de Mercado Libre) y ver su estado de moderación
+  route('POST', '/api/pub/clip/subir', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.item || '').toUpperCase(); const n = String(b.n || '').replace(/[^A-Za-z0-9_.-]/g, '');
+    if (!/^MLA\d+$/.test(id) || !n || !b.confirmar) return sendJSON(res, 400, { error: 'falta item, n o confirmar' });
+    const f = path.join(PUBCLIP, n); if (!fs.existsSync(f)) return sendJSON(res, 404, { error: 'no existe el clip' });
+    const out = { item: id, clip: n, intentos: [] };
+    try {
+      const { acc, token, it } = await cpDueno(id); out.cuenta = acc.name; out.status_item = it.status;
+      for (const u of [`https://api.mercadolibre.com/marketplace/items/${id}/clips/upload`, `https://api.mercadolibre.com/items/${id}/clips/upload`]) {
+        const fd = new FormData(); fd.append('file', new Blob([fs.readFileSync(f)], { type: 'video/mp4' }), n);
+        const r = await fetch(u, { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: fd });
+        const txt = (await r.text()).slice(0, 600); out.intentos.push({ url: u.replace('https://api.mercadolibre.com', ''), status: r.status, resp: txt });
+        if (r.ok) { out.ok = true; try { fs.appendFileSync(cjP('clips_subidos.jsonl'), JSON.stringify({ t: Date.now(), cuenta: acc.name, id, n, resp: txt }) + '\n') } catch (e) { } break }
+      }
+    } catch (e) { out.error = fmErr(e) }
+    sendJSON(res, 200, out);
+  });
+  route('GET', '/api/pub/clip/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const id = String(new URL(req.url, 'http://x').searchParams.get('item') || '').toUpperCase(); if (!/^MLA\d+$/.test(id)) return sendJSON(res, 400, { error: 'item' });
+    const out = { item: id, intentos: [] };
+    try { const { token } = await cpDueno(id);
+      for (const u of [`https://api.mercadolibre.com/marketplace/items/${id}/clips`, `https://api.mercadolibre.com/items/${id}/clips`]) {
+        const r = await fetch(u, { headers: { Authorization: 'Bearer ' + token } }); out.intentos.push({ url: u.replace('https://api.mercadolibre.com', ''), status: r.status, resp: (await r.text()).slice(0, 800) }) }
+    } catch (e) { out.error = fmErr(e) }
+    sendJSON(res, 200, out);
+  });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
