@@ -130,8 +130,22 @@ window.CLIP = (() => {
     x.fillStyle = p; x.fillRect(0, 1380, W, H - 1380);
     x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.ellipse(W / 2, 1420, 380, 46, 0, 0, Math.PI * 2); x.filter = 'blur(26px)'; x.fill(); x.filter = 'none';
   }
-  function textos(x, L, t) {
-    const a = Math.min(1, t / .6);
+  let LOGO = null;
+  const cargarLogo = async () => { if (!LOGO) { LOGO = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = ko; i.src = '/logo_clip.png' }) } return LOGO };
+  function logo(x) {   // logo chico y discreto arriba a la derecha (menos del 10% de la pantalla)
+    if (!LOGO) return; const w = 230, h = w * LOGO.height / LOGO.width, X = W - w - 46, Y = 46;
+    x.globalAlpha = .92; x.fillStyle = '#fff'; x.beginPath(); x.roundRect(X - 12, Y - 10, w + 24, h + 20, 14); x.fill();
+    x.drawImage(LOGO, X, Y, w, h); x.globalAlpha = 1 }
+  function slogan(x, L, t, dur) {   // cartel final: dura 1,2 s (menos del 10% del video)
+    const t0 = dur - 1.2; if (t < t0) return 0; const a = Math.min(1, (t - t0) / .25);
+    x.globalAlpha = a; x.textAlign = 'center';
+    x.fillStyle = 'rgba(215,20,26,.92)'; x.beginPath(); x.roundRect(110, 1530, W - 220, 190, 28); x.fill();
+    x.fillStyle = '#fff'; x.font = '700 52px Arial, sans-serif'; x.fillText(L.slogan1 || 'En AUTOCHAP tenés', W / 2, 1605);
+    x.font = '800 64px Arial, sans-serif'; x.fillText(L.slogan2 || 'servicio y calidad', W / 2, 1683);
+    x.globalAlpha = 1; return a }
+  function textos(x, L, t, dur) {
+    const fin = dur ? Math.max(0, Math.min(1, (t - (dur - 1.2)) / .25)) : 0;
+    const a = Math.min(1, t / .6) * (1 - fin);
     x.globalAlpha = a; x.textAlign = 'center'; x.fillStyle = '#fff';
     x.font = '800 74px Arial, sans-serif'; x.fillText(L.t1, W / 2, 250);
     x.font = '600 56px Arial, sans-serif'; x.fillStyle = '#e8e8e8'; x.fillText(L.t2, W / 2, 335);
@@ -184,7 +198,7 @@ window.CLIP = (() => {
       dibujar3D(fotos[i], ry, rx, s, Math.min(fadeIn, fadeOut));
     }
     x.drawImage(gl_c, 0, 70);
-    textos(x, cfg, t) }
+    textos(x, cfg, t, seg * fotos.length); logo(x); if (cfg.slogan !== false) slogan(x, cfg, t, seg * fotos.length) }
   // música de fondo generada acá (sin derechos de autor) + voz opcional, con la música bajando cuando habla
   async function pistaAudio(dur, vozBuf, estilo = 'electro') {
     const SR = 48000, ctx = new OfflineAudioContext(2, Math.ceil(SR * dur), SR);
@@ -261,6 +275,7 @@ window.CLIP = (() => {
   // grabación cuadro por cuadro (30 fps exactos, MP4 H.264 con índice: se puede adelantar y Mercado Libre lo lee bien)
   async function grabar(cfg) {
     const fotos = await preparar(cfg.fotos), seg = cfg.seg || 4.2, dur = seg * fotos.length, nf = Math.round(dur * FPS);
+    await cargarLogo().catch(() => null);
     const M = await muxerLib();
     const target = new M.ArrayBufferTarget();
     let sonido = null;
@@ -296,7 +311,7 @@ window.CLIP = (() => {
     const C = document.createElement('canvas'); C.width = W; C.height = H; const x = C.getContext('2d');
     gl.enable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     fondo(x, t); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    dibujar3D(fotos[0], cfg.ry ?? .35, -.03, 1, 1); x.drawImage(gl_c, 0, 70); textos(x, cfg, 5);
+    dibujar3D(fotos[0], cfg.ry ?? .35, -.03, 1, 1); x.drawImage(gl_c, 0, 70); await cargarLogo().catch(() => null); textos(x, cfg, t, cfg.durPrev || 0); logo(x); if (cfg.durPrev) slogan(x, cfg, t, cfg.durPrev);
     return C }
   return { grabar, foto, recortar, load };
 })();
