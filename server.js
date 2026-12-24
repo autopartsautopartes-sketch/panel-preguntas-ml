@@ -18673,7 +18673,26 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     let n = ''; try { n = (new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_.-]/g, '') } catch (e) { }
     const f = path.join(PUBCLIP, n);
     if (!n || !/\.(mp4|webm)$/.test(n) || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
-    res.writeHead(200, { 'Content-Type': n.endsWith('.webm') ? 'video/webm' : 'video/mp4', 'Content-Disposition': 'inline; filename="' + n + '"' }); res.end(fs.readFileSync(f));
+    const tipo = n.endsWith('.webm') ? 'video/webm' : 'video/mp4', tam = fs.statSync(f).size;
+    const dl = /[?&]descargar=1/.test(req.url);
+    const base = { 'Content-Type': tipo, 'Accept-Ranges': 'bytes', 'Content-Disposition': (dl ? 'attachment' : 'inline') + '; filename="' + n + '"', 'Cache-Control': 'no-cache' };
+    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');   // el celular (Safari/Chrome) pide el video por partes
+    if (m) {
+      let a = m[1] === '' ? tam - Number(m[2]) : Number(m[1]), b = m[1] !== '' && m[2] !== '' ? Number(m[2]) : tam - 1;
+      if (isNaN(a) || a < 0) a = 0; if (b >= tam) b = tam - 1;
+      if (a > b) { res.writeHead(416, { 'Content-Range': 'bytes */' + tam }); return res.end() }
+      res.writeHead(206, { ...base, 'Content-Range': `bytes ${a}-${b}/${tam}`, 'Content-Length': b - a + 1 });
+      return fs.createReadStream(f, { start: a, end: b }).pipe(res);
+    }
+    res.writeHead(200, { ...base, 'Content-Length': tam }); fs.createReadStream(f).pipe(res);
+  });
+  route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
+    let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Clips AUTOCHAP</title>' +
+      '<style>body{font-family:Arial,sans-serif;background:#111;color:#eee;margin:0;padding:14px}h1{font-size:20px}.c{margin:0 0 26px}video{width:100%;max-width:420px;border-radius:10px;background:#000;display:block}a{color:#fff;background:#D7141A;padding:10px 14px;border-radius:8px;text-decoration:none;display:inline-block;margin-top:8px}p{margin:6px 0;font-size:14px;word-break:break-all}</style>' +
+      '<h1>Clips AUTOCHAP</h1>' + l.map(x => '<div class="c"><p>' + esc(x.f) + '</p><video controls playsinline preload="metadata" src="/pubclip?n=' + encodeURIComponent(x.f) + '"></video><a href="/pubclip?n=' + encodeURIComponent(x.f) + '&descargar=1">Descargar</a></div>').join('');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(html);
   });
   // voz para los clips (Microsoft Edge Read Aloud, voces argentinas)
   route('POST', '/api/pub/tts', async (req, res) => {
