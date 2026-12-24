@@ -18814,6 +18814,17 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     let libre = null; try { const sf = fs.statfsSync(PUBIMG); libre = Math.round(sf.bavail * sf.bsize / 1e6) } catch (e) { }
     sendJSON(res, 200, { borradas: n, mb: Math.round(bytes / 1e6), libre_mb: libre });
   });
+  route('POST', '/api/pub/lote/revisar', async (req, res) => {   // estado y cantidad de fotos de las publicaciones creadas por la carga masiva
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const L = lotesLeer().filter(r => r.id && (!b.desde || r.t >= b.desde));
+    const sl = L.slice(b.offset || 0, (b.offset || 0) + Math.min(400, b.limit || 200)); const tok = {}, out = [];
+    let i = 0; async function w() { while (i < sl.length) { const r = sl[i++];
+      try { const acc = cjCuenta(r.cu); if (!tok[r.cu]) tok[r.cu] = await getValidToken(acc);
+        const it = await mlGet(`https://api.mercadolibre.com/items/${r.id}`, tok[r.cu], { attributes: 'status,sub_status,pictures' });
+        out.push({ key: r.key, id: r.id, cu: r.cu, st: it.status, sub: (it.sub_status || []).join(','), pics: (it.pictures || []).length, t: r.t }) } catch (e) { out.push({ key: r.key, id: r.id, cu: r.cu, error: fmErr(e).slice(0, 100) }) } } }
+    await Promise.all(Array.from({ length: 8 }, w));
+    sendJSON(res, 200, { total: L.length, revisadas: out });
+  });
   route('POST', '/api/pub/pausar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
