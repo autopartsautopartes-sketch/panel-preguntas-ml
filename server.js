@@ -18756,9 +18756,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
           const g2 = await fetch(`https://api.mercadolibre.com/user-products/${it.user_product_id}/stock`, { headers: { Authorization: 'Bearer ' + token } });
           const xv = g2.headers.get('x-version');
           const L = { quantity: q }; if (loc.store_id != null) L.store_id = loc.store_id; if (loc.network_node_id != null) L.network_node_id = loc.network_node_id;
-          const h = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }; if (xv) h['X-Version'] = xv;
-          const p = await fetch(`https://api.mercadolibre.com/user-products/${it.user_product_id}/stock/type/seller_warehouse`, { method: 'PUT', headers: h, body: JSON.stringify({ locations: [L] }) });
-          e = p.ok ? null : ('HTTP ' + p.status + ' ' + (await p.text()).slice(0, 200)); r.loc = { store: loc.store_id, node: loc.network_node_id };
+          const U = `https://api.mercadolibre.com/user-products/${it.user_product_id}/stock/type/seller_warehouse`; const errs = [];
+          for (const [m, v] of [['PUT', xv], ['PUT', '0'], ['POST', null], ['PUT', '1']]) {
+            if (m === 'PUT' && v == null) continue;
+            const h = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }; if (v != null) h['X-Version'] = String(v);
+            const p = await fetch(U, { method: m, headers: h, body: JSON.stringify({ locations: [L] }) });
+            if (p.ok) { e = null; r.via = m + ' ' + v; break }
+            e = m + ' ' + v + ' HTTP ' + p.status + ' ' + (await p.text()).slice(0, 160); errs.push(e) }
+          if (e) e = errs.join(' | '); r.loc = { store: loc.store_id, node: loc.network_node_id };
         } else e = await putUserProductStock(it.user_product_id, q, acc);
         r.stock = e || 'ok';
         await new Promise(z => setTimeout(z, 1500));
