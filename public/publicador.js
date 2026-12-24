@@ -4,12 +4,10 @@ window.PUBLICADOR = (() => {
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const REF_STOCK = { ANTO: 'MLA2104884620' };
   const E = { corriendo: false, parar: false, hechos: {}, ok: {}, err: {}, ultimo: {}, inicio: null };
-  async function fotos(x, n) {
-    const base = 'L_' + n, urls = [];
+  async function fotos(x, n) {   // solo la principal se aloja en el panel; el resto son las fotos originales y las placas
     const d = Object.assign({ delantero: x.del, cuenta: x.cu }, x.info);
-    urls.push(await FOTOSML.subir(await FOTOSML.info(x.prod[0], x.otroFoto ? x.otroFoto[0] : null, d), base + '_0'));
-    let i = 1; for (const u of x.prod.slice(1)) { try { urls.push(await FOTOSML.subir(await FOTOSML.simple(u), base + '_' + i++)) } catch (e) { } }
-    return urls.concat(x.placas || []);
+    const main = await FOTOSML.subir(await FOTOSML.info(x.prod[0], x.otroFoto ? x.otroFoto[0] : null, d), 'L_' + n + '_0');
+    return [main].concat(x.juego ? x.prod : x.prod.slice(1)).concat(x.placas || []);
   }
   async function una(x, key, n) {
     const r = { key, cu: x.cu, cod: x.cod, codigo: x.listado.codigo, proveedor: x.listado.proveedor, tipo: x.tipo === 'P' ? (x.juego ? 'Juego 3 cuotas' : '3 cuotas') : (x.juego ? 'Juego clásica' : 'Clásica'), titulo: x.titulo, sin_stock: x.sin_stock };
@@ -21,7 +19,6 @@ window.PUBLICADOR = (() => {
         item.attributes = item.attributes.filter(a => a.id !== 'BRAND').concat([{ id: 'BRAND', value_name: 'Genérica' }]); r.marca_generica = true;
         c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }) }
       r.id = c.id || (c.item && c.item.id);
-      post('/api/pub/img/limpiar', { prefijo: 'L_' + n + '_' }).catch(() => { });   // ML ya copió las fotos (o falló): se borran del panel para no llenar el disco
       if (!r.id) { r.error = String(c.error || JSON.stringify(c)).slice(0, 400); return r }
       if (x.veh && x.veh.length) { try { const k = await post('/api/compat/cargar', { aplicar: true, items: [{ id: r.id, productos: x.veh }] }); const z = (k.resultados || [])[0] || {}; r.compat = z.despues || z.error || z.estado } catch (e) { r.compat = 'error' } }
       if (REF_STOCK[x.cu] && !x.sin_stock) { try { const s = await post('/api/pub/stock', { ids: [r.id], qty: 20, confirmar: true, activar: true, ref: REF_STOCK[x.cu] }); r.stock = (s.resultados[0] || {}).stock } catch (e) { r.stock = 'error' } }
@@ -49,7 +46,7 @@ window.PUBLICADOR = (() => {
     E.corriendo = true; E.parar = false; E.motivo = null; E.seguidos = 0; E.inicio = Date.now(); E.ok = {}; E.err = {};
     E.hechos = Object.assign(await (await fetch('/api/pub/lote/hechos')).json(), window.HECHOS_EXTRA || {});
     const res = await (await fetch('/api/atributos/archivo?n=lotes_resumen')).json();
-    const limpiar = setInterval(() => post('/api/pub/img/limpiar', { minutos: 15 }).then(j => E.disco = j).catch(() => { }), 5 * 60e3);
+    const limpiar = setInterval(() => post('/api/pub/img/limpiar', { minutos: 12 }).then(j => E.disco = j).catch(() => { }), 2 * 60e3);
     await Promise.all((cuentas || Object.keys(res)).map(cu => cuenta(cu, res[cu])));
     clearInterval(limpiar); E.corriendo = false; return 'terminado';
   }
