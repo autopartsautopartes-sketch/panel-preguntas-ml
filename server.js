@@ -18742,6 +18742,21 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       out.push(r); await new Promise(z => setTimeout(z, 400)) }
     sendJSON(res, 200, { resultados: out });
   });
+  route('POST', '/api/pub/stock', async (req, res) => {   // stock por depósito (cuentas multiorigen como ANTO)
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const q = Math.max(0, Math.min(999, parseInt(b.qty) || 0)); const out = [];
+    if (!b.confirmar) return sendJSON(res, 400, { error: 'falta confirmar' });
+    for (const id0 of (b.ids || []).slice(0, 30)) { const id = String(id0).toUpperCase(); const r = { id };
+      try { const { it, acc, token } = await cpDueno(id); if (!it.user_product_id) throw new Error('sin user_product');
+        const e = await putUserProductStock(it.user_product_id, q, acc); r.stock = e || 'ok';
+        await new Promise(z => setTimeout(z, 1500));
+        const d = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'status,sub_status,available_quantity' });
+        if (!e && d.status === 'paused' && b.activar) { try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'active' }, token); r.activada = 'ok' } catch (x) { r.activada = fmErr(x) } }
+        const d2 = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'status,available_quantity' }); r.status = d2.status; r.qty = d2.available_quantity
+      } catch (e) { r.error = fmErr(e) }
+      out.push(r) }
+    sendJSON(res, 200, { resultados: out });
+  });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
