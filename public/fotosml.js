@@ -27,40 +27,79 @@ window.FOTOSML = (() => {
     const wa = a.width * k, ha = a.height * k, wb = b.width * k, hb = b.height * k;
     x.drawImage(a, 90 + (cajaW - wa) / 2, (S - ha) / 2, wa, ha); x.drawImage(b, 90 + cajaW + sep + (cajaW - wb) / 2, (S - hb) / 2, wb, hb);
     marco(x); return c }
-  // foto principal con información (mismo diseño que la óptica Duster)
-  // d = { t1:'Juego de Ópticas'|'Óptica', t2:'Delanteras'|'Delantera', chips:[{t,fuerte}], marca:'Fiat Cronos', anios:'F2 · 2018 a 2023' }
-  function texto(x, t, X, Y, tam, peso, color, maxW) {
-    let f = tam; x.font = `${peso} ${f}px Arial, sans-serif`;
-    while (maxW && x.measureText(t).width > maxW && f > 20) { f -= 2; x.font = `${peso} ${f}px Arial, sans-serif` }
-    x.fillStyle = color; x.fillText(t, X, Y); return f }
-  function chip(x, t, X, Y, fuerte) {
-    x.font = '700 40px Arial, sans-serif'; const lines = t.split('\n'); const w = Math.max(...lines.map(l => x.measureText(l).width)) + 56, h = 34 + 46 * lines.length;
-    x.fillStyle = fuerte ? ROJO : '#FCE4E5'; x.beginPath(); x.roundRect(X, Y, Math.max(w, 250), h, 18); x.fill();
-    x.fillStyle = fuerte ? '#fff' : ROJO; lines.forEach((l, i) => { x.font = (i === lines.length - 1 ? '800 ' : '500 ') + (i === lines.length - 1 ? 42 : 34) + 'px Arial, sans-serif'; x.fillText(l, X + 28, Y + 54 + i * 44) });
+  // foto principal con información: un diseño distinto por cuenta (colores de sus placas y otra distribución)
+  const TEMAS = {
+    MARA:    { marco: '#D7141A', ac: '#D7141A', acT: '#fff', suave: '#FCE4E5', suaveT: '#D7141A', txt: '#111', f: 'Arial, sans-serif', lay: 'A', banda: null },
+    EXPRESS: { marco: '#0F1B2D', ac: '#F5B700', acT: '#0F1B2D', suave: '#E8EDF5', suaveT: '#0F1B2D', txt: '#0F1B2D', f: '"Arial Narrow", "Roboto Condensed", Arial, sans-serif', lay: 'B', banda: '#0F1B2D' },
+    MARCOS:  { marco: '#E8721C', ac: '#E8721C', acT: '#fff', suave: '#FDEBDD', suaveT: '#B4530F', txt: '#2B1A0E', f: '"Arial Narrow", "Roboto Condensed", Arial, sans-serif', lay: 'C', banda: null },
+    DARIO:   { marco: '#2B6FD6', ac: '#2B6FD6', acT: '#fff', suave: '#E3EDFB', suaveT: '#1F56A8', txt: '#0E1E3A', f: 'Verdana, Arial, sans-serif', lay: 'D', banda: '#2B6FD6' },
+    ANTO:    { marco: '#111111', ac: '#16A34A', acT: '#fff', suave: '#E6F6EC', suaveT: '#15803D', txt: '#111', f: 'Arial, sans-serif', lay: 'C', banda: '#111111' },
+    JORGE:   { marco: '#B83227', ac: '#B83227', acT: '#fff', suave: '#EEF0F3', suaveT: '#B83227', txt: '#1B1B1B', f: 'Georgia, "Times New Roman", serif', lay: 'B', banda: null },
+  };
+  function texto(x, t, X, Y, tam, peso, color, maxW, fam = 'Arial, sans-serif', alin = 'left') {
+    let f = tam; x.textAlign = alin; x.font = `${peso} ${f}px ${fam}`;
+    while (maxW && x.measureText(t).width > maxW && f > 20) { f -= 2; x.font = `${peso} ${f}px ${fam}` }
+    x.fillStyle = color; x.fillText(t, X, Y); x.textAlign = 'left'; return f }
+  function anchoChip(x, t, T) { x.font = `800 42px ${T.f}`; return Math.max(250, Math.max(...t.split('\n').map(l => x.measureText(l).width)) + 56) }
+  function chip(x, t, X, Y, fuerte, T = TEMAS.MARA) {
+    const lines = t.split('\n'), w = anchoChip(x, t, T), h = 34 + 46 * lines.length;
+    x.fillStyle = fuerte ? T.ac : T.suave; x.beginPath(); x.roundRect(X, Y, w, h, T.lay === 'D' ? 40 : 18); x.fill();
+    x.fillStyle = fuerte ? T.acT : T.suaveT; lines.forEach((l, i) => { const ult = i === lines.length - 1; x.font = (ult ? '800 42' : '500 34') + `px ${T.f}`; x.fillText(l, X + 28, Y + 54 + i * 44) });
     return h }
-  async function info(uIzq, uDer, d) {
-    const del = d.delantero !== false, uA = uDer && del ? uDer : uIzq, uB = uDer ? (del ? uIzq : uDer) : null;
-    const [c, x] = lienzo(); x.textBaseline = 'alphabetic';
-    // título
-    texto(x, d.t1, 70, 175, 92, 900, '#111', 1060);
-    if (d.t2) { texto(x, d.t2, 70, 245, 56, 800, '#111', 600); x.fillStyle = ROJO; x.fillRect(70, 268, 260, 8) }
-    // suelta: chips a la izquierda y producto a la derecha; juego: chips en fila y los dos lados a todo el ancho
-    let zona;
-    if (uB) { let X = 70; for (const ch of d.chips || []) { x.font = '800 42px Arial, sans-serif'; const w0 = Math.max(250, Math.max(...ch.t.split('\n').map(l => x.measureText(l).width)) + 56); chip(x, ch.t, X, 300, ch.fuerte); X += w0 + 22 }
-      zona = { x: 60, y: 450, w: 1080, h: 390 } }
-    else { let y = 330; for (const ch of d.chips || []) { y += chip(x, ch.t, 70, y, ch.fuerte) + 26 }
-      zona = { x: 440, y: 250, w: 700, h: 560 } }
-    const a = recorte(await load(uA)), b = uB ? recorte(await load(uB)) : null;
+  function altoChip(t) { return 34 + 46 * t.split('\n').length }
+  function marcoT(x, T) { const B = T.lay === 'B' ? 30 : BORDE; x.fillStyle = T.marco; x.fillRect(0, 0, S, B); x.fillRect(0, S - B, S, B); x.fillRect(0, 0, B, S); x.fillRect(S - B, 0, B, S) }
+  function dibujarProd(x, a, b, zona) {
     if (b) { const sep = 24, cw = (zona.w - sep) / 2, k = Math.min(cw / a.width, zona.h / a.height, cw / b.width, zona.h / b.height);
       const wa = a.width * k, ha = a.height * k, wb = b.width * k, hb = b.height * k;
       x.drawImage(a, zona.x + (cw - wa) / 2, zona.y + (zona.h - ha) / 2, wa, ha); x.drawImage(b, zona.x + cw + sep + (cw - wb) / 2, zona.y + (zona.h - hb) / 2, wb, hb) }
-    else { const k = Math.min(zona.w / a.width, zona.h / a.height), w = a.width * k, h = a.height * k; x.drawImage(a, zona.x + (zona.w - w) / 2, zona.y + (zona.h - h) / 2, w, h) }
-    // compatible con
-    x.fillStyle = ROJO; x.beginPath(); x.roundRect(70, 870, 380, 64, 32); x.fill();
-    texto(x, 'Compatible con:', 100, 915, 38, 800, '#fff', 330);
-    texto(x, d.marca, 70, 1018, 82, 900, '#111', 1060);
-    if (d.anios) { x.font = '700 46px Arial, sans-serif'; const w = Math.min(1060, x.measureText(d.anios).width + 60); x.fillStyle = '#E9E9E9'; x.beginPath(); x.roundRect(70, 1040, w, 76, 12); x.fill(); texto(x, d.anios, 100, 1094, 46, 700, '#222', 1000) }
-    marco(x); return c }
+    else { const k = Math.min(zona.w / a.width, zona.h / a.height), w = a.width * k, h = a.height * k; x.drawImage(a, zona.x + (zona.w - w) / 2, zona.y + (zona.h - h) / 2, w, h) } }
+  function filaChips(x, chips, X0, Y, T, centrado) {
+    const ws = chips.map(c => anchoChip(x, c.t, T)), tot = ws.reduce((s, w) => s + w, 0) + 22 * (ws.length - 1);
+    let X = centrado ? (S - tot) / 2 : X0; chips.forEach((c, i) => { chip(x, c.t, X, Y, c.fuerte, T); X += ws[i] + 22 }) }
+  async function info(uIzq, uDer, d) {
+    const T = TEMAS[d.cuenta] || TEMAS.MARA;
+    const del = d.delantero !== false, uA = uDer && del ? uDer : uIzq, uB = uDer ? (del ? uIzq : uDer) : null;
+    const [c, x] = lienzo(); x.textBaseline = 'alphabetic';
+    const a = recorte(await load(uA)), b = uB ? recorte(await load(uB)) : null, chips = d.chips || [];
+    if (T.lay === 'A') {   // MARA: título arriba a la izquierda, chips a la izquierda, "Compatible con" abajo
+      texto(x, d.t1, 70, 175, 92, 900, T.txt, 1060, T.f);
+      if (d.t2) { texto(x, d.t2, 70, 245, 56, 800, T.txt, 600, T.f); x.fillStyle = T.ac; x.fillRect(70, 268, 260, 8) }
+      if (b) { filaChips(x, chips, 70, 300, T, false); dibujarProd(x, a, b, { x: 60, y: 450, w: 1080, h: 390 }) }
+      else { let y = 330; for (const ch of chips) { y += chip(x, ch.t, 70, y, ch.fuerte, T) + 26 } dibujarProd(x, a, null, { x: 440, y: 250, w: 700, h: 560 }) }
+      x.fillStyle = T.ac; x.beginPath(); x.roundRect(70, 870, 380, 64, 32); x.fill(); texto(x, 'Compatible con:', 100, 915, 38, 800, T.acT, 330, T.f);
+      texto(x, d.marca, 70, 1018, 82, 900, T.txt, 1060, T.f);
+      if (d.anios) { x.font = `700 46px ${T.f}`; const w = Math.min(1060, x.measureText(d.anios).width + 60); x.fillStyle = '#E9E9E9'; x.beginPath(); x.roundRect(70, 1040, w, 76, 12); x.fill(); texto(x, d.anios, 100, 1094, 46, 700, '#222', 1000, T.f) }
+    } else if (T.lay === 'B') {   // EXPRESS / JORGE: título centrado, chips centrados, producto al medio, vehículo en una banda abajo
+      texto(x, (d.t1 + ' ' + (d.t2 || '')).trim(), S / 2, 150, 86, 900, T.txt, 1040, T.f, 'center');
+      x.fillStyle = T.ac; x.fillRect(S / 2 - 90, 178, 180, 9);
+      filaChips(x, chips, 0, 220, T, true);
+      dibujarProd(x, a, b, { x: 90, y: chips.length ? 390 : 260, w: 1020, h: chips.length ? 430 : 560 });
+      const bc = T.banda || T.ac; x.fillStyle = bc; x.fillRect(30, 860, S - 60, 310);
+      texto(x, 'COMPATIBLE CON', S / 2, 930, 40, 700, T.banda ? T.ac : '#fff', 1000, T.f, 'center');
+      texto(x, d.marca, S / 2, 1035, 86, 900, '#fff', 1060, T.f, 'center');
+      if (d.anios) texto(x, d.anios, S / 2, 1120, 54, 700, T.banda ? '#fff' : '#fff', 1000, T.f, 'center');
+    } else if (T.lay === 'C') {   // MARCOS / ANTO: producto a la izquierda grande, título y chips a la derecha, vehículo abajo con línea
+      if (b) { dibujarProd(x, a, b, { x: 60, y: 90, w: 1080, h: 400 });
+        texto(x, d.t1, 70, 590, 80, 900, T.txt, 1060, T.f); if (d.t2) texto(x, d.t2, 70, 650, 50, 700, T.ac, 800, T.f);
+        filaChips(x, chips, 70, 690, T, false) }
+      else { dibujarProd(x, a, null, { x: 50, y: 110, w: 640, h: 700 });
+        texto(x, d.t1, 720, 190, 82, 900, T.txt, 430, T.f); if (d.t2) texto(x, d.t2, 720, 255, 52, 700, T.ac, 430, T.f);
+        let y = 310; for (const ch of chips) { y += chip(x, ch.t, 720, y, ch.fuerte, T) + 24 } }
+      const Y0 = b ? 880 : 880; x.fillStyle = T.banda || T.ac; x.fillRect(70, Y0, 12, 230);
+      texto(x, 'Compatible con', 110, Y0 + 50, 40, 700, T.ac, 900, T.f);
+      texto(x, d.marca, 110, Y0 + 145, 84, 900, T.txt, 1000, T.f);
+      if (d.anios) texto(x, d.anios, 110, Y0 + 215, 54, 700, '#555', 1000, T.f);
+    } else {   // D: DARIO — banda azul arriba con el vehículo, producto al centro, título y chips abajo
+      x.fillStyle = T.banda; x.fillRect(24, 24, S - 48, 250);
+      texto(x, 'Compatible con', 70, 95, 38, 700, '#cfe0fb', 900, T.f);
+      texto(x, d.marca, 70, 180, 76, 900, '#fff', 1060, T.f);
+      if (d.anios) texto(x, d.anios, 70, 245, 46, 700, '#fff', 1000, T.f);
+      dibujarProd(x, a, b, { x: 90, y: 310, w: 1020, h: 500 });
+      texto(x, (d.t1 + ' ' + (d.t2 || '')).trim(), 70, 900, 76, 900, T.txt, 1060, T.f);
+      x.fillStyle = T.ac; x.fillRect(70, 925, 200, 8);
+      filaChips(x, chips, 70, 960, T, false);
+    }
+    marcoT(x, T); return c }
   async function subir(c, n) {
     const data = c.toDataURL('image/jpeg', .92);
     const j = await (await fetch('/api/pub/img', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n, data }) })).json();
