@@ -186,34 +186,57 @@ window.CLIP = (() => {
     x.drawImage(gl_c, 0, 70);
     textos(x, cfg, t) }
   // música de fondo generada acá (sin derechos de autor) + voz opcional, con la música bajando cuando habla
-  async function pistaAudio(dur, vozBuf) {
+  async function pistaAudio(dur, vozBuf, estilo = 'electro') {
     const SR = 48000, ctx = new OfflineAudioContext(2, Math.ceil(SR * dur), SR);
     const master = ctx.createGain(); master.gain.value = .9; master.connect(ctx.destination);
-    const mus = ctx.createGain(); mus.connect(master);
-    const bpm = 100, beat = 60 / bpm;
-    const acordes = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];   // Am F C G
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(master);
+    const mus = ctx.createGain(); mus.connect(comp);
     const hz = m => 440 * Math.pow(2, (m - 69) / 12);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.connect(mus);
-    for (let t = 0, k = 0; t < dur; t += beat * 4, k++) {
-      const ac = acordes[k % 4];
-      for (const m of ac) for (const det of [-6, 6]) {   // colchón
-        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sawtooth'; o.frequency.value = hz(m); o.detune.value = det;
-        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.018, t + .4); g.gain.setValueAtTime(.018, t + beat * 4 - .3); g.gain.linearRampToValueAtTime(0, t + beat * 4 + .2);
-        o.connect(g); g.connect(lp); o.start(t); o.stop(t + beat * 4 + .3) }
-      const bajo = ctx.createOscillator(), gb = ctx.createGain(); bajo.type = 'sine'; bajo.frequency.value = hz(ac[0] - 24);
-      gb.gain.setValueAtTime(0, t); gb.gain.linearRampToValueAtTime(.12, t + .05); gb.gain.exponentialRampToValueAtTime(.02, t + beat * 4); bajo.connect(gb); gb.connect(mus); bajo.start(t); bajo.stop(t + beat * 4);
-      for (let j = 0; j < 8; j++) {   // arpegio suave
-        const tt = t + j * beat / 2; if (tt > dur) break;
-        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'triangle'; o.frequency.value = hz(ac[j % 3] + 12 + (j > 3 ? 12 : 0));
-        g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(.045, tt + .01); g.gain.exponentialRampToValueAtTime(.001, tt + .45);
-        o.connect(g); g.connect(mus); o.start(tt); o.stop(tt + .5) }
-      for (let j = 0; j < 4; j++) {   // pulso grave
-        const tt = t + j * beat; if (tt > dur) break;
-        const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(110, tt); o.frequency.exponentialRampToValueAtTime(45, tt + .15);
-        g.gain.setValueAtTime(.18, tt); g.gain.exponentialRampToValueAtTime(.001, tt + .25); o.connect(g); g.connect(mus); o.start(tt); o.stop(tt + .3) }
+    const ruido = ctx.createBuffer(1, SR, SR); { const d = ruido.getChannelData(0); for (let i = 0; i < SR; i++) d[i] = Math.random() * 2 - 1 }
+    const nota = (tipo, m, t, len, vol, dest, attack = .005, det = 0) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = tipo; o.frequency.value = hz(m); o.detune.value = det;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0008, t + len); o.connect(g); g.connect(dest); o.start(t); o.stop(t + len + .05) };
+    const bombo = (t, vol = .9) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .12);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + .32); o.connect(g); g.connect(mus); o.start(t); o.stop(t + .35) };
+    const golpe = (t, vol, f, len, tipo = 'highpass') => { const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = ruido; fl.type = tipo; fl.frequency.value = f;
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len); s.connect(fl); fl.connect(g); g.connect(mus); s.start(t, Math.random() * .5); s.stop(t + len + .02) };
+    const ducks = [];   // "bombeo" del bajo con el bombo
+    if (estilo === 'electro') {      // electrónica enérgica, 124 bpm
+      const beat = 60 / 124, prog = [45, 41, 48, 43];   // A F C G
+      const bass = ctx.createGain(); bass.connect(mus); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 6; lp.connect(bass);
+      const lead = ctx.createGain(); lead.gain.value = .5; lead.connect(mus);
+      const riff = [12, 15, 19, 15, 12, 19, 22, 19];
+      for (let k = 0, t = 0; t < dur; k++, t += beat * 4) {
+        const r = prog[k % 4];
+        for (let j = 0; j < 4; j++) { const tt = t + j * beat; if (tt >= dur) break; bombo(tt); ducks.push(tt);
+          golpe(tt + beat / 2, .16, 7000, .06); if (j % 2) golpe(tt, .22, 1800, .14, 'bandpass') }
+        for (let j = 0; j < 8; j++) { const tt = t + j * beat / 2 + beat / 4; if (tt < dur) nota('sawtooth', r, tt, beat * .45, .16, lp, .005) }
+        if (k % 2 === 1 || t > 4) for (let j = 0; j < 8; j++) { const tt = t + j * beat / 2; if (tt < dur) { nota('square', r + 24 + riff[j], tt, beat * .4, .045, lead); nota('sawtooth', r + 24 + riff[j], tt, beat * .4, .03, lead, .005, 8) } }
+      }
+      for (const t of ducks) { bass.gain.setValueAtTime(.25, t); bass.gain.linearRampToValueAtTime(1, t + beat * .7) }
+    } else if (estilo === 'lofi') {  // tranquilo con swing, 84 bpm
+      const beat = 60 / 84, prog = [[50, 53, 57, 60], [55, 59, 62, 65], [48, 52, 55, 59], [45, 48, 52, 55]];   // Dm7 G7 Cmaj7 Am7
+      const keys = ctx.createBiquadFilter(); keys.type = 'lowpass'; keys.frequency.value = 1800; const kg = ctx.createGain(); kg.gain.value = .9; keys.connect(kg); kg.connect(mus);
+      for (let k = 0, t = 0; t < dur; k++, t += beat * 4) {
+        const ac = prog[k % 4];
+        for (const m of ac) { nota('triangle', m, t, beat * 3.6, .06, keys, .02); nota('sine', m + 12, t, beat * 2, .02, keys, .02) }
+        nota('sine', ac[0] - 24, t, beat * 1.8, .22, mus, .01); nota('sine', ac[0] - 24, t + beat * 2.5, beat * 1.2, .16, mus, .01);
+        for (let j = 0; j < 4; j++) { const tt = t + j * beat; if (tt >= dur) break;
+          if (j === 0 || j === 2) bombo(tt, .6); if (j === 1 || j === 3) golpe(tt, .18, 1500, .18, 'bandpass');
+          golpe(tt, .07, 8000, .04); golpe(tt + beat * .62, .05, 8000, .04) }
+      }
+    } else {                         // cine: épico y amplio, 96 bpm
+      const beat = 60 / 96, prog = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]];
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200; lp.connect(mus);
+      for (let k = 0, t = 0; t < dur; k++, t += beat * 4) {
+        const ac = prog[k % 4];
+        for (const m of ac) for (const d of [-7, 7]) nota('sawtooth', m, t, beat * 4.2, .022, lp, .35, d);
+        nota('sine', ac[0] - 24, t, beat * 4, .2, mus, .02);
+        for (let j = 0; j < 8; j++) { const tt = t + j * beat / 2; if (tt < dur) nota('square', ac[j % 3] + 12, tt, beat * .25, .03, lp) }
+        bombo(t, 1); bombo(t + beat * 2.5, .7); golpe(t + beat, .25, 900, .4, 'lowpass'); golpe(t + beat * 3, .25, 900, .4, 'lowpass');
+      }
     }
-    const base = vozBuf ? .32 : .75;
-    mus.gain.setValueAtTime(0, 0); mus.gain.linearRampToValueAtTime(base, .8); mus.gain.setValueAtTime(base, dur - 1.5); mus.gain.linearRampToValueAtTime(0, dur);
+    const base = vozBuf ? .30 : .8;
+    mus.gain.setValueAtTime(0, 0); mus.gain.linearRampToValueAtTime(base, .6); mus.gain.setValueAtTime(base, Math.max(.7, dur - 1.4)); mus.gain.linearRampToValueAtTime(0, dur);
     if (vozBuf) {
       const vb = await ctx.decodeAudioData(vozBuf.slice(0)); const src = ctx.createBufferSource(), gv = ctx.createGain();
       src.buffer = vb; gv.gain.value = 1.0; src.connect(gv); gv.connect(master); src.start(.7);
@@ -240,7 +263,7 @@ window.CLIP = (() => {
     let sonido = null;
     if (cfg.musica !== false && window.AudioEncoder) {
       const sup = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 }).catch(() => ({}));
-      if (sup.supported) sonido = await pistaAudio(dur, cfg.vozBuf || null);
+      if (sup.supported) sonido = await pistaAudio(dur, cfg.vozBuf || null, cfg.estiloMusica || 'electro');
     }
     const mux = new M.Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: FPS }, ...(sonido ? { audio: { codec: 'aac', sampleRate: 48000, numberOfChannels: 2 } } : {}), fastStart: 'in-memory' });
     if (sonido) await codificarAudio(sonido, mux);
