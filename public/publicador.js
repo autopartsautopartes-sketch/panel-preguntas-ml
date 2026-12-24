@@ -17,7 +17,9 @@ window.PUBLICADOR = (() => {
       const item = Object.assign({}, x.item, { pictures: (await fotos(x, n)).map(u => ({ source: u })) });
       let c;
       for (let k = 0; k < 4; k++) { c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }); if (c.id || !/429|too many|timeout|ECONN|502|503/i.test(String(c.error))) break; await esperar(20000 * (k + 1)) }
-      r.id = c.id || (c.item && c.item.id); if (!r.id) { r.error = String(c.error || JSON.stringify(c)).slice(0, 400); return r }
+      r.id = c.id || (c.item && c.item.id);
+      post('/api/pub/img/limpiar', { prefijo: 'L_' + n + '_' }).catch(() => { });   // ML ya copió las fotos (o falló): se borran del panel para no llenar el disco
+      if (!r.id) { r.error = String(c.error || JSON.stringify(c)).slice(0, 400); return r }
       if (x.veh && x.veh.length) { try { const k = await post('/api/compat/cargar', { aplicar: true, items: [{ id: r.id, productos: x.veh }] }); const z = (k.resultados || [])[0] || {}; r.compat = z.despues || z.error || z.estado } catch (e) { r.compat = 'error' } }
       if (REF_STOCK[x.cu] && !x.sin_stock) { try { const s = await post('/api/pub/stock', { ids: [r.id], qty: 20, confirmar: true, activar: true, ref: REF_STOCK[x.cu] }); r.stock = (s.resultados[0] || {}).stock } catch (e) { r.stock = 'error' } }
       if (x.sin_stock && !REF_STOCK[x.cu]) { try { await post('/api/pub/pausar', { ids: [r.id], confirmar: true }); r.pausada = true } catch (e) { r.pausada = 'error' } }
@@ -33,7 +35,7 @@ window.PUBLICADOR = (() => {
         const key = nombre + '|' + i; if (E.hechos[key]) continue;
         const r = await una(lote[i], key, nombre + '_' + i);
         try { await post('/api/pub/lote/resultado', r) } catch (e) { }
-        if (r.id) { E.ok[cu]++; E.hechos[key] = r.id } else E.err[cu]++;
+        if (r.id) { E.ok[cu]++; E.hechos[key] = r.id; E.seguidos = 0 } else { E.err[cu]++; E.seguidos = (E.seguidos || 0) + 1; if (E.seguidos > 25) { E.parar = true; E.motivo = 'frenado: muchos errores seguidos (' + r.error + ')' } }
         E.ultimo[cu] = nombre + ' #' + i + ' ' + (r.id || ('ERROR ' + r.error));
       }
     }
@@ -41,15 +43,15 @@ window.PUBLICADOR = (() => {
   }
   async function iniciar(cuentas) {
     if (E.corriendo) return 'ya está corriendo';
-    E.corriendo = true; E.parar = false; E.inicio = Date.now();
-    E.hechos = await (await fetch('/api/pub/lote/hechos')).json();
+    E.corriendo = true; E.parar = false; E.motivo = null; E.seguidos = 0; E.inicio = Date.now(); E.ok = {}; E.err = {};
+    E.hechos = Object.assign(await (await fetch('/api/pub/lote/hechos')).json(), window.HECHOS_EXTRA || {});
     const res = await (await fetch('/api/atributos/archivo?n=lotes_resumen')).json();
-    const limpiar = setInterval(() => post('/api/pub/img/limpiar', { horas: 2 }).then(j => E.disco = j).catch(() => { }), 20 * 60e3);
+    const limpiar = setInterval(() => post('/api/pub/img/limpiar', { minutos: 15 }).then(j => E.disco = j).catch(() => { }), 5 * 60e3);
     await Promise.all((cuentas || Object.keys(res)).map(cu => cuenta(cu, res[cu])));
     clearInterval(limpiar); E.corriendo = false; return 'terminado';
   }
   function estado() { const min = E.inicio ? (Date.now() - E.inicio) / 60e3 : 0, tot = Object.values(E.ok).reduce((a, b) => a + b, 0);
-    return { corriendo: E.corriendo, ok: E.ok, errores: E.err, por_minuto: min ? Math.round(tot / min * 10) / 10 : 0, ultimo: E.ultimo, disco: E.disco } }
+    return { motivo: E.motivo, corriendo: E.corriendo, ok: E.ok, errores: E.err, por_minuto: min ? Math.round(tot / min * 10) / 10 : 0, ultimo: E.ultimo, disco: E.disco } }
   return { iniciar, estado, parar: () => { E.parar = true }, E };
 })();
 'ok'

@@ -18786,7 +18786,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); fs.appendFileSync(LOTES_RES, JSON.stringify(Object.assign({ t: Date.now() }, b)) + '\n'); sendJSON(res, 200, { ok: true });
   });
-  function lotesLeer() { try { return fs.readFileSync(LOTES_RES, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) } catch (e) { return [] } }
+  function lotesLeer() { let t = ''; try { t = fs.readFileSync(LOTES_RES, 'utf8') } catch (e) { return [] } const o = []; for (const l of t.split('\n')) { if (!l) continue; try { o.push(JSON.parse(l)) } catch (e) { } } return o }
   route('GET', '/api/pub/lote/hechos', async (req, res) => {   // claves ya creadas (para retomar sin duplicar)
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const h = {}; for (const r of lotesLeer()) if (r.id) h[r.key] = r.id; sendJSON(res, 200, h);
@@ -18808,8 +18808,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   });
   route('POST', '/api/pub/img/limpiar', async (req, res) => {   // borra fotos de lotes ya subidas a ML (ML guarda su propia copia)
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
-    const b = await parseBody(req); const h = Math.max(1, Number(b.horas) || 3), lim = Date.now() - h * 3600e3; let n = 0, bytes = 0;
-    for (const f of fs.readdirSync(PUBIMG)) { if (!/^L_/.test(f)) continue; const p = path.join(PUBIMG, f); const st = fs.statSync(p); if (st.mtimeMs < lim) { bytes += st.size; fs.unlinkSync(p); n++ } }
+    const b = await parseBody(req); const lim = Date.now() - (b.minutos ? Math.max(1, Number(b.minutos)) * 60e3 : Math.max(1, Number(b.horas) || 3) * 3600e3); let n = 0, bytes = 0;
+    const pref = b.prefijo ? String(b.prefijo).replace(/[^A-Za-z0-9_-]/g, '') : null;
+    for (const f of fs.readdirSync(PUBIMG)) { if (!/^L_/.test(f)) continue; if (pref) { if (!f.startsWith(pref)) continue; const p0 = path.join(PUBIMG, f); bytes += fs.statSync(p0).size; fs.unlinkSync(p0); n++; continue } const p = path.join(PUBIMG, f); const st = fs.statSync(p); if (st.mtimeMs < lim) { bytes += st.size; fs.unlinkSync(p); n++ } }
     let libre = null; try { const sf = fs.statfsSync(PUBIMG); libre = Math.round(sf.bavail * sf.bsize / 1e6) } catch (e) { }
     sendJSON(res, 200, { borradas: n, mb: Math.round(bytes / 1e6), libre_mb: libre });
   });
