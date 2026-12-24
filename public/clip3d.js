@@ -274,7 +274,16 @@ window.CLIP = (() => {
   }
   // grabación cuadro por cuadro (30 fps exactos, MP4 H.264 con índice: se puede adelantar y Mercado Libre lo lee bien)
   async function grabar(cfg) {
-    const fotos = await preparar(cfg.fotos), seg = cfg.seg || 4.2, dur = seg * fotos.length, nf = Math.round(dur * FPS);
+    if (cfg.voz && !cfg.vozBuf) {   // locución: se pide al panel y el video se estira si la voz es más larga
+      const r = await fetch('/api/pub/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texto: cfg.voz, voz: cfg.vozNombre || 'es-AR-TomasNeural', rate: cfg.vozRate || '+0%' }) });
+      if (!r.ok) throw new Error('voz: ' + (await r.text()).slice(0, 200));
+      cfg.vozBuf = await r.arrayBuffer();
+    }
+    let vozDur = 0;
+    if (cfg.vozBuf) { const ac = new OfflineAudioContext(1, 48000, 48000); vozDur = (await ac.decodeAudioData(cfg.vozBuf.slice(0))).duration }
+    const fotos = await preparar(cfg.fotos);
+    let seg = cfg.seg || 4.2; if (vozDur && vozDur + 1.6 > seg * fotos.length) seg = (vozDur + 1.6) / fotos.length;
+    const dur = seg * fotos.length, nf = Math.round(dur * FPS);
     await cargarLogo().catch(() => null);
     const M = await muxerLib();
     const target = new M.ArrayBufferTarget();
