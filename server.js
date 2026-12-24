@@ -18675,7 +18675,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!n || !/\.(mp4|webm)$/.test(n) || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
     const tipo = n.endsWith('.webm') ? 'video/webm' : 'video/mp4', tam = fs.statSync(f).size;
     const dl = /[?&]descargar=1/.test(req.url);
-    const base = { 'Content-Type': tipo, 'Accept-Ranges': 'bytes', 'Content-Disposition': (dl ? 'attachment' : 'inline') + '; filename="' + n + '"', 'Cache-Control': 'no-cache' };
+    const base = { 'Content-Type': tipo, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*', 'Content-Disposition': (dl ? 'attachment' : 'inline') + '; filename="' + n + '"', 'Cache-Control': 'no-cache' };
     const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');   // el celular (Safari/Chrome) pide el video por partes
     if (m) {
       let a = m[1] === '' ? tam - Number(m[2]) : Number(m[1]), b = m[1] !== '' && m[2] !== '' ? Number(m[2]) : tam - 1;
