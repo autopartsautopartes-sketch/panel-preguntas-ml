@@ -18683,7 +18683,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const voz = /^es-[A-Z]{2}-[A-Za-z]+Neural$/.test(b.voz || '') ? b.voz : 'es-AR-TomasNeural';
     const rate = /^[+-]\d{1,2}%$/.test(b.rate || '') ? b.rate : '+0%';
     if (!texto.trim()) return sendJSON(res, 400, { error: 'falta texto' });
-    let lib; try { lib = require('msedge-tts') } catch (e) { return sendJSON(res, 500, { error: 'falta instalar msedge-tts' }) }
+    let lib; try { lib = require(path.join(__dirname, 'lib_vendor', 'node_modules', 'msedge-tts')) } catch (e) { return sendJSON(res, 500, { error: 'falta instalar msedge-tts' }) }
     try {
       const tts = new lib.MsEdgeTTS();
       await tts.setMetadata(voz, lib.OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
