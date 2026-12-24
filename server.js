@@ -18675,6 +18675,27 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!n || !/\.(mp4|webm)$/.test(n) || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
     res.writeHead(200, { 'Content-Type': n.endsWith('.webm') ? 'video/webm' : 'video/mp4', 'Content-Disposition': 'inline; filename="' + n + '"' }); res.end(fs.readFileSync(f));
   });
+  // voz para los clips (Microsoft Edge Read Aloud, voces argentinas)
+  route('POST', '/api/pub/tts', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    const texto = String(b.texto || '').slice(0, 1200).replace(/[<>&]/g, ' ');
+    const voz = /^es-[A-Z]{2}-[A-Za-z]+Neural$/.test(b.voz || '') ? b.voz : 'es-AR-TomasNeural';
+    const rate = /^[+-]\d{1,2}%$/.test(b.rate || '') ? b.rate : '+0%';
+    if (!texto.trim()) return sendJSON(res, 400, { error: 'falta texto' });
+    let lib; try { lib = require('msedge-tts') } catch (e) { return sendJSON(res, 500, { error: 'falta instalar msedge-tts' }) }
+    try {
+      const tts = new lib.MsEdgeTTS();
+      await tts.setMetadata(voz, lib.OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+      const { audioStream } = tts.toStream(texto, { rate });
+      const parts = [];
+      await new Promise((ok, ko) => { audioStream.on('data', d => parts.push(d)); audioStream.on('close', ok); audioStream.on('end', ok); audioStream.on('error', ko) });
+      try { tts.close() } catch (e) { }
+      const buf = Buffer.concat(parts);
+      if (buf.length < 500) return sendJSON(res, 502, { error: 'audio vacío' });
+      res.writeHead(200, { 'Content-Type': 'audio/mpeg' }); res.end(buf);
+    } catch (e) { sendJSON(res, 502, { error: String(e && e.message || e).slice(0, 300) }) }
+  });
   route('GET', '/api/pub/clips', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     let l = []; try { l = fs.readdirSync(PUBCLIP).map(f => ({ n: f, bytes: fs.statSync(path.join(PUBCLIP, f)).size, url: 'https://panel-preguntas-ml.onrender.com/pubclip?n=' + f })) } catch (e) { }
