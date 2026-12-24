@@ -17,6 +17,9 @@ window.PUBLICADOR = (() => {
       const item = Object.assign({}, x.item, { pictures: (await fotos(x, n)).map(u => ({ source: u })) });
       let c;
       for (let k = 0; k < 4; k++) { c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }); if (c.id || !/429|too many|timeout|ECONN|502|503/i.test(String(c.error))) break; await esperar(20000 * (k + 1)) }
+      if (!(c.id || (c.item && c.item.id)) && /\[BRAND\] are required/.test(String(c.error))) {   // la ficha de Cromosol no trae fabricante: marca genérica
+        item.attributes = item.attributes.filter(a => a.id !== 'BRAND').concat([{ id: 'BRAND', value_name: 'Genérica' }]); r.marca_generica = true;
+        c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }) }
       r.id = c.id || (c.item && c.item.id);
       post('/api/pub/img/limpiar', { prefijo: 'L_' + n + '_' }).catch(() => { });   // ML ya copió las fotos (o falló): se borran del panel para no llenar el disco
       if (!r.id) { r.error = String(c.error || JSON.stringify(c)).slice(0, 400); return r }
