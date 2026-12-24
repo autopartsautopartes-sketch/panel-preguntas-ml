@@ -18774,6 +18774,54 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       out.push(r) }
     sendJSON(res, 200, { resultados: out });
   });
+  // ---------- CARGA MASIVA DE PUBLICACIONES NUEVAS (lotes en attr/lotes) ----------
+  const LOTES_RES = cjP('lotes_resultados.jsonl');
+  route('GET', '/api/pub/lote', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const n = String(new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_]/g, '');
+    const f = path.join(__dirname, 'attr', 'lotes', n + '.json.gz'); if (!fs.existsSync(f)) return sendJSON(res, 404, { error: 'no existe' });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(require('zlib').gunzipSync(fs.readFileSync(f)));
+  });
+  route('POST', '/api/pub/lote/resultado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); fs.appendFileSync(LOTES_RES, JSON.stringify(Object.assign({ t: Date.now() }, b)) + '\n'); sendJSON(res, 200, { ok: true });
+  });
+  function lotesLeer() { try { return fs.readFileSync(LOTES_RES, 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) } catch (e) { return [] } }
+  route('GET', '/api/pub/lote/hechos', async (req, res) => {   // claves ya creadas (para retomar sin duplicar)
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const h = {}; for (const r of lotesLeer()) if (r.id) h[r.key] = r.id; sendJSON(res, 200, h);
+  });
+  route('GET', '/api/pub/lote/resumen', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const L = lotesLeer(), o = {}; for (const r of L) { const k = (r.cu || '?') + (r.id ? ' ok' : ' error'); o[k] = (o[k] || 0) + 1 }
+    const errs = L.filter(r => !r.id).slice(-15).map(r => (r.cu || '') + ' ' + (r.cod || '') + ': ' + String(r.error || '').slice(0, 160));
+    sendJSON(res, 200, { total: L.length, por: o, ultimos_errores: errs, ultimo: L.length ? new Date(L[L.length - 1].t).toISOString() : null });
+  });
+  route('GET', '/api/pub/lote/listados.csv', async (req, res) => {   // filas para LISTADOS_TODOS (opcional ?dia=AAAA-MM-DD, hora Argentina)
+    if (!fmAdmin(req)) { res.writeHead(403); return res.end('Solo admin') }
+    const dia = new URL(req.url, 'http://x').searchParams.get('dia');
+    const fecha = t => new Date(t - 3 * 3600e3).toISOString().slice(0, 10);
+    const filas = lotesLeer().filter(r => r.id && (!dia || fecha(r.t) === dia));
+    const esc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const csv = '\ufeffCuenta;item_id;codigo;proveedor;Tipo;Sin stock (pausada);Titulo\n' + filas.map(r => [r.cu, r.id, r.codigo, r.proveedor, r.tipo, r.sin_stock ? 'SI' : '', r.titulo].map(esc).join(';')).join('\n');
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="LISTADOS_nuevas_' + (dia || 'todas') + '.csv"' }); res.end(csv);
+  });
+  route('POST', '/api/pub/img/limpiar', async (req, res) => {   // borra fotos de lotes ya subidas a ML (ML guarda su propia copia)
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const h = Math.max(1, Number(b.horas) || 3), lim = Date.now() - h * 3600e3; let n = 0, bytes = 0;
+    for (const f of fs.readdirSync(PUBIMG)) { if (!/^L_/.test(f)) continue; const p = path.join(PUBIMG, f); const st = fs.statSync(p); if (st.mtimeMs < lim) { bytes += st.size; fs.unlinkSync(p); n++ } }
+    let libre = null; try { const sf = fs.statfsSync(PUBIMG); libre = Math.round(sf.bavail * sf.bsize / 1e6) } catch (e) { }
+    sendJSON(res, 200, { borradas: n, mb: Math.round(bytes / 1e6), libre_mb: libre });
+  });
+  route('POST', '/api/pub/pausar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const out = [];
+    if (!b.confirmar) return sendJSON(res, 400, { error: 'falta confirmar' });
+    for (const id0 of (b.ids || []).slice(0, 30)) { const id = String(id0).toUpperCase(); const r = { id };
+      try { const { token } = await cpDueno(id); await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'paused' }, token); r.ok = true } catch (e) { r.error = fmErr(e) }
+      out.push(r) }
+    sendJSON(res, 200, { resultados: out });
+  });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
