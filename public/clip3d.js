@@ -200,7 +200,10 @@ window.CLIP = (() => {
     const golpe = (t, vol, f, len, tipo = 'highpass') => { const s = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = ruido; fl.type = tipo; fl.frequency.value = f;
       g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + len); s.connect(fl); fl.connect(g); g.connect(mus); s.start(t, Math.random() * .5); s.stop(t + len + .02) };
     const ducks = [];   // "bombeo" del bajo con el bombo
-    if (estilo === 'electro') {      // electrónica enérgica, 124 bpm
+    if (estilo && estilo.buf) {      // música elegida por Daniel (archivo): se repite si hace falta
+      const mb = await ctx.decodeAudioData(estilo.buf.slice(0));
+      for (let t = 0; t < dur; t += mb.duration) { const s = ctx.createBufferSource(); s.buffer = mb; s.connect(mus); s.start(t) }
+    } else if (estilo === 'electro') {      // electrónica enérgica, 124 bpm
       const beat = 60 / 124, prog = [45, 41, 48, 43];   // A F C G
       const bass = ctx.createGain(); bass.connect(mus); const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 6; lp.connect(bass);
       const lead = ctx.createGain(); lead.gain.value = .5; lead.connect(mus);
@@ -263,7 +266,9 @@ window.CLIP = (() => {
     let sonido = null;
     if (cfg.musica !== false && window.AudioEncoder) {
       const sup = await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 160000 }).catch(() => ({}));
-      if (sup.supported) sonido = await pistaAudio(dur, cfg.vozBuf || null, cfg.estiloMusica || 'electro');
+      if (sup.supported) { let est = cfg.estiloMusica || 'archivo';
+        if (est === 'archivo') { const url = cfg.musicaUrl || '/musica_clips.mp3'; window.__MUS = window.__MUS || {}; if (!__MUS[url]) __MUS[url] = await (await fetch(url)).arrayBuffer(); est = { buf: __MUS[url] } }
+        sonido = await pistaAudio(dur, cfg.vozBuf || null, est); }
     }
     const mux = new M.Muxer({ target, video: { codec: 'avc', width: W, height: H, frameRate: FPS }, ...(sonido ? { audio: { codec: 'aac', sampleRate: 48000, numberOfChannels: 2 } } : {}), fastStart: 'in-memory' });
     if (sonido) await codificarAudio(sonido, mux);
