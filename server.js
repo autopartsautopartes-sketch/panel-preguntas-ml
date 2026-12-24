@@ -18748,7 +18748,19 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!b.confirmar) return sendJSON(res, 400, { error: 'falta confirmar' });
     for (const id0 of (b.ids || []).slice(0, 30)) { const id = String(id0).toUpperCase(); const r = { id };
       try { const { it, acc, token } = await cpDueno(id); if (!it.user_product_id) throw new Error('sin user_product');
-        const e = await putUserProductStock(it.user_product_id, q, acc); r.stock = e || 'ok';
+        let e;
+        if (b.ref) {   // publicación nueva sin depósito: copiar el depósito (network_node_id/store_id) de otra publicación de la cuenta
+          const { it: ri, token: rt } = await cpDueno(String(b.ref).toUpperCase());
+          const g = await fetch(`https://api.mercadolibre.com/user-products/${ri.user_product_id}/stock`, { headers: { Authorization: 'Bearer ' + rt } });
+          const loc = (((await g.json()) || {}).locations || []).find(l => l.type === 'seller_warehouse') || {};
+          const g2 = await fetch(`https://api.mercadolibre.com/user-products/${it.user_product_id}/stock`, { headers: { Authorization: 'Bearer ' + token } });
+          const xv = g2.headers.get('x-version');
+          const L = { quantity: q }; if (loc.store_id != null) L.store_id = loc.store_id; if (loc.network_node_id != null) L.network_node_id = loc.network_node_id;
+          const h = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }; if (xv) h['X-Version'] = xv;
+          const p = await fetch(`https://api.mercadolibre.com/user-products/${it.user_product_id}/stock/type/seller_warehouse`, { method: 'PUT', headers: h, body: JSON.stringify({ locations: [L] }) });
+          e = p.ok ? null : ('HTTP ' + p.status + ' ' + (await p.text()).slice(0, 200)); r.loc = { store: loc.store_id, node: loc.network_node_id };
+        } else e = await putUserProductStock(it.user_product_id, q, acc);
+        r.stock = e || 'ok';
         await new Promise(z => setTimeout(z, 1500));
         const d = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'status,sub_status,available_quantity' });
         if (!e && d.status === 'paused' && b.activar) { try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'active' }, token); r.activada = 'ok' } catch (x) { r.activada = fmErr(x) } }
