@@ -43,19 +43,21 @@ window.FOTOSML = (() => {
     // título
     texto(x, d.t1, 70, 175, 92, 900, '#111', 1060);
     if (d.t2) { texto(x, d.t2, 70, 245, 56, 800, '#111', 600); x.fillStyle = ROJO; x.fillRect(70, 268, 260, 8) }
-    // chips a la izquierda
-    let y = 330; for (const ch of d.chips || []) { y += chip(x, ch.t, 70, y, ch.fuerte) + 26 }
-    // producto a la derecha (juego: los dos lados)
-    const zona = { x: 440, y: 250, w: 700, h: 560 };
+    // suelta: chips a la izquierda y producto a la derecha; juego: chips en fila y los dos lados a todo el ancho
+    let zona;
+    if (uB) { let X = 70; for (const ch of d.chips || []) { x.font = '800 42px Arial, sans-serif'; const w0 = Math.max(250, Math.max(...ch.t.split('\n').map(l => x.measureText(l).width)) + 56); chip(x, ch.t, X, 300, ch.fuerte); X += w0 + 22 }
+      zona = { x: 60, y: 450, w: 1080, h: 390 } }
+    else { let y = 330; for (const ch of d.chips || []) { y += chip(x, ch.t, 70, y, ch.fuerte) + 26 }
+      zona = { x: 440, y: 250, w: 700, h: 560 } }
     const a = recorte(await load(uA)), b = uB ? recorte(await load(uB)) : null;
     if (b) { const sep = 24, cw = (zona.w - sep) / 2, k = Math.min(cw / a.width, zona.h / a.height, cw / b.width, zona.h / b.height);
       const wa = a.width * k, ha = a.height * k, wb = b.width * k, hb = b.height * k;
       x.drawImage(a, zona.x + (cw - wa) / 2, zona.y + (zona.h - ha) / 2, wa, ha); x.drawImage(b, zona.x + cw + sep + (cw - wb) / 2, zona.y + (zona.h - hb) / 2, wb, hb) }
     else { const k = Math.min(zona.w / a.width, zona.h / a.height), w = a.width * k, h = a.height * k; x.drawImage(a, zona.x + (zona.w - w) / 2, zona.y + (zona.h - h) / 2, w, h) }
     // compatible con
-    x.fillStyle = ROJO; x.beginPath(); x.roundRect(70, 860, 380, 64, 32); x.fill();
-    texto(x, 'Compatible con:', 100, 905, 38, 800, '#fff', 330);
-    texto(x, d.marca, 70, 1010, 82, 900, '#111', 1060);
+    x.fillStyle = ROJO; x.beginPath(); x.roundRect(70, 870, 380, 64, 32); x.fill();
+    texto(x, 'Compatible con:', 100, 915, 38, 800, '#fff', 330);
+    texto(x, d.marca, 70, 1018, 82, 900, '#111', 1060);
     if (d.anios) { x.font = '700 46px Arial, sans-serif'; const w = Math.min(1060, x.measureText(d.anios).width + 60); x.fillStyle = '#E9E9E9'; x.beginPath(); x.roundRect(70, 1040, w, 76, 12); x.fill(); texto(x, d.anios, 100, 1094, 46, 700, '#222', 1000) }
     marco(x); return c }
   async function subir(c, n) {
