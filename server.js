@@ -18714,6 +18714,26 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { out.error = fmErr(e) }
     sendJSON(res, 200, out);
   });
+  // activar 3 cuotas (etiqueta pcj-co-funded) en una publicación clásica y, opcional, ajustar el precio
+  route('POST', '/api/pub/item/cuotas', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
+    if (!/^MLA\d+$/.test(id) || !b.confirmar) return sendJSON(res, 400, { error: 'falta id o confirmar' });
+    const out = { id };
+    try {
+      const { acc, token } = await cpDueno(id); out.cuenta = acc.name;
+      const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,price,listing_type_id,tags,sale_terms' });
+      out.antes = { precio: it.price, tipo: it.listing_type_id, tags: it.tags };
+      if (b.precio) { await mlPut(`https://api.mercadolibre.com/items/${id}`, { price: Math.round(Number(b.precio)) }, token); out.precio = 'ok' }
+      const tags = Array.from(new Set([...(it.tags || []), 'pcj-co-funded']));
+      try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { tags }, token); out.tags = 'ok' } catch (e) { out.tags = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 400) : '') }
+      await new Promise(z => setTimeout(z, 1500));
+      const d = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,price,tags,sale_terms' });
+      out.despues = { precio: d.price, tags: d.tags, sale_terms: (d.sale_terms || []).map(x => x.id + '=' + (x.value_name || x.value_id)) };
+      try { fs.appendFileSync(cjP('items_cuotas.jsonl'), JSON.stringify({ t: Date.now(), cuenta: acc.name, id, out }) + '\n') } catch (e) { }
+    } catch (e) { out.error = fmErr(e) + (e.response && e.response.data ? ' ' + JSON.stringify(e.response.data).slice(0, 400) : '') }
+    sendJSON(res, 200, out);
+  });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
