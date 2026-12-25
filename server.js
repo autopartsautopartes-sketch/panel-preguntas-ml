@@ -18862,6 +18862,20 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { out.error = fmErr(e) }
     sendJSON(res, 200, out);
   });
+  route('POST', '/api/pub/moderacion', async (req, res) => {   // estado + última moderación (motivo y solución) de publicaciones
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const ids = (b.ids || []).slice(0, 100).map(x => String(x).toUpperCase()); const acc = cjCuenta(b.cuenta || 'JORGE');
+    let token; try { token = await getValidToken(acc) } catch (e) { return sendJSON(res, 500, { error: fmErr(e) }) }
+    const out = []; let k = 0;
+    async function w() { while (k < ids.length) { const id = ids[k++]; const r = { id };
+      try { const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'title,status,sub_status,tags,pictures,sold_quantity,category_id,price,available_quantity,date_created,last_updated' });
+        Object.assign(r, { t: it.title, st: it.status, sub: (it.sub_status || []).join(','), tags: (it.tags || []).filter(x => !['user_product_listing', 'immediate_payment', 'cart_eligible'].includes(x)).join(','), pics: (it.pictures || []).length, vend: it.sold_quantity, cat: it.category_id, precio: it.price, q: it.available_quantity, alta: it.date_created });
+        try { const m = await fetch(`https://api.mercadolibre.com/moderations/last_moderation/${id}-ITM?language=ES`, { headers: { Authorization: 'Bearer ' + token } });
+          if (m.ok) { const j = await m.json(); const a = Array.isArray(j) ? j : [j]; r.mod = a.slice(0, 3).map(x => ({ n: x.name, sec: x.section_name, fecha: x.date_created, w: (x.wordings || []).map(y => y.type + ': ' + String(y.value || '').slice(0, 300)) })) } else r.mod_http = m.status } catch (e) { r.mod_err = String(e).slice(0, 80) }
+      } catch (e) { r.error = fmErr(e).slice(0, 120) }
+      out.push(r) } }
+    await Promise.all(Array.from({ length: 6 }, w)); sendJSON(res, 200, { resultados: out });
+  });
   route('POST', '/api/pub/pausar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
