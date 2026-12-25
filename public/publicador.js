@@ -42,7 +42,7 @@ window.PUBLICADOR = (() => {
           const h2 = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); if (h2 !== E.diaTope) { E.diaTope = h2; E.hoy = await contarHoy(h2) } }
         const r = await una(lote[i], key, nombre + '_' + i);
         try { await post('/api/pub/lote/resultado', r) } catch (e) { }
-        if (r.id) { E.ok[cu]++; E.hechos[key] = r.id; E.hoy[cu] = (E.hoy[cu] || 0) + 1; E.seguidos = 0 } else { E.err[cu]++; E.seguidos = (E.seguidos || 0) + 1; if (E.seguidos > 25) { E.parar = true; E.motivo = 'frenado: muchos errores seguidos (' + r.error + ')' } }
+        if (r.id) { E.ok[cu]++; E.hechos[key] = r.id; E.hoy[cu] = (E.hoy[cu] || 0) + 1; E.seguidos = 0 } else { E.err[cu]++; E.seguidos = (E.seguidos || 0) + 1; if (E.seguidos > 25) { E.motivo = 'pausa de 5 min por errores seguidos (' + String(r.error).slice(0, 120) + ')'; E.seguidos = 0; E.pausas = (E.pausas || 0) + 1; if (E.pausas > 20) { E.parar = true; E.motivo = 'frenado: demasiados errores' } else await esperar(5 * 60e3) } }
         E.ultimo[cu] = nombre + ' #' + i + ' ' + (r.id || ('ERROR ' + r.error));
       }
     }
