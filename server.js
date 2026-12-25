@@ -18840,6 +18840,16 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       out.push(r) } }
     await Promise.all(Array.from({ length: 5 }, w)); sendJSON(res, 200, { resultados: out });
   });
+  route('POST', '/api/pub/item/fotos', async (req, res) => {   // reemplazar fotos de una publicación: [{source}] o [{id}] (ids de fotos que ML ya tiene)
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase();
+    if (!/^MLA\d+$/.test(id) || !Array.isArray(b.pictures) || !b.pictures.length || !b.confirmar) return sendJSON(res, 400, { error: 'falta id, pictures o confirmar' });
+    try { const { token } = await cpDueno(id); const pics = b.pictures.slice(0, 12).map(p => p.id ? { id: String(p.id) } : { source: String(p.source) });
+      await mlPut(`https://api.mercadolibre.com/items/${id}`, { pictures: pics }, token);
+      const d = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'pictures,status' });
+      sendJSON(res, 200, { ok: true, status: d.status, fotos: (d.pictures || []).length });
+    } catch (e) { sendJSON(res, 200, { error: fmErr(e), detalle: e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 300) : undefined }) }
+  });
   route('POST', '/api/pub/pausar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
