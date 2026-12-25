@@ -3,7 +3,10 @@ window.PUBLICADOR = (() => {
   const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json());
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const REF_STOCK = { ANTO: 'MLA2104884620' };
-  const E = { corriendo: false, parar: false, hechos: {}, ok: {}, err: {}, ultimo: {}, inicio: null };
+  const TOPE = 9400;   // margen bajo el límite de 9.500 (cuenta también lo creado a mano o por otras herramientas solo si pasa por acá)
+  async function contarHoy(dia) { const t = await (await fetch('/api/pub/lote/listados.csv?dia=' + dia)).text(); const o = {};
+    for (const l of t.split('\n').slice(1)) { const cu = (l.split(';')[0] || '').replace(/"/g, ''); if (cu) o[cu] = (o[cu] || 0) + 1 } return o }
+  const E = { hoy: {}, corriendo: false, parar: false, hechos: {}, ok: {}, err: {}, ultimo: {}, inicio: null };
   async function fotos(x, n) {   // solo la principal se aloja en el panel; el resto son las fotos originales y las placas
     const d = Object.assign({ delantero: x.del, cuenta: x.cu }, x.info);
     const main = await FOTOSML.subir(await FOTOSML.info(x.prod[0], x.otroFoto ? x.otroFoto[0] : null, d), 'L_' + n + '_0');
@@ -33,9 +36,13 @@ window.PUBLICADOR = (() => {
       try { lote = await (await fetch('/api/pub/lote?n=' + nombre)).json() } catch (e) { E.ultimo[cu] = 'no pude leer ' + nombre; continue }
       for (let i = 0; i < lote.length && !E.parar; i++) {
         const key = nombre + '|' + i; if (E.hechos[key]) continue;
+        const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);   // tope de Mercado Libre: 9.500 por cuenta por día (hora Argentina)
+        if (E.diaTope !== hoy) { E.diaTope = hoy; E.hoy = await contarHoy(hoy) }
+        while ((E.hoy[cu] || 0) >= TOPE && !E.parar) { E.ultimo[cu] = 'tope diario alcanzado (' + TOPE + '), espero al día siguiente'; await esperar(10 * 60e3);
+          const h2 = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10); if (h2 !== E.diaTope) { E.diaTope = h2; E.hoy = await contarHoy(h2) } }
         const r = await una(lote[i], key, nombre + '_' + i);
         try { await post('/api/pub/lote/resultado', r) } catch (e) { }
-        if (r.id) { E.ok[cu]++; E.hechos[key] = r.id; E.seguidos = 0 } else { E.err[cu]++; E.seguidos = (E.seguidos || 0) + 1; if (E.seguidos > 25) { E.parar = true; E.motivo = 'frenado: muchos errores seguidos (' + r.error + ')' } }
+        if (r.id) { E.ok[cu]++; E.hechos[key] = r.id; E.hoy[cu] = (E.hoy[cu] || 0) + 1; E.seguidos = 0 } else { E.err[cu]++; E.seguidos = (E.seguidos || 0) + 1; if (E.seguidos > 25) { E.parar = true; E.motivo = 'frenado: muchos errores seguidos (' + r.error + ')' } }
         E.ultimo[cu] = nombre + ' #' + i + ' ' + (r.id || ('ERROR ' + r.error));
       }
     }
@@ -51,7 +58,7 @@ window.PUBLICADOR = (() => {
     clearInterval(limpiar); E.corriendo = false; return 'terminado';
   }
   function estado() { const min = E.inicio ? (Date.now() - E.inicio) / 60e3 : 0, tot = Object.values(E.ok).reduce((a, b) => a + b, 0);
-    return { motivo: E.motivo, corriendo: E.corriendo, ok: E.ok, errores: E.err, por_minuto: min ? Math.round(tot / min * 10) / 10 : 0, ultimo: E.ultimo, disco: E.disco } }
+    return { hoy: E.hoy, motivo: E.motivo, corriendo: E.corriendo, ok: E.ok, errores: E.err, por_minuto: min ? Math.round(tot / min * 10) / 10 : 0, ultimo: E.ultimo, disco: E.disco } }
   return { iniciar, estado, parar: () => { E.parar = true }, E };
 })();
 'ok'
