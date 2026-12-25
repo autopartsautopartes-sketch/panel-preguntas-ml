@@ -18618,7 +18618,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     let u = ''; try { u = new URL(req.url, 'http://x').searchParams.get('u') || '' } catch (e) { }
     let host = ''; try { host = new URL(u).hostname.toLowerCase() } catch (e) { }
-    const ok = ['yeqzkqcoahrhpcmoyzwr.supabase.co', 'cromosol-catalog-images.s3-us-west-2.amazonaws.com', 's3.amazonaws.com', 'www.autopartesotero.com.ar', 'www.autochap.com.ar'].includes(host);
+    const ok = ['yeqzkqcoahrhpcmoyzwr.supabase.co', 'cromosol-catalog-images.s3-us-west-2.amazonaws.com', 's3.amazonaws.com', 'www.autopartesotero.com.ar', 'www.autochap.com.ar', 'http2.mlstatic.com'].includes(host);
     if (!ok) { res.writeHead(400); return res.end('bad url') }
     try { const r = await fetch(u); if (!r.ok) { res.writeHead(502); return res.end('upstream ' + r.status) }
       res.writeHead(200, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'max-age=3600' }); res.end(Buffer.from(await r.arrayBuffer())) }
