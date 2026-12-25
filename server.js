@@ -18825,6 +18825,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     await Promise.all(Array.from({ length: 8 }, w));
     sendJSON(res, 200, { total: L.length, revisadas: out });
   });
+  route('GET', '/api/pub/lote/ids', async (req, res) => {   // publicaciones nuevas (carga masiva + piloto) para que el actualizador no las pause por estar fuera de LISTADOS
+    if (!checkApiToken(req) && !fmAdmin(req)) return sendJSON(res, 401, { error: 'Token de API inválido o ausente' });
+    const ids = new Set(lotesLeer().filter(r => r.id).map(r => r.id));
+    try { for (const x of JSON.parse(fs.readFileSync(path.join(__dirname, 'attr', 'piloto2_mla.json'), 'utf8'))) ids.add(x) } catch (e) { }
+    ids.add('MLA4375002718'); sendJSON(res, 200, { ids: [...ids] });
+  });
   route('POST', '/api/pub/pausar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
