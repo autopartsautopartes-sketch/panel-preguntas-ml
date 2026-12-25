@@ -18831,6 +18831,15 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try { for (const x of JSON.parse(fs.readFileSync(path.join(__dirname, 'attr', 'piloto2_mla.json'), 'utf8'))) ids.add(x) } catch (e) { }
     ids.add('MLA4375002718'); sendJSON(res, 200, { ids: [...ids] });
   });
+  route('POST', '/api/pub/activar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'falta confirmar' });
+    const ids = (b.ids || []).slice(0, 40).map(x => String(x).toUpperCase()); const out = []; let k = 0;
+    async function w() { while (k < ids.length) { const id = ids[k++]; const r = { id };
+      try { const { token } = await cpDueno(id); await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'active' }, token); r.ok = true } catch (e) { r.error = fmErr(e).slice(0, 160) }
+      out.push(r) } }
+    await Promise.all(Array.from({ length: 5 }, w)); sendJSON(res, 200, { resultados: out });
+  });
   route('POST', '/api/pub/pausar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
