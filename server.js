@@ -18876,6 +18876,18 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       out.push(r) } }
     await Promise.all(Array.from({ length: 6 }, w)); sendJSON(res, 200, { resultados: out });
   });
+  const ARCH = cjP('archivos'); try { fs.mkdirSync(ARCH, { recursive: true }) } catch (e) { }
+  route('POST', '/api/pub/archivo', async (req, res) => {   // guardar un CSV/texto generado en el navegador para descargarlo
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const n = String(b.n || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80); if (!n || typeof b.texto !== 'string') return sendJSON(res, 400, { error: 'falta n o texto' });
+    fs.writeFileSync(path.join(ARCH, n), b.texto); sendJSON(res, 200, { ok: true, url: '/api/pub/archivo?n=' + n });
+  });
+  route('GET', '/api/pub/archivo', async (req, res) => {
+    if (!fmAdmin(req)) { res.writeHead(403); return res.end('Solo admin') }
+    const n = String(new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_.-]/g, ''); const f = path.join(ARCH, n);
+    if (!n || !fs.existsSync(f)) { res.writeHead(404); return res.end('no') }
+    res.writeHead(200, { 'Content-Type': n.endsWith('.csv') ? 'text/csv; charset=utf-8' : 'text/plain; charset=utf-8', 'Content-Disposition': 'attachment; filename="' + n + '"' }); res.end(fs.readFileSync(f));
+  });
   route('POST', '/api/pub/pausar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
