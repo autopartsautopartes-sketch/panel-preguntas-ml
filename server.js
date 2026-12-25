@@ -18850,6 +18850,18 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, status: d.status, fotos: (d.pictures || []).length });
     } catch (e) { sendJSON(res, 200, { error: fmErr(e), detalle: e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 300) : undefined }) }
   });
+  route('POST', '/api/pub/item/texto', async (req, res) => {   // cambiar título (family_name) y/o descripción de una publicación
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase(); if (!/^MLA\d+$/.test(id) || !b.confirmar) return sendJSON(res, 400, { error: 'falta id o confirmar' });
+    const out = { id };
+    try { const { token } = await cpDueno(id);
+      if (b.titulo) { try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { family_name: String(b.titulo).slice(0, 60) }, token); out.titulo = 'ok' }
+        catch (e) { try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { title: String(b.titulo).slice(0, 60) }, token); out.titulo = 'ok (title)' } catch (e2) { out.titulo = fmErr(e2) + ' ' + (e2.response && e2.response.data ? JSON.stringify(e2.response.data).slice(0, 200) : '') } } }
+      if (b.descripcion) { try { await mlPut(`https://api.mercadolibre.com/items/${id}/description?api_version=2`, { plain_text: String(b.descripcion) }, token); out.descripcion = 'ok' } catch (e) { out.descripcion = fmErr(e) } }
+      const d = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'title,family_name,status' }); out.ahora = d;
+    } catch (e) { out.error = fmErr(e) }
+    sendJSON(res, 200, out);
+  });
   route('POST', '/api/pub/pausar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
