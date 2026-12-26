@@ -4,8 +4,8 @@ window.ARR = (() => {
   const ml = async (cuenta, p) => { const j = await post('/api/pub/ml', { cuenta, paths: [p] }); const o = j.out[0]; if (o.error) throw new Error(p + ': ' + o.error); return o.r };
   const R = { log: [], nuevos: [] };
   // fotos: ids de ML a sacar (logos) y a mandar al final (placas con texto); fuentes nuevas al principio
-  async function fotos(id, { sacar = new Set(), alFinal = new Set(), nuevas = [], simple = true }) {
-    const m = (await post('/api/pub/moderacion', { cuenta: 'JORGE', ids: [id], urls: 1 })).resultados[0];
+  async function fotos(id, { sacar = new Set(), alFinal = new Set(), nuevas = [], simple = true, cuenta = 'JORGE' }) {
+    const m = (await post('/api/pub/moderacion', { cuenta, ids: [id], urls: 1 })).resultados[0];
     const act = (m.purl || []).map(u => u.split(' ')[0]); const url = Object.fromEntries((m.purl || []).map(u => u.split(' ')));
     const prod = act.filter(p => !sacar.has(p) && !alFinal.has(p)); const fin = act.filter(p => alFinal.has(p));
     let pics = [...nuevas.map(s => ({ source: s })), ...prod.map(i => ({ id: i })), ...fin.map(i => ({ id: i }))].slice(0, 10);
