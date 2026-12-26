@@ -48,7 +48,7 @@ window.ARR = (() => {
       else if (a.id === 'PART_NUMBER') { const s = (it.attributes || []).find(x => x.id === 'SELLER_SKU'); attrs.push({ id: 'PART_NUMBER', value_name: (s && s.value_name) || 'S/N' }) }
     }
     const tags = (it.tags || []).includes('pcj-co-funded') ? ['pcj-co-funded'] : undefined;
-    const item = { title: (titulo || it.family_name || it.title).slice(0, 60), category_id: cat, price: it.price, currency_id: it.currency_id, available_quantity: Math.max(1, it.available_quantity || 1), buying_mode: it.buying_mode, listing_type_id: it.listing_type_id, condition: it.condition || 'new',
+    const item = { family_name: (titulo || it.family_name || it.title).slice(0, 60), category_id: cat, price: it.price, currency_id: it.currency_id, available_quantity: Math.max(1, it.available_quantity || 1), buying_mode: it.buying_mode, listing_type_id: it.listing_type_id, condition: it.condition || 'new',
       pictures: (it.pictures || []).slice(0, 10).map(p => ({ id: p.id })), attributes: attrs, sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: !!(it.shipping || {}).local_pick_up, free_shipping: !!(it.shipping || {}).free_shipping } };
     if (tags) item.tags = tags;
