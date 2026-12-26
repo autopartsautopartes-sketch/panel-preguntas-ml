@@ -18630,7 +18630,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); const acc = cjCuenta(String(b.cuenta || 'MARA').toUpperCase()); const token = await getValidToken(acc);
     const out = [];
     for (const p of (b.paths || []).slice(0, 40)) {
-      if (!/^\/(sites\/MLA\/domain_discovery\/search|categories\/MLA\d+(\/attributes)?|catalog_domains\/|items\/MLA\d+(\/health(\/actions)?|\/shipping_options)?(\?|$)|users\/\d+\/shipping_options\/free|item\/MLA\d+\/performance)/.test(p)) { out.push({ p, error: 'no permitido' }); continue }
+      if (!/^\/(sites\/MLA\/domain_discovery\/search|categories\/MLA\d+(\/attributes)?|catalog_domains\/|items\/MLA\d+(\/health(\/actions)?|\/shipping_options|\/description)?(\?|$)|users\/\d+\/shipping_options\/free|item\/MLA\d+\/performance)/.test(p)) { out.push({ p, error: 'no permitido' }); continue }
       try { out.push({ p, r: await mlGet('https://api.mercadolibre.com' + p, token) }) } catch (e) { out.push({ p, error: fmErr(e), status: e.response && e.response.status }) }
     }
     sendJSON(res, 200, { out });
