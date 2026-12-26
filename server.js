@@ -18257,7 +18257,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); const id = String(b.id || '').toUpperCase(); const r = { id };
     const err = e => (e.response ? e.response.status + ' ' + JSON.stringify(e.response.data).slice(0, 600) : String(e.message || e));
     try {
-      const { it, token } = await cpDueno(id); r.domain = it.domain_id; r.up = it.user_product_id;
+      const { it, token } = await cpDueno(id); if (!it.domain_id) { try { it.domain_id = (await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'domain_id' })).domain_id } catch (e) { } } if (b.domain) it.domain_id = b.domain; r.domain = it.domain_id; r.up = it.user_product_id;
       const antes = await cpLeer(id, token, it); const prods = antes.products || []; r.n = prods.length; r.muestra = JSON.stringify(prods.slice(0, 2)).slice(0, 800);
       for (const u of [`https://api.mercadolibre.com/catalog_compatibilities/restrictions/values?main_domain_id=${MV_DOM}&secondary_domain_id=${it.domain_id}`, `https://api.mercadolibre.com/catalog_compatibilities/restrictions/values?main_domain_id=${it.domain_id}&secondary_domain_id=${MV_DOM}`]) {
         try { r.valores = await mlGet(u, token); r.valores_url = u; break } catch (e) { r['valores_err_' + u.slice(-40)] = err(e) }
