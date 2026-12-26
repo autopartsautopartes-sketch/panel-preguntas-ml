@@ -4,11 +4,16 @@ window.ARR = (() => {
   const ml = async (cuenta, p) => { const j = await post('/api/pub/ml', { cuenta, paths: [p] }); const o = j.out[0]; if (o.error) throw new Error(p + ': ' + o.error); return o.r };
   const R = { log: [], nuevos: [] };
   // fotos: ids de ML a sacar (logos) y a mandar al final (placas con texto); fuentes nuevas al principio
-  async function fotos(id, { sacar = new Set(), alFinal = new Set(), nuevas = [] }) {
+  async function fotos(id, { sacar = new Set(), alFinal = new Set(), nuevas = [], simple = true }) {
     const m = (await post('/api/pub/moderacion', { cuenta: 'JORGE', ids: [id], urls: 1 })).resultados[0];
-    const act = (m.purl || []).map(u => u.split(' ')[0]);
+    const act = (m.purl || []).map(u => u.split(' ')[0]); const url = Object.fromEntries((m.purl || []).map(u => u.split(' ')));
     const prod = act.filter(p => !sacar.has(p) && !alFinal.has(p)); const fin = act.filter(p => alFinal.has(p));
-    const pics = [...nuevas.map(s => ({ source: s })), ...prod.map(i => ({ id: i })), ...fin.map(i => ({ id: i }))].slice(0, 10);
+    let pics = [...nuevas.map(s => ({ source: s })), ...prod.map(i => ({ id: i })), ...fin.map(i => ({ id: i }))].slice(0, 10);
+    if (simple && pics.length && !alFinal.has(pics[0].id)) {   // portada nueva 1200x1200 fondo blanco con el producto centrado
+      const src = pics[0].source || url[pics[0].id];
+      const main = await FOTOSML.subir(await FOTOSML.simple(src), 'L_F_' + id + '_' + Date.now());
+      pics = [{ source: main }, ...pics.slice(pics[0].source ? 0 : 1)].slice(0, 10);
+    }
     if (!pics.length) throw new Error('sin fotos');
     if (pics[0].id && alFinal.has(pics[0].id)) throw new Error('portada sería placa');
     const j = await post('/api/pub/item/fotos', { id, pictures: pics, confirmar: true });
