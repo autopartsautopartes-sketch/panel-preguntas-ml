@@ -18882,6 +18882,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); const n = String(b.n || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80); if (!n || typeof b.texto !== 'string') return sendJSON(res, 400, { error: 'falta n o texto' });
     fs.writeFileSync(path.join(ARCH, n), b.texto); sendJSON(res, 200, { ok: true, url: '/api/pub/archivo?n=' + n });
   });
+  route('GET', '/api/pub/log', async (req, res) => {   // leer un log .jsonl del panel (solo admin)
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const n = String(new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_.-]/g, '');
+    if (!/\.jsonl$/.test(n)) return sendJSON(res, 400, { error: 'n' });
+    let t = ''; try { t = fs.readFileSync(cjP(n), 'utf8') } catch (e) { }
+    sendJSON(res, 200, { lineas: t.split('\n').filter(Boolean).slice(-5000).map(l => { try { return JSON.parse(l) } catch (e) { return null } }).filter(Boolean) });
+  });
   route('GET', '/api/pub/archivo', async (req, res) => {
     if (!fmAdmin(req)) { res.writeHead(403); return res.end('Solo admin') }
     const n = String(new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^A-Za-z0-9_.-]/g, ''); const f = path.join(ARCH, n);
