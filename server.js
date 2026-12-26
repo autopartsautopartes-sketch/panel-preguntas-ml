@@ -18251,6 +18251,35 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     return n;
   }
+  // posiciones de las compatibilidades (ML pide "Agregar las posiciones"): prueba varias formas y devuelve lo que contesta ML
+  route('POST', '/api/compat/posicion', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase(); const r = { id };
+    const err = e => (e.response ? e.response.status + ' ' + JSON.stringify(e.response.data).slice(0, 600) : String(e.message || e));
+    try {
+      const { it, token } = await cpDueno(id); r.domain = it.domain_id; r.up = it.user_product_id;
+      const antes = await cpLeer(id, token, it); const prods = antes.products || []; r.n = prods.length; r.muestra = JSON.stringify(prods.slice(0, 2)).slice(0, 800);
+      for (const u of [`https://api.mercadolibre.com/catalog_compatibilities/restrictions/values?main_domain_id=${MV_DOM}&secondary_domain_id=${it.domain_id}`, `https://api.mercadolibre.com/catalog_compatibilities/restrictions/values?main_domain_id=${it.domain_id}&secondary_domain_id=${MV_DOM}`]) {
+        try { r.valores = await mlGet(u, token); r.valores_url = u; break } catch (e) { r['valores_err_' + u.slice(-40)] = err(e) }
+      }
+      if (b.restr && b.aplicar) {
+        const restr = b.restr; r.intentos = [];
+        const ids = prods.map(p => p.id || p.catalog_product_id).filter(Boolean);
+        const lote = ids.slice(0, b.todo ? ids.length : 1);
+        const cuerpo = { products: lote.map(x => ({ id: x, restrictions: restr })) }; if (it.user_product_id) cuerpo.domain_id = MV_DOM;
+        const forma = b.forma || 'put';
+        try {
+          let rr;
+          if (forma === 'put') rr = await mlPut(cpBase(id, it), cuerpo, token);
+          else if (forma === 'post') rr = await mlPost(cpBase(id, it), cuerpo, token);
+          else if (forma === 'putuno') rr = await mlPut(cpBase(id, it) + '/' + (prods[0].compatibility_id || prods[0].id), { restrictions: restr }, token);
+          r.intentos.push({ forma, ok: JSON.stringify(rr).slice(0, 500) });
+        } catch (e) { r.intentos.push({ forma, err: err(e) }) }
+        r.despues = JSON.stringify(((await cpLeer(id, token, it)).products || []).slice(0, 2)).slice(0, 800);
+      }
+    } catch (e) { r.error = err(e) }
+    sendJSON(res, 200, r);
+  });
   route('POST', '/api/compat/cargar', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const out = [];
