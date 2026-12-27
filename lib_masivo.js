@@ -83,7 +83,8 @@ module.exports = function (ctx) {
     S.corriendo = false; S.fin = new Date().toISOString(); guardar();
   }
   function iniciar(cola) { if (S.corriendo) return { error: 'ya está corriendo' }; S = { corriendo: true, inicio: new Date().toISOString(), cola, log: {}, fam: S.fam || {}, famIds: S.famIds || [], hechas: [] }; guardar(); correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }); return { ok: true } }
-  function retomar() { if (S.corriendo && S.cola && S.cola.length) { const f = S.cola[0][1]; if (S.log[f]) { S.log[f].fase = 'retomando' } correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }) } }
+  function retomar() { try { const pend = Object.entries(S.enr || {}).filter(([k, v]) => v.corriendo).map(([k]) => k); for (const k of pend) S.enr[k].vivo = false; if (pend.length) enriquecer(pend) } catch (e) { }
+ if (S.corriendo && S.cola && S.cola.length) { const f = S.cola[0][1]; if (S.log[f]) { S.log[f].fase = 'retomando' } correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }) } }
   function detener() { S.corriendo = false; guardar(); return { ok: true } }
   function estado() { const o = JSON.parse(JSON.stringify(S)); o.famSize = Object.fromEntries(Object.entries(S.fam || {}).map(([k, v]) => [k, v.length])); o.famIds = (S.famIds || []).length; delete o.fam; for (const k in o.log || {}) { o.log[k].clon.map = o.log[k].clon.map.length; o.log[k].clon.errs = o.log[k].clon.errs.slice(-5) } return o }
   function reemplazos() { const out = {}; for (const [k, L] of Object.entries(S.log || {})) out[k] = L.clon.map; return out }
@@ -91,10 +92,11 @@ module.exports = function (ctx) {
   const AID = { MARA: 1, EXPRESS: 2, MARCOS: 3, DARIO: 4, ANTO: 5, JORGE: 6 };
   function enriquecer(cuentas) {
     S.enr = S.enr || {};
-    for (const cu of cuentas) { if (S.enr[cu] && S.enr[cu].corriendo) continue;
-      const ids = leer(cu.toLowerCase() + '_todos_ids'); const E = S.enr[cu] = { total: ids.length, hechas: 0, ref: 0, err: 0, corriendo: true }; guardar();
-      (async () => { for (let i = 0; i < ids.length; i += 100) { for (let t = 0; t < 6; t++) { try { const j = await api('/api/ads/estrategia/enrich-ids?account_id=' + AID[cu], { ids: ids.slice(i, i + 100) }); if (j.busy) { await espera(30000); continue } E.ref += (j.refined || 0); break } catch (e) { E.err++; await espera(20000) } }
-        E.hechas = Math.min(ids.length, i + 100); if (i % 1000 === 0) guardar() } E.corriendo = false; E.fin = new Date().toISOString(); guardar() })();
+    for (const cu of cuentas) { if (S.enr[cu] && S.enr[cu].vivo) continue;
+      const ids = leer(cu.toLowerCase() + '_todos_ids'); const prev = S.enr[cu]; const desde = prev && prev.corriendo ? prev.hechas : 0;
+      const E = S.enr[cu] = { total: ids.length, hechas: desde, ref: prev && prev.corriendo ? prev.ref : 0, err: 0, corriendo: true, vivo: true }; guardar();
+      (async () => { for (let i = desde; i < ids.length; i += 100) { for (let t = 0; t < 6; t++) { try { const j = await api('/api/ads/estrategia/enrich-ids?account_id=' + AID[cu], { ids: ids.slice(i, i + 100) }); if (j.busy) { await espera(30000); continue } E.ref += (j.refined || 0); break } catch (e) { E.err++; await espera(20000) } }
+        E.hechas = Math.min(ids.length, i + 100); if (i % 1000 === 0) guardar() } E.corriendo = false; E.vivo = false; E.fin = new Date().toISOString(); guardar() })();
     }
     return { ok: true, enr: S.enr };
   }
