@@ -18913,6 +18913,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pub/masivo/iniciar', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.iniciar(b.cola || [])) });
   route('POST', '/api/pub/masivo/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.detener()) });
   route('GET', '/api/pub/masivo/estado', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.estado()) });
+  route('GET', '/api/pub/masivo/probarfam', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); try { sendJSON(res, 200, await MASIVO.probarFam(new URL(req.url, 'http://x').searchParams.get('cu') || 'MARCOS')) } catch (e) { sendJSON(res, 500, { error: String(e) }) } });
   route('GET', '/api/pub/masivo/reemplazos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.reemplazos()) });
   const ARCH = cjP('archivos'); try { fs.mkdirSync(ARCH, { recursive: true }) } catch (e) { }
   route('POST', '/api/pub/archivo', async (req, res) => {   // guardar un CSV/texto generado en el navegador para descargarlo

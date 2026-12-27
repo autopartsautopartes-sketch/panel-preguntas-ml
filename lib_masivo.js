@@ -22,7 +22,8 @@ module.exports = function (ctx) {
   const n = r => ((r.mod || [])[0] || {}).n;
   const CN = { RUIZDARIO20220906163653: 'DARIO', AUTOCHAPAUTOPARTES07: 'MARCOS', MARA_PRATO_8: 'MARA', REPUESTOSEXPRESS_1: 'EXPRESS' };
 
-  async function familias(cu) {   // títulos (family_name) de lo que ya se volvió a publicar desde el 26/12 → no duplicar
+  async function familias(cu) {
+    S.famDebug = S.famDebug || {};   // títulos (family_name) de lo que ya se volvió a publicar desde el 26/12 → no duplicar
     const set = new Set(S.fam[cu] || []);
     let L = []; try { L = fs.readFileSync(dataPath('items_creados.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) } catch (e) { }
     const ids = L.filter(l => CN[l.cuenta] === cu && l.t > Date.parse('2026-12-26T19:00:00Z') && !(S.famIds || []).includes(l.id)).map(l => l.id);
@@ -30,6 +31,7 @@ module.exports = function (ctx) {
       const j = await api('/api/pub/ml', { cuenta: cu, paths: ids.slice(i, i + 20).map(id => '/items/' + id + '?attributes=id,family_name,title') });
       j.out.forEach(o => { if (o.r) set.add(((o.r.family_name || o.r.title) || '').trim().toLowerCase().slice(0, 60)) });
     }
+    S.famDebug[cu] = { log: L.length, ids: ids.length, set: set.size, ej: [...set].slice(0, 3) };
     S.famIds = (S.famIds || []).concat(ids); S.fam[cu] = [...set]; guardar(); return set;
   }
   async function clonar(cu, r, cat, compat) {
@@ -83,7 +85,7 @@ module.exports = function (ctx) {
   function iniciar(cola) { if (S.corriendo) return { error: 'ya está corriendo' }; S = { corriendo: true, inicio: new Date().toISOString(), cola, log: {}, fam: S.fam || {}, famIds: S.famIds || [], hechas: [] }; guardar(); correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }); return { ok: true } }
   function retomar() { if (S.corriendo && S.cola && S.cola.length) { const f = S.cola[0][1]; if (S.log[f]) { S.log[f].fase = 'retomando' } correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }) } }
   function detener() { S.corriendo = false; guardar(); return { ok: true } }
-  function estado() { const o = JSON.parse(JSON.stringify(S)); delete o.fam; delete o.famIds; for (const k in o.log || {}) { o.log[k].clon.map = o.log[k].clon.map.length; o.log[k].clon.errs = o.log[k].clon.errs.slice(-5) } return o }
+  function estado() { const o = JSON.parse(JSON.stringify(S)); o.famSize = Object.fromEntries(Object.entries(S.fam || {}).map(([k, v]) => [k, v.length])); o.famIds = (S.famIds || []).length; delete o.fam; for (const k in o.log || {}) { o.log[k].clon.map = o.log[k].clon.map.length; o.log[k].clon.errs = o.log[k].clon.errs.slice(-5) } return o }
   function reemplazos() { const out = {}; for (const [k, L] of Object.entries(S.log || {})) out[k] = L.clon.map; return out }
-  return { iniciar, retomar, detener, estado, reemplazos };
+  return { iniciar, retomar, detener, estado, reemplazos, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
 };
