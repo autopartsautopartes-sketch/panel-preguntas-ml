@@ -85,7 +85,7 @@ module.exports = function (ctx) {
   function iniciar(cola) { if (S.corriendo) return { error: 'ya está corriendo' }; S = { corriendo: true, inicio: new Date().toISOString(), cola, log: {}, fam: S.fam || {}, famIds: S.famIds || [], hechas: [] }; guardar(); correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }); return { ok: true } }
   function retomar() { try { const pend = Object.entries(S.enr || {}).filter(([k, v]) => v.corriendo).map(([k]) => k); for (const k of pend) S.enr[k].vivo = false; if (pend.length) enriquecer(pend) } catch (e) { }
  if (S.corriendo && S.cola && S.cola.length) { const f = S.cola[0][1]; if (S.log[f]) { S.log[f].fase = 'retomando' } correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }) } }
-  function detener() { S.corriendo = false; guardar(); return { ok: true } }
+  function detener() { S.corriendo = false; guardar(); try { for (const k in C0) C0[k].vivo = false; g0() } catch (e) { } return { ok: true } }
   function estado() { const o = JSON.parse(JSON.stringify(S)); o.famSize = Object.fromEntries(Object.entries(S.fam || {}).map(([k, v]) => [k, v.length])); o.famIds = (S.famIds || []).length; delete o.fam; for (const k in o.log || {}) { o.log[k].clon.map = o.log[k].clon.map.length; o.log[k].clon.errs = o.log[k].clon.errs.slice(-5) } return o }
   function reemplazos() { const out = {}; for (const [k, L] of Object.entries(S.log || {})) out[k] = L.clon.map; return out }
   // re-enriquecer costos reales de cuentas enteras (ids en attr/<cuenta>_todos_ids.json)
@@ -100,5 +100,54 @@ module.exports = function (ctx) {
     }
     return { ok: true, enr: S.enr };
   }
-  return { iniciar, retomar, detener, estado, reemplazos, enriquecer, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
+  // ---------- DEJAR EN 0 la solapa "Con infracciones y moderadas" de cada cuenta ----------
+  // forbidden: categoría incorrecta → si ya tiene reemplazo se elimina; si no, se vuelve a publicar en la categoría correcta (con envíos) y se elimina la vieja;
+  //            el resto de forbidden (duplicadas, marca, falsificación, etc.: ML ya las finalizó) → se elimina.
+  // waiting_for_patch: sin compatibilidades → se cargan (si hay datos); sin posición → se carga por el título; fotos → quedan para el navegador; otras → lista para decidir.
+  const C0 = (() => { try { return JSON.parse(fs.readFileSync(dataPath('cero_estado.json'), 'utf8')) } catch (e) { return {} } })();
+  const g0 = () => { try { fs.writeFileSync(dataPath('cero_estado.json'), JSON.stringify(C0)) } catch (e) { } };
+  const FOTOS = ['MULTIPLE', 'PICTURE_WATERMARK_ERROR', 'POOR_QUALITY_THUMBNAIL'];
+  function posDe(t) { const juego = /juego|\bpar\b|kit|x2|x 2|ambos|combo/i.test(t); if (!juego && /izq/i.test(t) && !/der/i.test(t)) return 'Izquierda'; if (!juego && /der/i.test(t) && !/izq/i.test(t)) return 'Derecha'; if (/tras/i.test(t) && !/del/i.test(t)) return 'Trasera'; if (/espejo/i.test(t)) return 'Externo'; if (/del|radiador/i.test(t)) return 'Delantera'; return null }
+  async function ponerPos(id, t) {
+    const p = posDe(t); if (!p) return 'sin posición en el título';
+    const v0 = await api('/api/compat/posicion', { id }); const vals = ((v0.valores && v0.valores.attributes_values) || []).flatMap(a => a.values || []); const pos = vals.find(v => v.value_name === p); if (!pos) return 'no hay ' + p;
+    const R = [{ attribute_id: 'POSITION', attribute_values: [{ values: [{ value_id: pos.value_id, value_name: pos.value_name }] }] }];
+    for (let d = 0; d < (v0.n || 0); d += 100) { for (let k = 0; k < 6; k++) { await espera(3000); const r = await api('/api/compat/posicion', { id, aplicar: true, restr: 1, todo: true, desde: d, hasta: d + 100, forma: 'put', raw: { domain_id: 'MLA-CARS_AND_VANS', update: { products: [] } }, expand: { id: '__P__', restrictions: R }, expandPath: 'update.products' }); const e = (r.intentos || [])[0] || {}; if (e.err && /429/.test(e.err)) { await espera(20000); continue } if (e.err) return 'error ' + e.err.slice(0, 60); break } }
+    return 'ok ' + p;
+  }
+  async function cero1(cu, aplicar) {
+    const E = C0[cu] = { inicio: new Date().toISOString(), fase: 'listando', aplicar, cuentas: {}, hechos: {}, pend: {} }; g0();
+    const lista = await api('/api/pub/moderadas?cuenta=' + cu); const ids = lista.ids || []; E.total = ids.length; E.fase = 'revisando'; g0();
+    const M = []; for (let i = 0; i < ids.length; i += 100) { const j = await api('/api/pub/moderacion', { cuenta: cu, ids: ids.slice(i, i + 100) }); M.push(...(j.resultados || [])) }
+    let co = {}; for (const f of [cu.toLowerCase() + '_cero_compat', cu.toLowerCase() + '_compat', cu.toLowerCase() + '2_compat']) { try { Object.assign(co, leer(f)) } catch (e) { } }
+    const fam = await familias(cu); const cnt = (o, k) => o[k] = (o[k] || 0) + 1;
+    const grupos = { eliminar: [], recategorizar: [], compat: [], pos: [], fotos: [], decidir: [] };
+    for (const r of M) { if (r.st !== 'under_review') continue; const m = n(r) || '?', forb = /forbidden/.test(r.sub || ''); cnt(E.cuentas, m + (forb ? ' (finalizada)' : ''));
+      if (forb && m === 'DOMAIN_WRONG_CATEG_V2') grupos.recategorizar.push(r);
+      else if (forb) grupos.eliminar.push(r);
+      else if (m === 'WITHOUT_COMPATS') (co[r.id] ? grupos.compat : grupos.decidir).push(r);
+      else if (m === 'COMPATS_WITHOUT_POSITIONS') grupos.pos.push(r);
+      else if (FOTOS.includes(m)) grupos.fotos.push(r);
+      else grupos.decidir.push(r) }
+    E.grupos = Object.fromEntries(Object.entries(grupos).map(([k, v]) => [k, v.length])); E.pend.fotos = grupos.fotos.map(r => r.id); E.pend.decidir = grupos.decidir.map(r => r.id + ' ' + n(r) + ' ' + String(r.t || '').slice(0, 50)); g0();
+    if (!aplicar) { E.fase = 'solo revisión'; g0(); return }
+    E.fase = 'arreglando'; const borrar = [];
+    for (const r of grupos.eliminar) borrar.push(r.id);
+    for (const r of grupos.recategorizar) { if (!C0[cu].vivo) break; try {
+      const it = await ml(cu, '/items/' + r.id + '?attributes=family_name,title'); const f = ((it.family_name || it.title) || '').trim().toLowerCase().slice(0, 60);
+      if (fam.has(f)) { borrar.push(r.id); cnt(E.hechos, 'ya tenía reemplazo → eliminar'); continue }
+      const d = await ml(cu, '/sites/MLA/domain_discovery/search?limit=5&q=' + encodeURIComponent(r.t)); const cs = [...new Set(d.map(x => x.category_id))].filter(c => c !== r.cat);
+      let cl = null; for (const c of cs) { const k = await clonar(cu, r, c, co[r.id]); const e = await k.valida(); if (/"type":"error"/.test(e) || /lost_me2/.test(e)) continue; cl = k; break }
+      if (!cl) { cnt(E.hechos, 'sin categoría con envíos'); (E.pend.sin_envios = E.pend.sin_envios || []).push(r.id + ' ' + String(r.t).slice(0, 50)); continue }
+      fam.add(f); S.fam[cu] = [...fam]; const nuevo = await cl.crear(); (E.reemplazos = E.reemplazos || []).push(r.id + '>' + nuevo); borrar.push(r.id); cnt(E.hechos, 'vuelta a publicar');
+    } catch (e) { cnt(E.hechos, 'error recategorizar') } g0() }
+    for (let i = 0; i < grupos.compat.length; i += 3) { if (!C0[cu].vivo) break; const items = grupos.compat.slice(i, i + 3).map(r => ({ id: r.id, productos: co[r.id] })); try { const j = await api('/api/compat/cargar', { items, aplicar: true }); (j.resultados || []).forEach(x => cnt(E.hechos, /hecho|ya est/.test(x.estado) ? 'compat cargadas' : 'compat error')) } catch (e) { } if (i % 30 === 0) g0() }
+    for (const r of grupos.pos) { if (!C0[cu].vivo) break; try { const x = await ponerPos(r.id, String(r.t || '')); cnt(E.hechos, x.startsWith('ok') ? 'posición cargada' : 'posición: ' + x) } catch (e) { cnt(E.hechos, 'posición error') } g0() }
+    E.fase = 'eliminando'; g0();
+    for (let i = 0; i < borrar.length; i += 12) { if (!C0[cu].vivo) break; try { const j = await api('/api/items/eliminar', { ids: borrar.slice(i, i + 12), confirmar: true }); (j.resultados || []).forEach(x => cnt(E.hechos, x.error ? 'error al eliminar' : 'eliminadas')) } catch (e) { } g0() }
+    E.fase = 'terminada'; E.fin = new Date().toISOString(); g0();
+  }
+  function cero(cuentas, aplicar) { (async () => { for (const cu of cuentas) { C0[cu] = { vivo: true }; try { C0[cu].vivo = true; await cero1(cu, aplicar) } catch (e) { C0[cu].error = String(e) } C0[cu].vivo = false; g0() } })(); return { ok: true } }
+  function ceroEstado(det) { const o = {}; for (const [k, v] of Object.entries(C0)) { o[k] = Object.assign({}, v); if (!det) { o[k].pend = Object.fromEntries(Object.entries(v.pend || {}).map(([a, b]) => [a, b.length])); o[k].reemplazos = (v.reemplazos || []).length } } return o }
+  return { iniciar, retomar, detener, estado, reemplazos, enriquecer, cero, ceroEstado, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
 };

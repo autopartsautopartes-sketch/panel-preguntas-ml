@@ -18920,6 +18920,15 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pub/masivo/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.detener()) });
   route('GET', '/api/pub/masivo/estado', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.estado()) });
   route('GET', '/api/pub/masivo/probarfam', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); try { sendJSON(res, 200, await MASIVO.probarFam(new URL(req.url, 'http://x').searchParams.get('cu') || 'MARCOS')) } catch (e) { sendJSON(res, 500, { error: String(e) }) } });
+  route('GET', '/api/pub/moderadas', async (req, res) => {   // ids en revisión (under_review) de una cuenta, con scan
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const q = new URL(req.url, 'http://x').searchParams; const acc = cjCuenta(String(q.get('cuenta') || '').toUpperCase()); if (!acc) return sendJSON(res, 400, { error: 'cuenta' });
+    const token = await getValidToken(acc); const status = q.get('status') || 'under_review'; const ids = []; let scroll = null;
+    try { for (let k = 0; k < 400; k++) { const p = { limit: 100, status, search_type: 'scan' }; if (scroll) p.scroll_id = scroll; const d = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, p); scroll = d.scroll_id; const r = d.results || []; if (!r.length) break; ids.push(...r) } } catch (e) { return sendJSON(res, 500, { error: fmErr(e), ids }) }
+    sendJSON(res, 200, { cuenta: acc.name, status, total: ids.length, ids });
+  });
+  route('POST', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.cero(b.cuentas || [], !!b.aplicar)) });
+  route('GET', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.ceroEstado(new URL(req.url, 'http://x').searchParams.get('detalle'))) });
   route('POST', '/api/pub/masivo/enriquecer', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.enriquecer(b.cuentas || [])) });
   route('GET', '/api/pub/masivo/reemplazos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.reemplazos()) });
   const ARCH = cjP('archivos'); try { fs.mkdirSync(ARCH, { recursive: true }) } catch (e) { }
