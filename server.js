@@ -496,7 +496,9 @@ if (Object.keys(sessions).length === 0 && db.sessions && Object.keys(db.sessions
 function generateSessionId() {
   return crypto.randomBytes(32).toString('hex');
 }
+const INTERNO_KEY = require('crypto').randomBytes(24).toString('hex');
 function getSession(req) {
+  if (req.headers['x-interno'] && req.headers['x-interno'] === INTERNO_KEY && /^(::ffff:)?127\.0\.0\.1$|^::1$/.test(req.socket.remoteAddress || '')) return { userId: 'interno', role: 'admin', username: 'masivo' };
   const cookies = parseCookies(req);
   const sid = cookies.sid;
   if (sid && sessions[sid]) return sessions[sid];
@@ -18906,6 +18908,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       out.push(r) } }
     await Promise.all(Array.from({ length: 6 }, w)); sendJSON(res, 200, { resultados: out });
   });
+  const MASIVO = require('./lib_masivo.js')({ PORT, KEY: INTERNO_KEY, dataPath: cjP, attrDir: path.join(__dirname, 'attr') });
+  setTimeout(() => { try { MASIVO.retomar() } catch (e) { } }, 60000);
+  route('POST', '/api/pub/masivo/iniciar', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.iniciar(b.cola || [])) });
+  route('POST', '/api/pub/masivo/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.detener()) });
+  route('GET', '/api/pub/masivo/estado', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.estado()) });
+  route('GET', '/api/pub/masivo/reemplazos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.reemplazos()) });
   const ARCH = cjP('archivos'); try { fs.mkdirSync(ARCH, { recursive: true }) } catch (e) { }
   route('POST', '/api/pub/archivo', async (req, res) => {   // guardar un CSV/texto generado en el navegador para descargarlo
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
