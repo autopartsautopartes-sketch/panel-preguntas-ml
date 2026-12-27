@@ -20,6 +20,24 @@ window.FOTOSML = (() => {
   async function simple(u) {
     const p = recorte(await load(u)); const [c, x] = lienzo(); const caja = S - 2 * MARGEN, k = Math.min(caja / p.width, caja / p.height);
     const w = p.width * k, h = p.height * k; x.drawImage(p, (S - w) / 2, (S - h) / 2, w, h); marco(x); return c }
+  // portada "limpia" para publicaciones observadas: sin marco, producto grande y sin las leyendas finas de abajo (códigos/web del proveedor)
+  function recorteDenso(img) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0);
+    const w = c.width, h = c.height, d = x.getImageData(0, 0, w, h).data, osc = (X, y) => { const i = (y * w + X) * 4; return Math.min(d[i], d[i + 1], d[i + 2]) < 205 };
+    const filas = new Array(h).fill(0), cols = new Array(w).fill(0);
+    for (let y = 0; y < h; y++) for (let X = 0; X < w; X++) if (osc(X, y)) { filas[y]++; cols[X]++ }
+    // bloque principal: la franja de filas más grande con densidad (descarta leyendas sueltas arriba/abajo)
+    const minF = Math.max(3, w * 0.02); let best = [0, -1], a = -1, gap = 0;
+    for (let y = 0; y <= h; y++) { const on = y < h && filas[y] >= minF; if (on) { if (a < 0) a = y; gap = 0 } else if (a >= 0) { gap++; if (gap > h * 0.04 || y === h) { const b = y - gap; if (b - a > best[1] - best[0]) best = [a, b]; a = -1; gap = 0 } } }
+    if (best[1] < 0) return recorte(img);
+    let x0 = w, x1 = -1; for (let y = best[0]; y <= best[1]; y++) for (let X = 0; X < w; X++) if (osc(X, y)) { if (X < x0) x0 = X; if (X > x1) x1 = X }
+    const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = best[1] - best[0] + 1;
+    const ox = o.getContext('2d'); ox.drawImage(c, x0, best[0], o.width, o.height, 0, 0, o.width, o.height); return o;
+  }
+  async function limpia(u) {
+    const p = recorteDenso(await load(u)); const [c, x] = lienzo(); const caja = S - 2 * 80, k = Math.min(caja / p.width, caja / p.height);
+    const w = p.width * k, h = p.height * k; x.drawImage(p, (S - w) / 2, (S - h) / 2, w, h); return c }
   async function juego(uIzq, uDer, delantero = true) {   // piezas delanteras: el izquierdo va a la DERECHA de la foto (se ve el auto de frente); traseras: como son
     const a = recorte(await load(delantero ? uDer : uIzq)), b = recorte(await load(delantero ? uIzq : uDer)); const [c, x] = lienzo();
     const sep = 40, cajaW = (S - 2 * 90 - sep) / 2, cajaH = S - 2 * MARGEN;
@@ -113,6 +131,6 @@ window.FOTOSML = (() => {
     } else { let i = 0; for (const u of p.prod) urls.push(await subir(i === 0 && p.info ? await info(u, null, p.info) : await simple(u), base + '_' + i++)) }
     return urls.concat(p.placas || []);
   }
-  return { simple, juego, info, subir, publicacion };
+  return { simple, limpia, juego, info, subir, publicacion };
 })();
 'ok'
