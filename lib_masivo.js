@@ -85,7 +85,7 @@ module.exports = function (ctx) {
   function iniciar(cola) { if (S.corriendo) return { error: 'ya está corriendo' }; S = { corriendo: true, inicio: new Date().toISOString(), cola, log: {}, fam: S.fam || {}, famIds: S.famIds || [], hechas: [] }; guardar(); correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }); return { ok: true } }
   function retomar() { try { const pend = Object.entries(S.enr || {}).filter(([k, v]) => v.corriendo).map(([k]) => k); for (const k of pend) S.enr[k].vivo = false; if (pend.length) enriquecer(pend) } catch (e) { }
  if (S.corriendo && S.cola && S.cola.length) { const f = S.cola[0][1]; if (S.log[f]) { S.log[f].fase = 'retomando' } correr().catch(e => { S.corriendo = false; S.error = String(e); guardar() }) } }
-  function detener() { S.corriendo = false; guardar(); try { for (const k in C0) C0[k].vivo = false; g0() } catch (e) { } return { ok: true } }
+  function detener() { S.corriendo = false; guardar(); try { PARAR0 = true; for (const k in C0) C0[k].vivo = false; g0() } catch (e) { } return { ok: true } }
   function estado() { const o = JSON.parse(JSON.stringify(S)); o.famSize = Object.fromEntries(Object.entries(S.fam || {}).map(([k, v]) => [k, v.length])); o.famIds = (S.famIds || []).length; delete o.fam; for (const k in o.log || {}) { o.log[k].clon.map = o.log[k].clon.map.length; o.log[k].clon.errs = o.log[k].clon.errs.slice(-5) } return o }
   function reemplazos() { const out = {}; for (const [k, L] of Object.entries(S.log || {})) out[k] = L.clon.map; return out }
   // re-enriquecer costos reales de cuentas enteras (ids en attr/<cuenta>_todos_ids.json)
@@ -116,7 +116,7 @@ module.exports = function (ctx) {
     return 'ok ' + p;
   }
   async function cero1(cu, aplicar) {
-    const E = C0[cu] = { inicio: new Date().toISOString(), fase: 'listando', aplicar, cuentas: {}, hechos: {}, pend: {} }; g0();
+    const E = C0[cu] = { vivo: true, inicio: new Date().toISOString(), fase: 'listando', aplicar, cuentas: {}, hechos: {}, pend: {} }; g0();
     const lista = await api('/api/pub/moderadas?cuenta=' + cu + '&status=pending'); const ids = lista.ids || []; E.total = ids.length; E.fase = 'revisando'; g0();
     const M = []; for (let i = 0; i < ids.length; i += 100) { const j = await api('/api/pub/moderacion', { cuenta: cu, ids: ids.slice(i, i + 100) }); M.push(...(j.resultados || [])) }
     let co = {}; const quiero = new Set(M.map(r => r.id)); try { const txt = require('zlib').gunzipSync(fs.readFileSync(path.join(attrDir, cu.toLowerCase() + '_todas_compat.jsonl.gz'))).toString(); let a = 0; while (a < txt.length) { let b = txt.indexOf('\n', a); if (b < 0) b = txt.length; const t = txt.indexOf('\t', a); if (t > a && t < b) { const id = txt.slice(a, t); if (quiero.has(id)) co[id] = txt.slice(t + 1, b).split(',') } a = b + 1 } } catch (e) { } for (const f of [cu.toLowerCase() + '_compat', cu.toLowerCase() + '2_compat']) { try { Object.assign(co, leer(f)) } catch (e) { } }
@@ -147,7 +147,7 @@ module.exports = function (ctx) {
     for (let i = 0; i < borrar.length; i += 12) { if (!C0[cu].vivo) break; try { const j = await api('/api/items/eliminar', { ids: borrar.slice(i, i + 12), confirmar: true }); (j.resultados || []).forEach(x => cnt(E.hechos, x.error ? 'error al eliminar' : 'eliminadas')) } catch (e) { } g0() }
     E.fase = 'terminada'; E.fin = new Date().toISOString(); g0();
   }
-  function cero(cuentas, aplicar) { (async () => { for (const cu of cuentas) { C0[cu] = { vivo: true }; try { C0[cu].vivo = true; await cero1(cu, aplicar) } catch (e) { C0[cu].error = String(e) } C0[cu].vivo = false; g0() } })(); return { ok: true } }
+  let PARAR0 = false; function cero(cuentas, aplicar) { PARAR0 = false; (async () => { for (const cu of cuentas) { if (PARAR0) break; try { await cero1(cu, aplicar) } catch (e) { C0[cu].error = String(e) } C0[cu].vivo = false; g0() } })(); return { ok: true } }
   function ceroEstado(det) { const o = {}; for (const [k, v] of Object.entries(C0)) { o[k] = Object.assign({}, v); if (!det) { o[k].pend = Object.fromEntries(Object.entries(v.pend || {}).map(([a, b]) => [a, b.length])); o[k].reemplazos = (v.reemplazos || []).length } } return o }
   return { iniciar, retomar, detener, estado, reemplazos, enriquecer, cero, ceroEstado, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
 };
