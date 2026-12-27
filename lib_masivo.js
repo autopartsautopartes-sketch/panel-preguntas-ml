@@ -25,7 +25,7 @@ module.exports = function (ctx) {
   async function familias(cu) {
     S.famDebug = S.famDebug || {};   // títulos (family_name) de lo que ya se volvió a publicar desde el 26/12 → no duplicar
     const set = new Set(S.fam[cu] || []);
-    let L = []; try { L = fs.readFileSync(dataPath('items_creados.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)) } catch (e) { }
+    let L = []; try { L = fs.readFileSync(dataPath('items_creados.jsonl'), 'utf8').split('\n').filter(Boolean).map(l => { try { return JSON.parse(l) } catch (e) { return null } }).filter(Boolean) } catch (e) { }
     const ids = L.filter(l => CN[l.cuenta] === cu && l.t > Date.parse('2026-12-26T19:00:00Z') && !(S.famIds || []).includes(l.id)).map(l => l.id);
     for (let i = 0; i < ids.length; i += 20) {
       const j = await api('/api/pub/ml', { cuenta: cu, paths: ids.slice(i, i + 20).map(id => '/items/' + id + '?attributes=id,family_name,title') });
