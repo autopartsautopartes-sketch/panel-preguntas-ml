@@ -18924,8 +18924,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const q = new URL(req.url, 'http://x').searchParams; const acc = cjCuenta(String(q.get('cuenta') || '').toUpperCase()); if (!acc) return sendJSON(res, 400, { error: 'cuenta' });
     const token = await getValidToken(acc); const status = q.get('status') || 'under_review'; const ids = []; let scroll = null;
-    try { for (let k = 0; k < 400; k++) { const p = { limit: 100, status, search_type: 'scan' }; if (scroll) p.scroll_id = scroll; const d = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, p); scroll = d.scroll_id; const r = d.results || []; if (!r.length) break; ids.push(...r) } } catch (e) { return sendJSON(res, 500, { error: fmErr(e), ids }) }
-    sendJSON(res, 200, { cuenta: acc.name, status, total: ids.length, ids });
+    const scan = q.get('scan') !== '0'; let tot = null; try { for (let k = 0; k < 400; k++) { const p = scan ? { limit: 100, status, search_type: 'scan' } : { limit: 100, status, offset: k * 100 }; if (!scan && q.get('extra')) Object.assign(p, JSON.parse(q.get('extra'))); if (!scan && k * 100 >= 1000) break; if (scroll) p.scroll_id = scroll; const d = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, p); scroll = d.scroll_id; tot = d.paging && d.paging.total; const r = d.results || []; if (!r.length) break; ids.push(...r); if (!scan && ids.length >= (tot || 0)) break } } catch (e) { return sendJSON(res, 500, { error: fmErr(e), ids }) }
+    sendJSON(res, 200, { cuenta: acc.name, status, total: ids.length, ml_total: tot, ids });
   });
   route('POST', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.cero(b.cuentas || [], !!b.aplicar)) });
   route('GET', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.ceroEstado(new URL(req.url, 'http://x').searchParams.get('detalle'))) });
