@@ -10542,7 +10542,12 @@ function costsFilePath() { return _pathCosts.join(DATA_DIR, 'ads_costs.json'); }
 // UN ARCHIVO POR CUENTA: importar/enriquecer una cuenta escribe SOLO su archivo (rápido y sin pisar a las demás).
 function accountCostsPath(sellerId) { return _pathCosts.join(DATA_DIR, 'ads_costs_' + String(sellerId) + '.json'); }
 function loadAccountCosts(sellerId) { try { return JSON.parse(_fsCosts.readFileSync(accountCostsPath(sellerId), 'utf8')) || { costs: {} }; } catch (e) { return { costs: {} }; } }
-function saveAccountCosts(sellerId, obj) { _fsCosts.writeFileSync(accountCostsPath(sellerId), JSON.stringify(obj)); try { _invalidateCostsCache(); } catch (e) {} }
+function saveAccountCosts(sellerId, obj) {
+  // escritura segura: primero a un temporal y después se reemplaza (si el disco está lleno, el archivo anterior queda intacto)
+  const p = accountCostsPath(sellerId), tmp = p + '.tmp', txt = JSON.stringify(obj);
+  try { const prev = _fsCosts.existsSync(p) ? _fsCosts.statSync(p).size : 0; if (prev > 200000 && txt.length < prev * 0.2) { console.error('[COSTOS] no guardo ' + sellerId + ': el nuevo es mucho más chico (' + txt.length + ' vs ' + prev + ')'); return } } catch (e) {}
+  _fsCosts.writeFileSync(tmp, txt); _fsCosts.renameSync(tmp, p); try { _invalidateCostsCache(); } catch (e) {}
+}
 
 // ===========================================================================
 // RESET DE ENVÍO INFLADO (bug snowball) — consulta el envío REAL a ML y corrige
@@ -18838,6 +18843,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const csv = '\ufeffCuenta;item_id;codigo;proveedor;Tipo;Sin stock (pausada);Titulo\n' + filas.map(r => [r.cu, r.id, r.codigo, r.proveedor, r.tipo, r.sin_stock ? 'SI' : '', r.titulo].map(esc).join(';')).join('\n');
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="LISTADOS_nuevas_' + (dia || 'todas') + '.csv"' }); res.end(csv);
   });
+  setInterval(() => { try { const lim = Date.now() - 30 * 60e3; for (const f of fs.readdirSync(PUBIMG)) { if (!/^L_/.test(f)) continue; const p = path.join(PUBIMG, f); if (fs.statSync(p).mtimeMs < lim) fs.unlinkSync(p) } } catch (e) { } }, 10 * 60e3);   // fotos temporales de publicaciones: ML ya bajó su copia
   route('POST', '/api/pub/img/limpiar', async (req, res) => {   // borra fotos de lotes ya subidas a ML (ML guarda su propia copia)
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const lim = Date.now() - (b.minutos ? Math.max(1, Number(b.minutos)) * 60e3 : Math.max(1, Number(b.horas) || 3) * 3600e3); let n = 0, bytes = 0;
@@ -18914,6 +18920,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pub/masivo/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.detener()) });
   route('GET', '/api/pub/masivo/estado', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.estado()) });
   route('GET', '/api/pub/masivo/probarfam', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); try { sendJSON(res, 200, await MASIVO.probarFam(new URL(req.url, 'http://x').searchParams.get('cu') || 'MARCOS')) } catch (e) { sendJSON(res, 500, { error: String(e) }) } });
+  route('POST', '/api/pub/masivo/enriquecer', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.enriquecer(b.cuentas || [])) });
   route('GET', '/api/pub/masivo/reemplazos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.reemplazos()) });
   const ARCH = cjP('archivos'); try { fs.mkdirSync(ARCH, { recursive: true }) } catch (e) { }
   route('POST', '/api/pub/archivo', async (req, res) => {   // guardar un CSV/texto generado en el navegador para descargarlo

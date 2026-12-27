@@ -87,5 +87,16 @@ module.exports = function (ctx) {
   function detener() { S.corriendo = false; guardar(); return { ok: true } }
   function estado() { const o = JSON.parse(JSON.stringify(S)); o.famSize = Object.fromEntries(Object.entries(S.fam || {}).map(([k, v]) => [k, v.length])); o.famIds = (S.famIds || []).length; delete o.fam; for (const k in o.log || {}) { o.log[k].clon.map = o.log[k].clon.map.length; o.log[k].clon.errs = o.log[k].clon.errs.slice(-5) } return o }
   function reemplazos() { const out = {}; for (const [k, L] of Object.entries(S.log || {})) out[k] = L.clon.map; return out }
-  return { iniciar, retomar, detener, estado, reemplazos, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
+  // re-enriquecer costos reales de cuentas enteras (ids en attr/<cuenta>_todos_ids.json)
+  const AID = { MARA: 1, EXPRESS: 2, MARCOS: 3, DARIO: 4, ANTO: 5, JORGE: 6 };
+  function enriquecer(cuentas) {
+    S.enr = S.enr || {};
+    for (const cu of cuentas) { if (S.enr[cu] && S.enr[cu].corriendo) continue;
+      const ids = leer(cu.toLowerCase() + '_todos_ids'); const E = S.enr[cu] = { total: ids.length, hechas: 0, ref: 0, err: 0, corriendo: true }; guardar();
+      (async () => { for (let i = 0; i < ids.length; i += 100) { for (let t = 0; t < 6; t++) { try { const j = await api('/api/ads/estrategia/enrich-ids?account_id=' + AID[cu], { ids: ids.slice(i, i + 100) }); if (j.busy) { await espera(30000); continue } E.ref += (j.refined || 0); break } catch (e) { E.err++; await espera(20000) } }
+        E.hechas = Math.min(ids.length, i + 100); if (i % 1000 === 0) guardar() } E.corriendo = false; E.fin = new Date().toISOString(); guardar() })();
+    }
+    return { ok: true, enr: S.enr };
+  }
+  return { iniciar, retomar, detener, estado, reemplazos, enriquecer, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
 };
