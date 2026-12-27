@@ -28,7 +28,7 @@ module.exports = function (ctx) {
     const ids = L.filter(l => CN[l.cuenta] === cu && l.t > Date.parse('2026-12-26T19:00:00Z') && !(S.famIds || []).includes(l.id)).map(l => l.id);
     for (let i = 0; i < ids.length; i += 20) {
       const j = await api('/api/pub/ml', { cuenta: cu, paths: ids.slice(i, i + 20).map(id => '/items/' + id + '?attributes=id,family_name,title') });
-      j.out.forEach(o => { if (o.r) set.add(((o.r.family_name || o.r.title) || '').trim().toLowerCase()) });
+      j.out.forEach(o => { if (o.r) set.add(((o.r.family_name || o.r.title) || '').trim().toLowerCase().slice(0, 60)) });
     }
     S.famIds = (S.famIds || []).concat(ids); S.fam[cu] = [...set]; guardar(); return set;
   }
@@ -66,7 +66,7 @@ module.exports = function (ctx) {
       L.compat.hechos = i + items.length; if (i % 30 === 0) guardar() } })();
     const jW = (async () => { for (const r of wc) { if (!S.corriendo) return; L.clon.hechos++;
       try {
-        const it = await ml(cu, '/items/' + r.id + '?attributes=family_name,title'); const f = ((it.family_name || it.title) || '').trim().toLowerCase();
+        const it = await ml(cu, '/items/' + r.id + '?attributes=family_name,title'); const f = ((it.family_name || it.title) || '').trim().toLowerCase().slice(0, 60);
         if (fam.has(f)) { L.clon.skip++; continue }
         const d = await ml(cu, '/sites/MLA/domain_discovery/search?limit=5&q=' + encodeURIComponent(r.t)); const cs = [...new Set(d.map(x => x.category_id))].filter(c => c !== r.cat);
         let cl = null; for (const c of cs) { const k = await clonar(cu, r, c, co[r.id]); const e = await k.valida(); if (/"type":"error"/.test(e) || /lost_me2/.test(e)) continue; cl = k; break }
