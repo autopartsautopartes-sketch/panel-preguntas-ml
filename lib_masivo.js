@@ -117,9 +117,9 @@ module.exports = function (ctx) {
   }
   async function cero1(cu, aplicar) {
     const E = C0[cu] = { inicio: new Date().toISOString(), fase: 'listando', aplicar, cuentas: {}, hechos: {}, pend: {} }; g0();
-    const lista = await api('/api/pub/moderadas?cuenta=' + cu); const ids = lista.ids || []; E.total = ids.length; E.fase = 'revisando'; g0();
+    const lista = await api('/api/pub/moderadas?cuenta=' + cu + '&status=pending'); const ids = lista.ids || []; E.total = ids.length; E.fase = 'revisando'; g0();
     const M = []; for (let i = 0; i < ids.length; i += 100) { const j = await api('/api/pub/moderacion', { cuenta: cu, ids: ids.slice(i, i + 100) }); M.push(...(j.resultados || [])) }
-    let co = {}; for (const f of [cu.toLowerCase() + '_cero_compat', cu.toLowerCase() + '_compat', cu.toLowerCase() + '2_compat']) { try { Object.assign(co, leer(f)) } catch (e) { } }
+    let co = {}; try { co = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(attrDir, cu.toLowerCase() + '_todas_compat.json.gz'))).toString()) } catch (e) { } for (const f of [cu.toLowerCase() + '_compat', cu.toLowerCase() + '2_compat']) { try { Object.assign(co, leer(f)) } catch (e) { } }
     const fam = await familias(cu); const cnt = (o, k) => o[k] = (o[k] || 0) + 1;
     const grupos = { eliminar: [], recategorizar: [], compat: [], pos: [], fotos: [], decidir: [] };
     for (const r of M) { if (r.st !== 'under_review') continue; const m = n(r) || '?', forb = /forbidden/.test(r.sub || ''); cnt(E.cuentas, m + (forb ? ' (finalizada)' : ''));
