@@ -9750,6 +9750,15 @@ route('POST', '/api/local/proveedores', async (req, res) => {
   sendJSON(res, 200, { ok: true, proveedores: clean });
 });
 // BORRAR orden (solo admin).
+// Limpiar TODOS los movimientos de Local (ventas, señas, salidas). Backup completo antes en DATA_DIR. Pedido de Daniel 28/12.
+route('POST', '/api/local/limpiar', async (req, res) => {
+  const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+  const b = await parseBody(req); if (!b.confirmar) return sendJSON(res, 400, { error: 'Falta confirmar' });
+  const db = loadDB(); const n = (db.local_sales || []).length;
+  try { fs.writeFileSync(path.join(DATA_DIR, 'local_backup_' + Date.now() + '.json'), JSON.stringify({ local_sales: db.local_sales || [], local_seq: db.local_seq })) } catch (e) { return sendJSON(res, 500, { error: 'no pude guardar el backup' }) }
+  db.local_sales = []; saveDB(db);
+  sendJSON(res, 200, { ok: true, borrados: n });
+});
 route('POST', '/api/local/delete', async (req, res) => {
   const s = requireAuth(req); if (!s) return sendJSON(res, 401, { error: 'No autenticado' });
   if (s.role !== 'admin') return sendJSON(res, 403, { error: 'Solo el administrador puede borrar una orden' });
