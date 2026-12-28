@@ -19008,7 +19008,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // se deja en "No aplica" y la descripción aclara que el precio es por UNIDAD. Los juegos/pares/kits no se tocan.
   const AMBOS_ID = '43419976';
   const UNIDAD_NOTA = 'IMPORTANTE: EL PRECIO ES POR UNIDAD. Incluye 1 (una) sola pieza, no el par. Si necesitás ambos lados, comprá 2 unidades.';
-  const esJuego = t => /\bjuegos?\b|\bpar(es)?\b|\bkits?\b|\bx\s?2\b|\(2\)|\bambos\b|\bcombo\b|\bset\b|2\s*unidades|izq\w*\s*(y|e|\/|-|\+)\s*der|der\w*\s*(y|e|\/|-|\+)\s*izq/i.test(String(t || ''));
+  const esJuego = t => /\bjuegos?\b|\bpar(es)?\b|\bkits?\b|\bx\s?2\b|\(2\)|\bambos\b|\bcombo\b|\bset\b|2\s*unidades|izq\w*\s*(y|e|\/|-|\+)\s*der|der\w*\s*(y|e|\/|-|\+)\s*izq|\b(ó|o)pticas\b|\bfaros\b|\bfaroles\b|\bespejos\b|\bgiros\b|\bmanijas\b|\bcerraduras\b|\bbisagras\b|\bmolduras\b|\bcachas\b|\bdeflectores\b|\breflectores\b|\bluces\b|\bguardaplast\w*s\b|\bpu(ñ|n)os\b|\bterminales\b|\brotulas\b|\brótulas\b|\bamortiguadores\b|\bpastillas\b|\bzapatas\b|\bdiscos\b|\belevadores\b|\bmaquinas\b|\bmáquinas\b/i.test(String(t || ''));
   const conNotaUnidad = d => /precio es por unidad/i.test(d || '') ? d : UNIDAD_NOTA + '\n\n' + (d || '');
   async function unidadFix(id, token, ver) {   // devuelve { lado, desc } con lo que hizo
     const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,title,family_name,attributes,variations' });
