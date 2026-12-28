@@ -18966,6 +18966,24 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try { const txt = require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'attr', String(b.cuenta || '').toLowerCase().replace(/[^a-z0-9]/g, '') + '_todas_fotos.jsonl.gz'))).toString(); let a = 0; while (a < txt.length) { let e = txt.indexOf('\n', a); if (e < 0) e = txt.length; const t = txt.indexOf('\t', a); if (t > a && t < e) { const id = txt.slice(a, t); if (quiero.has(id)) out[id] = JSON.parse(txt.slice(t + 1, e)) } a = e + 1 } } catch (e) { return sendJSON(res, 500, { error: String(e.message || e) }) }
     sendJSON(res, 200, out);
   });
+  // ---------- EXPORT compacto de atributos actuales (para armar el plan de atributos afuera) ----------
+  const AX_IDS = ['BRAND','PART_NUMBER','OEM','SIDE_POSITION','VEHICLE_PARTS_POSITION','POSITION','LOCATION','SIDE','SIDE_POSITIONS','SKIRT_POSITIONS','COLOR','MATERIAL','DOORS_NUMBER','IS_ELECTRIC','INCLUDES_CONTROL','INCLUDES_MIRROR_TURN_SIGNAL_INDICATOR','BULB_TYPE','IS_FOLDABLE','WITH_AIR_CONDITIONER','SELLER_SKU'];
+  const AX = { corriendo: false, hechos: 0, total: 0 };
+  async function axCorrer() {
+    AX.corriendo = true; const f = cjP('attrs_export.txt'); fs.writeFileSync(f, '');
+    let H = {}; try { H = JSON.parse(fs.readFileSync(path.join(__dirname, 'attr', 'fuera_resueltas.json'), 'utf8')) } catch (e) { }
+    const por = {}; for (const [id, cu] of Object.entries(H)) (por[cu] = por[cu] || []).push(id); AX.total = Object.keys(H).length; const cats = new Set();
+    for (const [cu, ids] of Object.entries(por)) { const acc = cjCuenta(cu); if (!acc) continue;
+      for (let i = 0; i < ids.length; i += 20) { let r = null; for (let t = 0; t < 4 && !r; t++) { try { r = await mlGet('https://api.mercadolibre.com/items', await getValidToken(acc), { ids: ids.slice(i, i + 20).join(','), attributes: 'id,category_id,domain_id,status,attributes' }) } catch (e) { await new Promise(z => setTimeout(z, 4000)) } }
+        const L = []; for (const x of r || []) { const b = x && x.body; if (!b || !b.id) continue; cats.add(b.category_id); const a = {}; for (const z of b.attributes || []) if (AX_IDS.includes(z.id) && z.value_name) a[z.id] = z.value_name; L.push(b.id + '\t' + b.category_id + '\t' + (b.status || '') + '\t' + JSON.stringify(a)) }
+        if (L.length) fs.appendFileSync(f, L.join('\n') + '\n'); AX.hechos += L.length } }
+    const C = {}; for (const c of cats) { try { const r = await fetch(`https://api.mercadolibre.com/categories/${c}/attributes`); if (r.ok) C[c] = (await r.json()).filter(a => AX_IDS.includes(a.id)).map(a => ({ id: a.id, n: a.name, t: { required: !!(a.tags || {}).required, hidden: !!(a.tags || {}).hidden }, vt: a.value_type, v: (a.values || []).map(v => [v.id, v.name]) })) } catch (e) { } }
+    fs.appendFileSync(f, '#CATS\t' + JSON.stringify(C) + '\n'); AX.corriendo = false; AX.fin = new Date().toISOString(); AX.bytes = fs.statSync(f).size;
+  }
+  route('POST', '/api/pub/attrs_export', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (!AX.corriendo) axCorrer().catch(e => { AX.corriendo = false; AX.error = String(e) }); sendJSON(res, 200, { ok: true }) });
+  route('GET', '/api/pub/attrs_export', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, AX) });
+  route('GET', '/api/pub/attrs_export/parte', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const q = new URL(req.url, 'http://x').searchParams; const k = +q.get('k') || 0, n = +q.get('n') || 49000;
+    const t = fs.readFileSync(cjP('attrs_export.txt'), 'utf8'); res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(t.slice(k * n, (k + 1) * n)) });
   route('POST', '/api/pub/mejora', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.mejora(b.cuentas || [])) });
   route('GET', '/api/pub/mejora', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.mejoraEstado()) });
   route('POST', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.cero(b.cuentas || [], !!b.aplicar, b.sin_envios !== false)) });
