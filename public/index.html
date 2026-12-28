@@ -14737,9 +14737,10 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   function contComprasDeuda(state) {
     var provs = (state && state.proveedores) || [], comps = (state && state.comprobantes) || [], pagos = (state && state.pagos) || [];
     var by = {};
+    var rd = ((contD() || {}).config || {}).reset_desde || ''; var desde = function (x) { return !rd || String(x.created_at || x.fecha || '').slice(0, 10) >= rd; };   // reinicio del Contable: solo lo cargado desde esa fecha
     provs.forEach(function (p) { by[p.id] = { d1: Number(p.descuento_pct) || 0, d2: Number(p.descuento_pct2) || 0, fact: 0, nc: 0, pag: 0 }; });
-    comps.forEach(function (c) { var b = by[c.proveedor_id]; if (!b) return; if (c.tipo === 'factura') b.fact += Number(c.importe) || 0; else if (c.tipo === 'nc') b.nc += Number(c.importe) || 0; });
-    pagos.forEach(function (pg) { var b = by[pg.proveedor_id]; if (!b) return; b.pag += Number(pg.importe) || 0; });
+    comps.forEach(function (c) { var b = by[c.proveedor_id]; if (!b || !desde(c)) return; if (c.tipo === 'factura') b.fact += Number(c.importe) || 0; else if (c.tipo === 'nc') b.nc += Number(c.importe) || 0; });
+    pagos.forEach(function (pg) { var b = by[pg.proveedor_id]; if (!b || !desde(pg)) return; b.pag += Number(pg.importe) || 0; });
     var facturado = 0, real = 0;
     Object.keys(by).forEach(function (k) { var b = by[k]; var bruto = b.fact - b.nc - b.pag; facturado += bruto; var factor = (1 - b.d1 / 100) * (1 - b.d2 / 100); real += (bruto > 0 ? bruto * factor : bruto); });
     return { facturado: facturado, real: real };
