@@ -19003,6 +19003,50 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // ---------- CREAR UNA PUBLICACIÓN NUEVA ----------
   // body: { cuenta: 'DARIO', item: {cuerpo para POST /items}, descripcion: 'texto', flex: true, aplicar: false }
   // aplicar:false -> solo valida con Mercado Libre (/items/validate), no publica nada.
+  // ---------- PRODUCTOS DE UNA SOLA PIEZA QUE ML MARCA "AMBOS LADOS" ----------
+  // Regla de Daniel: si la pieza es una sola (sirve para cualquier lado), el atributo Lado no va "Ambos lados" (el comprador espera el par):
+  // se deja en "No aplica" y la descripción aclara que el precio es por UNIDAD. Los juegos/pares/kits no se tocan.
+  const AMBOS_ID = '43419976';
+  const UNIDAD_NOTA = 'IMPORTANTE: EL PRECIO ES POR UNIDAD. Incluye 1 (una) sola pieza, no el par. Si necesitás ambos lados, comprá 2 unidades.';
+  const esJuego = t => /\bjuegos?\b|\bpar(es)?\b|\bkits?\b|\bx\s?2\b|\(2\)|\bambos\b|\bcombo\b|\bset\b|2\s*unidades|izq\w*\s*(y|e|\/|-|\+)\s*der|der\w*\s*(y|e|\/|-|\+)\s*izq/i.test(String(t || ''));
+  const conNotaUnidad = d => /precio es por unidad/i.test(d || '') ? d : UNIDAD_NOTA + '\n\n' + (d || '');
+  async function unidadFix(id, token, ver) {   // devuelve { lado, desc } con lo que hizo
+    const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,title,family_name,attributes,variations' });
+    const sp = (it.attributes || []).find(a => a.id === 'SIDE_POSITION');
+    if (!sp || String(sp.value_id) !== AMBOS_ID) return { lado: 'no es ambos' };
+    if ((it.variations || []).some(v => (v.attribute_combinations || []).some(a => a.id === 'SIDE_POSITION'))) return { lado: 'en variaciones' };
+    const nom = it.family_name || String(it.title || '').replace(/\s*ambos lados\s*$/i, '');
+    if (esJuego(nom)) return { lado: 'juego', nom };
+    const r = { nom };
+    if (ver) { r.lado = 'cambiaría'; return r }
+    await mlPut(`https://api.mercadolibre.com/items/${id}`, { attributes: [{ id: 'SIDE_POSITION', value_id: '-1', value_name: null }] }, token); r.lado = 'no aplica';
+    try { let d = ''; try { d = (await mlGet(`https://api.mercadolibre.com/items/${id}/description`, token)).plain_text || '' } catch (e) { }
+      const n = conNotaUnidad(d); if (n !== d) { await mlPut(`https://api.mercadolibre.com/items/${id}/description?api_version=2`, { plain_text: n }, token); r.desc = 'nota agregada' } else r.desc = 'ya tenía' } catch (e) { r.desc = 'error ' + fmErr(e) }
+    return r;
+  }
+  const AMB = (() => { try { return JSON.parse(fs.readFileSync(cjP('ambos_estado.json'), 'utf8')) } catch (e) { return {} } })();
+  const ambG = () => { try { fs.writeFileSync(cjP('ambos_estado.json'), JSON.stringify(AMB)) } catch (e) { } };
+  async function ambosCuenta(name, aplicar) {
+    const acc = cjCuenta(name); const token0 = await getValidToken(acc); const E = AMB[name] = { inicio: new Date().toISOString(), vivo: true, aplicar, rev: 0, ambos: 0, juego: 0, hechos: 0, err: 0, lista: [], errs: [] }; ambG();
+    for (const status of ['active', 'paused']) { let scroll = null;
+      for (let k = 0; k < 2000 && E.vivo; k++) { const token = await getValidToken(acc); const p = { limit: 100, status, search_type: 'scan' }; if (scroll) p.scroll_id = scroll;
+        let d; try { d = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, p) } catch (e) { await new Promise(z => setTimeout(z, 5000)); continue }
+        scroll = d.scroll_id; const ids = d.results || []; if (!ids.length) break;
+        for (let i = 0; i < ids.length; i += 20) { let m = []; try { m = await mlGet(`https://api.mercadolibre.com/items`, token, { ids: ids.slice(i, i + 20).join(','), attributes: 'id,title,family_name,attributes,variations' }) } catch (e) { continue }
+          for (const x of m) { const it = x.body || {}; E.rev++; const sp = (it.attributes || []).find(a => a.id === 'SIDE_POSITION'); if (!sp || String(sp.value_id) !== AMBOS_ID) continue; E.ambos++;
+            const nom = it.family_name || String(it.title || '').replace(/\s*ambos lados\s*$/i, ''); if (esJuego(nom)) { E.juego++; continue }
+            if (!aplicar) { E.lista.push(it.id + ' ' + nom); continue }
+            try { const r = await unidadFix(it.id, token); if (r.lado === 'no aplica') { E.hechos++; E.lista.push(it.id + ' ' + nom) } } catch (e) { E.err++; E.errs.push(it.id + ' ' + fmErr(e)) } }
+          if (E.rev % 2000 < 20) ambG() } } }
+    E.vivo = false; E.fin = new Date().toISOString(); ambG();
+  }
+  route('POST', '/api/pub/ambos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req);
+    if (b.id) { const acc = cjCuenta(String(b.cuenta || '').toUpperCase()); return sendJSON(res, 200, await unidadFix(String(b.id).toUpperCase(), await getValidToken(acc), !b.aplicar)) }
+    (async () => { for (const c of b.cuentas || []) { try { await ambosCuenta(String(c).toUpperCase(), !!b.aplicar) } catch (e) { AMB[c] = Object.assign(AMB[c] || {}, { vivo: false, error: String(e) }); ambG() } } })(); sendJSON(res, 200, { ok: true }) });
+  route('GET', '/api/pub/ambos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const det = new URL(req.url, 'http://x').searchParams.get('detalle');
+    sendJSON(res, 200, Object.fromEntries(Object.entries(AMB).map(([k, v]) => [k, det ? v : Object.assign({}, v, { lista: (v.lista || []).length, errs: (v.errs || []).slice(-5) })]))) });
+  route('POST', '/api/pub/ambos/detener', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); for (const k in AMB) AMB[k].vivo = false; ambG(); sendJSON(res, 200, { ok: true }) });
+
   route('POST', '/api/items/crear', async (req, res) => {
     const sess = fmAdmin(req); if (!sess) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req);
@@ -19016,6 +19060,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       try { fs.appendFileSync(cjP('items_creados.jsonl'), JSON.stringify({ t: Date.now(), por: sess.username || 'admin', cuenta: acc.name, id: it.id, titulo: b.item.title }) + '\n') } catch (e) { }
       if (b.descripcion) { try { await mlPost(`https://api.mercadolibre.com/items/${it.id}/description`, { plain_text: b.descripcion }, token); out.descripcion = 'ok' } catch (e) { out.descripcion = det(e) } }
       if (b.flex) { try { out.flex = await updateFlexForItem(it.id, 'si', token) } catch (e) { out.flex = det(e) } }
+      try { out.unidad = await unidadFix(it.id, token) } catch (e) { out.unidad = det(e) }   // pieza única marcada "Ambos lados" → No aplica + nota POR UNIDAD
       sendJSON(res, 200, out);
     } catch (e) { out.error = det(e); sendJSON(res, 200, out) }
   });
