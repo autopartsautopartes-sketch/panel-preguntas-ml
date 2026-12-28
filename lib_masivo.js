@@ -171,10 +171,20 @@ module.exports = function (ctx) {
       try { const j = await api('/api/compat/cargar', { items, aplicar: true }); (j.resultados || []).forEach(x => { const ok = /hecho|ya est/.test(x.estado || ''); E.cnt[ok ? 'compat ok' : 'compat error'] = (E.cnt[ok ? 'compat ok' : 'compat error'] || 0) + 1; E.hechos[x.id + ':compat'] = ok ? 1 : 'x' }) } catch (e) { }
       if (i % 30 === 0) mjG();
     }
+    // paso 2: descripción nueva con el formato de la cuenta (desc/mejora_<cu>.json.gz); si es pieza sola sin lado, va la nota POR UNIDAD
+    let ds = {}; try { ds = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'desc', 'mejora_' + cu + '.json.gz'))).toString()) } catch (e) { }
+    const NOTA = 'IMPORTANTE: EL PRECIO ES POR UNIDAD. Incluye 1 (una) sola pieza, no el par. Si necesitás ambos lados, comprá 2 unidades.';
+    const juego = t => /\bjuegos?\b|\bpar(es)?\b|\bkits?\b|\bx\s?2\b|\bambos\b|\bcombo\b|\bset\b/i.test(String(t || ''));
+    const dids = Object.keys(ds).filter(i => !E.hechos[i + ':desc']); E.desc_total = Object.keys(ds).length;
+    for (let i = 0; i < dids.length && MJ.vivo; i++) { const id = dids[i]; let txt = ds[id];
+      try { const it = await ml(cu, '/items/' + id + '?attributes=id,title,family_name,attributes,status'); if (!it || /closed/.test(it.status || '')) { E.hechos[id + ':desc'] = 'x'; continue }
+        const sp = (it.attributes || []).find(a => a.id === 'SIDE_POSITION'); if (sp && String(sp.value_id) === '-1' && !juego(it.family_name || it.title)) { const L = txt.split('\n'); const k = L.findIndex((l, j) => j < 12 && /^[A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 \/\-\.\(\)]{8,}$/.test(l.trim()) && !/AUTOCHAP/.test(l)); if (k >= 0) L.splice(k + 1, 0, '', NOTA); else L.unshift(NOTA, ''); txt = L.join('\n') }
+        const j = await api('/api/pub/item/texto', { id, descripcion: txt, confirmar: true }); const ok = j && j.descripcion === 'ok'; E.cnt[ok ? 'desc ok' : 'desc error'] = (E.cnt[ok ? 'desc ok' : 'desc error'] || 0) + 1; E.hechos[id + ':desc'] = ok ? 1 : 'x' } catch (e) { E.cnt['desc error'] = (E.cnt['desc error'] || 0) + 1 }
+      if (i % 30 === 0) mjG() }
     if (MJ.vivo) E.fin = new Date().toISOString(); mjG();
   }
-  function mejora(cuentas) { if (MJ.vivo) return { ya: true }; MJ.vivo = true; MJ.cola = cuentas; mjG(); (async () => { for (const cu of cuentas) { if (!MJ.vivo) break; if (MJ.cuentas[cu] && MJ.cuentas[cu].fin) continue; try { await mejoraCuenta(cu) } catch (e) { MJ.error = String(e) } } MJ.vivo = false; MJ.actual = null; mjG() })(); return { ok: true } }
-  function mejoraEstado() { return { vivo: MJ.vivo, actual: MJ.actual, cola: MJ.cola, cuentas: Object.fromEntries(Object.entries(MJ.cuentas).map(([k, v]) => [k, { inicio: v.inicio, fin: v.fin, compat_total: v.compat_total, cnt: v.cnt }])) } }
+  function mejora(cuentas) { if (MJ.vivo) return { ya: true }; MJ.vivo = true; MJ.cola = cuentas; mjG(); (async () => { for (const cu of cuentas) { if (!MJ.vivo) break; if (MJ.cuentas[cu] && MJ.cuentas[cu].fin && MJ.cuentas[cu].paso2) continue; if (MJ.cuentas[cu]) MJ.cuentas[cu].paso2 = true; try { await mejoraCuenta(cu) } catch (e) { MJ.error = String(e) } } MJ.vivo = false; MJ.actual = null; mjG() })(); return { ok: true } }
+  function mejoraEstado() { return { vivo: MJ.vivo, actual: MJ.actual, cola: MJ.cola, cuentas: Object.fromEntries(Object.entries(MJ.cuentas).map(([k, v]) => [k, { inicio: v.inicio, fin: v.fin, compat_total: v.compat_total, desc_total: v.desc_total, cnt: v.cnt }])) } }
   function mejoraRetomar() { if (MJ.vivo) { MJ.vivo = false; mejora(MJ.cola || []) } }
   return { iniciar, retomar, detener, estado, reemplazos, enriquecer, cero, ceroEstado, mejora, mejoraEstado, mejoraRetomar, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
 };
