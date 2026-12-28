@@ -5450,7 +5450,7 @@ route('GET', '/api/sales/label', async (req, res) => {
     if (!labelRes.headers.get('location') && labelRes.status >= 400) {   // ML no da la etiqueta todavía: devolver el motivo para mostrarlo
       let motivo = '', sub = '', libera = '';
       try { const j = await labelRes.json(); motivo = ((j.failed_shipments || [])[0] || {}).cause || j.message || '' } catch (e) { }
-      try { const sh = await mlGet(`https://api.mercadolibre.com/shipments/${shipmentId}`, token, {}, { 'x-format-new': 'true' }); sub = [sh.status, sh.substatus].filter(Boolean).join(' / '); libera = ((sh.shipping_option || {}).buffering || {}).date || '' } catch (e) { }
+      try { const sh = await mlGet(`https://api.mercadolibre.com/shipments/${shipmentId}`, token, {}); sub = [sh.status, sh.substatus].filter(Boolean).join(' / '); libera = ((sh.shipping_option || {}).buffering || {}).date || '' } catch (e) { }
       return sendJSON(res, 200, { error: 'ML todavía no habilita la etiqueta', motivo, estado_envio: sub, libera });
     }
     sendJSON(res, 200, { url: labelUrl });
@@ -18939,7 +18939,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try { const txt = require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'attr', String(b.cuenta || '').toLowerCase().replace(/[^a-z0-9]/g, '') + '_todas_fotos.jsonl.gz'))).toString(); let a = 0; while (a < txt.length) { let e = txt.indexOf('\n', a); if (e < 0) e = txt.length; const t = txt.indexOf('\t', a); if (t > a && t < e) { const id = txt.slice(a, t); if (quiero.has(id)) out[id] = JSON.parse(txt.slice(t + 1, e)) } a = e + 1 } } catch (e) { return sendJSON(res, 500, { error: String(e.message || e) }) }
     sendJSON(res, 200, out);
   });
-  route('POST', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.cero(b.cuentas || [], !!b.aplicar)) });
+  route('POST', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.cero(b.cuentas || [], !!b.aplicar, b.sin_envios !== false)) });
   route('GET', '/api/pub/masivo/cero', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.ceroEstado(new URL(req.url, 'http://x').searchParams.get('detalle'))) });
   route('POST', '/api/pub/masivo/enriquecer', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.enriquecer(b.cuentas || [])) });
   route('GET', '/api/pub/masivo/reemplazos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.reemplazos()) });

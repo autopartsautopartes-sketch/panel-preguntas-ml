@@ -137,7 +137,8 @@ module.exports = function (ctx) {
       const it = await ml(cu, '/items/' + r.id + '?attributes=family_name,title'); const f = ((it.family_name || it.title) || '').trim().toLowerCase().slice(0, 60);
       if (fam.has(f)) { borrar.push(r.id); cnt(E.hechos, 'ya tenía reemplazo → eliminar'); continue }
       const d = await ml(cu, '/sites/MLA/domain_discovery/search?limit=5&q=' + encodeURIComponent(r.t)); const cs = [...new Set(d.map(x => x.category_id))].filter(c => c !== r.cat);
-      let cl = null; for (const c of cs) { const k = await clonar(cu, r, c, co[r.id]); const e = await k.valida(); if (/"type":"error"/.test(e) || /lost_me2/.test(e)) continue; cl = k; break }
+      let cl = null, sinEnv = null; for (const c of cs) { const k = await clonar(cu, r, c, co[r.id]); const e = await k.valida(); if (/"type":"error"/.test(e)) continue; if (/lost_me2/.test(e)) { sinEnv = sinEnv || k; continue } cl = k; break }
+      if (!cl && sinEnv && SIN_ENV) { cl = sinEnv; cnt(E.hechos, 'publicada sin Mercado Envíos') }   // Daniel: si no hay categoría con envíos, se publica igual sin envíos
       if (!cl) { cnt(E.hechos, 'sin categoría con envíos'); (E.pend.sin_envios = E.pend.sin_envios || []).push(r.id + ' ' + String(r.t).slice(0, 50)); continue }
       fam.add(f); S.fam[cu] = [...fam]; const nuevo = await cl.crear(); (E.reemplazos = E.reemplazos || []).push(r.id + '>' + nuevo); borrar.push(r.id); cnt(E.hechos, 'vuelta a publicar');
     } catch (e) { cnt(E.hechos, 'error recategorizar') } g0() }
@@ -147,7 +148,7 @@ module.exports = function (ctx) {
     for (let i = 0; i < borrar.length; i += 12) { if (!C0[cu].vivo) break; try { const j = await api('/api/items/eliminar', { ids: borrar.slice(i, i + 12), confirmar: true }); (j.resultados || []).forEach(x => cnt(E.hechos, x.error ? 'error al eliminar' : 'eliminadas')) } catch (e) { } g0() }
     E.fase = 'terminada'; E.fin = new Date().toISOString(); g0();
   }
-  let PARAR0 = false; function cero(cuentas, aplicar) { PARAR0 = false; (async () => { for (const cu of cuentas) { if (PARAR0) break; try { await cero1(cu, aplicar) } catch (e) { C0[cu].error = String(e) } C0[cu].vivo = false; g0() } })(); return { ok: true } }
+  let PARAR0 = false, SIN_ENV = false; function cero(cuentas, aplicar, sinEnvios) { PARAR0 = false; SIN_ENV = !!sinEnvios; (async () => { for (const cu of cuentas) { if (PARAR0) break; try { await cero1(cu, aplicar) } catch (e) { C0[cu].error = String(e) } C0[cu].vivo = false; g0() } })(); return { ok: true } }
   function ceroEstado(det) { const o = {}; for (const [k, v] of Object.entries(C0)) { o[k] = Object.assign({}, v); if (!det) { o[k].pend = Object.fromEntries(Object.entries(v.pend || {}).map(([a, b]) => [a, b.length])); o[k].reemplazos = (v.reemplazos || []).length } } return o }
   return { iniciar, retomar, detener, estado, reemplazos, enriquecer, cero, ceroEstado, probarFam: async cu => { const st = await familias(cu); return S.famDebug[cu] } };
 };
