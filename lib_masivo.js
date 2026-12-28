@@ -44,6 +44,14 @@ module.exports = function (ctx) {
       if (a.id === 'BRAND') attrs.push({ id: 'BRAND', value_name: 'Genérica' });
       else if (a.id === 'PART_NUMBER') { const s = (it.attributes || []).find(x => x.id === 'SELLER_SKU'); attrs.push({ id: 'PART_NUMBER', value_name: (s && s.value_name) || 'S/N' }) }
     }
+    if (!attrs.some(a => a.id === 'SELLER_PACKAGE_HEIGHT')) {   // ML pide medidas del paquete: por rubro (tabla del catálogo) según el título
+      let D = null; try { D = leer('dims_rubro') } catch (e) { D = {} }
+      const nt = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9 ]/g, ' ');
+      const t = ' ' + nt(it.family_name || it.title) + ' '; let best = null, bl = 0;
+      for (const [rub, v] of Object.entries(D)) { const ws = nt(rub).split(/\s+/).filter(w => w.length > 2); if (ws.length && ws.every(w => t.includes(' ' + w + ' ')) && ws.join(' ').length > bl) { best = v; bl = ws.join(' ').length } }
+      const [h, l_, w, g] = best || [35, 15, 25, 1000];
+      attrs.push({ id: 'SELLER_PACKAGE_HEIGHT', value_name: h + ' cm' }, { id: 'SELLER_PACKAGE_LENGTH', value_name: l_ + ' cm' }, { id: 'SELLER_PACKAGE_WIDTH', value_name: w + ' cm' }, { id: 'SELLER_PACKAGE_WEIGHT', value_name: Math.round(g) + ' g' });
+    }
     const item = { family_name: (it.family_name || it.title).slice(0, 60), category_id: cat, price: it.price, currency_id: it.currency_id, available_quantity: Math.max(1, it.available_quantity || 1), buying_mode: it.buying_mode, listing_type_id: it.listing_type_id, condition: it.condition || 'new',
       pictures: (it.pictures || []).slice(0, 10).map(p => ({ id: p.id })), attributes: attrs, sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: !!(it.shipping || {}).local_pick_up, free_shipping: !!(it.shipping || {}).free_shipping } };
