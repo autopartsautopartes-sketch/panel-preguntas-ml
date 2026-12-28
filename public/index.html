@@ -6115,6 +6115,10 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       const data = await res.json();
       if (data.url) {
         window.open(data.url, '_blank');
+      } else if (data.error) {
+        const sub = String(data.estado_envio || '');
+        const expl = /buffered/i.test(sub) ? 'ML la libera más tarde (envío programado)' : /pending/i.test(sub) ? 'el envío todavía está pendiente en ML' : '';
+        showToast('Etiqueta no disponible todavía' + (expl ? ': ' + expl : '') + (sub ? ' [' + sub + ']' : ''), 'error');
       } else {
         showToast('No se pudo obtener la etiqueta', 'error');
       }

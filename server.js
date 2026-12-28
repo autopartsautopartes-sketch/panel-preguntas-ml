@@ -5447,6 +5447,12 @@ route('GET', '/api/sales/label', async (req, res) => {
       redirect: 'manual'
     });
     const labelUrl = labelRes.headers.get('location') || `https://api.mercadolibre.com/shipment_labels?shipment_ids=${shipmentId}&response_type=pdf&access_token=${token}`;
+    if (!labelRes.headers.get('location') && labelRes.status >= 400) {   // ML no da la etiqueta todavía: devolver el motivo para mostrarlo
+      let motivo = '', sub = '';
+      try { const j = await labelRes.json(); motivo = ((j.failed_shipments || [])[0] || {}).cause || j.message || '' } catch (e) { }
+      try { const sh = await mlGet(`https://api.mercadolibre.com/shipments/${shipmentId}`, token, {}, { 'x-format-new': 'true' }); sub = [sh.status, sh.substatus].filter(Boolean).join(' / ') } catch (e) { }
+      return sendJSON(res, 200, { error: 'ML todavía no habilita la etiqueta', motivo, estado_envio: sub });
+    }
     sendJSON(res, 200, { url: labelUrl });
   } catch (err) {
     console.error('Error label:', err.message || err);
@@ -18667,7 +18673,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); const acc = cjCuenta(String(b.cuenta || 'MARA').toUpperCase()); const token = await getValidToken(acc);
     const out = [];
     for (const p of (b.paths || []).slice(0, 40)) {
-      if (!/^\/(sites\/MLA\/domain_discovery\/search|categories\/MLA\d+(\/attributes)?|catalog_domains\/|items\/MLA\d+(\/health(\/actions)?|\/shipping_options|\/description)?(\?|$)|users\/\d+\/shipping_options\/free|item\/MLA\d+\/performance)/.test(p)) { out.push({ p, error: 'no permitido' }); continue }
+      if (!/^\/(sites\/MLA\/domain_discovery\/search|categories\/MLA\d+(\/attributes)?|catalog_domains\/|items\/MLA\d+(\/health(\/actions)?|\/shipping_options|\/description)?(\?|$)|users\/\d+\/shipping_options\/free|item\/MLA\d+\/performance|shipments\/\d+(\?|$))/.test(p)) { out.push({ p, error: 'no permitido' }); continue }
       try { out.push({ p, r: await mlGet('https://api.mercadolibre.com' + p, token) }) } catch (e) { out.push({ p, error: fmErr(e), status: e.response && e.response.status }) }
     }
     sendJSON(res, 200, { out });
