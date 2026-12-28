@@ -9701,10 +9701,10 @@ route('GET', '/api/local/data', async (req, res) => {
 });
 // Suma de saldos de caja de las 2 sucursales (efectivo+cheque − salidas) — para Contable.
 // (Asignada a la var de nivel módulo para que Contable, que está fuera de este IIFE, la vea.)
-localCajaSaldoTotal = function () {
+localCajaSaldoTotal = function (desde) {
   try {
     const db = loadDB();
-    const orders = (db.local_sales || []);
+    const orders = (db.local_sales || []).filter(o => !desde || String(o.fecha || o.created_at || '').slice(0, 10) >= desde);   // Contable: solo desde el reinicio
     const MEDIOS = ['EFECTIVO', 'TRANSFERENCIA', 'TARJETA', 'CHEQUE'];
     const bySuc = {};
     const norm = s => LOCAL_SUCS.includes(String(s || '').toUpperCase()) ? String(s).toUpperCase() : 'RUFINO';
@@ -17242,7 +17242,7 @@ async function contComputeResumenSnapshot() {
   const prov = provReal;                         // por defecto CON descuento
   // Caja de Local (suma de las 2 sucursales) y Parabrisas "me tienen que pagar": entran como
   // activos en ¿Cómo estoy? (debajo de Saldos) y suman al Cash Flow (lado entradas).
-  const localCaja = (localCajaSaldoTotal() || {}).total || 0;
+  const localCaja = (localCajaSaldoTotal(c.config.reset_desde || '') || {}).total || 0;
   const parabrisasPorCobrar = parabrisasPorCobrarTotal() || 0;
   const saldo = mp - cheques - prestamosDeuda - prov + localCaja + parabrisasPorCobrar;
 
@@ -17441,7 +17441,7 @@ function contSaldoActual() {
     (cs.pagos || []).forEach(pg => { const b = by[pg.proveedor_id]; if (b) b.pag += num(pg.importe); });
     Object.keys(by).forEach(k => { const b = by[k]; const bruto = b.fact - b.nc - b.pag; const f = (1 - b.d1 / 100) * (1 - b.d2 / 100); provReal += (bruto > 0 ? bruto * f : bruto); });
   } catch (e) {}
-  const localCaja = (localCajaSaldoTotal() || {}).total || 0;
+  const localCaja = (localCajaSaldoTotal(c.config.reset_desde || '') || {}).total || 0;
   const parab = parabrisasPorCobrarTotal() || 0;
   return Math.round((mp - cheques - prest - provReal + localCaja + parab) * 100) / 100;
 }
