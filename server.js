@@ -19009,7 +19009,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const AMBOS_ID = '43419976';
   const UNIDAD_NOTA = 'IMPORTANTE: EL PRECIO ES POR UNIDAD. Incluye 1 (una) sola pieza, no el par. Si necesitás ambos lados, comprá 2 unidades.';
   const esJuego = t => /\bjuegos?\b|\bpar(es)?\b|\bkits?\b|\bx\s?2\b|\(2\)|\bambos\b|\bcombo\b|\bset\b|2\s*unidades|izq\w*\s*(y|e|\/|-|\+)\s*der|der\w*\s*(y|e|\/|-|\+)\s*izq|\b(ó|o)pticas\b|\bfaros\b|\bfaroles\b|\bespejos\b|\bgiros\b|\bmanijas\b|\bcerraduras\b|\bbisagras\b|\bmolduras\b|\bcachas\b|\bdeflectores\b|\breflectores\b|\bluces\b|\bguardaplast\w*s\b|\bpu(ñ|n)os\b|\bterminales\b|\brotulas\b|\brótulas\b|\bamortiguadores\b|\bpastillas\b|\bzapatas\b|\bdiscos\b|\belevadores\b|\bmaquinas\b|\bmáquinas\b/i.test(String(t || ''));
-  const conNotaUnidad = d => /precio es por unidad/i.test(d || '') ? d : UNIDAD_NOTA + '\n\n' + (d || '');
+  const conNotaUnidad = d => { d = d || ''; if (/precio es por unidad/i.test(d)) return d; const L = d.split('\n'); const k = L.findIndex((l, i) => i < 12 && /^\s*\*.+\*\s*$/.test(l)); if (k < 0) return UNIDAD_NOTA + '\n\n' + d; L.splice(k + 1, 0, '', UNIDAD_NOTA); return L.join('\n') };   // va debajo del nombre del producto (AUTOCHAP queda arriba de todo)
   async function unidadFix(id, token, ver) {   // devuelve { lado, desc } con lo que hizo
     const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,title,family_name,attributes,variations' });
     const sp = (it.attributes || []).find(a => a.id === 'SIDE_POSITION');
