@@ -6117,7 +6117,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         window.open(data.url, '_blank');
       } else if (data.error) {
         const sub = String(data.estado_envio || '');
-        const expl = /buffered/i.test(sub) ? 'ML la libera más tarde (envío programado)' : /pending/i.test(sub) ? 'el envío todavía está pendiente en ML' : '';
+        const lib = data.libera ? new Date(data.libera).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        const expl = /buffered/i.test(sub) ? 'ML la libera ' + (lib ? 'el ' + lib : 'más tarde') + ' (envío programado)' : /pending/i.test(sub) ? 'el envío todavía está pendiente en ML' : '';
         showToast('Etiqueta no disponible todavía' + (expl ? ': ' + expl : '') + (sub ? ' [' + sub + ']' : ''), 'error');
       } else {
         showToast('No se pudo obtener la etiqueta', 'error');

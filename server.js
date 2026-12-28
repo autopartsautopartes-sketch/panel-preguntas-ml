@@ -5448,10 +5448,10 @@ route('GET', '/api/sales/label', async (req, res) => {
     });
     const labelUrl = labelRes.headers.get('location') || `https://api.mercadolibre.com/shipment_labels?shipment_ids=${shipmentId}&response_type=pdf&access_token=${token}`;
     if (!labelRes.headers.get('location') && labelRes.status >= 400) {   // ML no da la etiqueta todavía: devolver el motivo para mostrarlo
-      let motivo = '', sub = '';
+      let motivo = '', sub = '', libera = '';
       try { const j = await labelRes.json(); motivo = ((j.failed_shipments || [])[0] || {}).cause || j.message || '' } catch (e) { }
-      try { const sh = await mlGet(`https://api.mercadolibre.com/shipments/${shipmentId}`, token, {}, { 'x-format-new': 'true' }); sub = [sh.status, sh.substatus].filter(Boolean).join(' / ') } catch (e) { }
-      return sendJSON(res, 200, { error: 'ML todavía no habilita la etiqueta', motivo, estado_envio: sub });
+      try { const sh = await mlGet(`https://api.mercadolibre.com/shipments/${shipmentId}`, token, {}, { 'x-format-new': 'true' }); sub = [sh.status, sh.substatus].filter(Boolean).join(' / '); libera = ((sh.shipping_option || {}).buffering || {}).date || '' } catch (e) { }
+      return sendJSON(res, 200, { error: 'ML todavía no habilita la etiqueta', motivo, estado_envio: sub, libera });
     }
     sendJSON(res, 200, { url: labelUrl });
   } catch (err) {
