@@ -16712,6 +16712,10 @@ route('POST', '/api/contable/mutate', async (req, res) => {
         extraResp = { reset_desde: f, periodo: contCurrentPeriod(db) };
         break;
       }
+      case 'reset.incluir': {   // comprobantes de Compras cargados antes del reinicio que siguen vigentes (vienen en el resumen de deuda actual)
+        const set = new Set(c.config.reset_incluir || []); (p.ids || []).forEach(i => set.add(String(i))); c.config.reset_incluir = [...set]; extraResp = { incluidos: set.size };
+        break;
+      }
       case 'period.close': {
         const cur = contCurrentPeriod(db);
         if (cur) { cur.closed = true; cur.closed_at = nowISO(); const next = new Date(cur.end + 'T12:00:00'); next.setDate(next.getDate() + 1); contOpenPeriod(db, next); }
@@ -17243,7 +17247,7 @@ async function contComputeResumenSnapshot() {
     const cs = loadCompras();
     const by = {};
     (cs.proveedores || []).forEach(p => { by[p.id] = { d1: num(p.descuento_pct), d2: num(p.descuento_pct2), fact: 0, nc: 0, pag: 0 }; });
-    const rd = c.config.reset_desde || ''; const desdeReset = x => !rd || String(x.created_at || x.fecha || '').slice(0, 10) >= rd;
+    const rd = c.config.reset_desde || ''; const incl = new Set(c.config.reset_incluir || []); const desdeReset = x => !rd || incl.has(x.id) || String(x.created_at || x.fecha || '').slice(0, 10) >= rd;
     (cs.comprobantes || []).forEach(x => { const b = by[x.proveedor_id]; if (!b || !desdeReset(x)) return; if (x.tipo === 'factura') b.fact += num(x.importe); else if (x.tipo === 'nc') b.nc += num(x.importe); });
     (cs.pagos || []).forEach(pg => { const b = by[pg.proveedor_id]; if (!b || !desdeReset(pg)) return; b.pag += num(pg.importe); });
     Object.keys(by).forEach(k => { const b = by[k]; const bruto = b.fact - b.nc - b.pag; provFacturado += bruto; const f = (1 - b.d1 / 100) * (1 - b.d2 / 100); provReal += (bruto > 0 ? bruto * f : bruto); });
