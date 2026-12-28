@@ -16361,6 +16361,7 @@ route('GET', '/api/contable/data', async (req, res) => {
   const db = contLoad();
   let cur = contCurrentPeriod(db);
   if (!cur) { cur = contOpenPeriod(db, new Date()); saveDB(db); }
+  { const hoy = _ciso(new Date()); let k = 0; while (cur && !cur.closed && cur.end < hoy && k++ < 24) { cur.closed = true; cur.closed_at = new Date().toISOString(); const nx = new Date(cur.end + 'T12:00:00'); nx.setDate(nx.getDate() + 1); cur = contOpenPeriod(db, nx) } if (k) saveDB(db) }   // período vencido: se cierra y abre el siguiente solo
   sendJSON(res, 200, {
     config: db.contable.config,
     periods: db.contable.periods,
@@ -16692,6 +16693,16 @@ route('POST', '/api/contable/mutate', async (req, res) => {
         if (r && r.subrubros) r.subrubros = r.subrubros.filter(x => x.id !== p.id);
         break;
       }
+      case 'reset.inicio': {   // Daniel 28/12: empezar de cero desde una fecha (backup completo antes, en DATA_DIR)
+        const f = String(p.fecha || _ciso(new Date())).slice(0, 10);
+        try { fs.writeFileSync(path.join(DATA_DIR, 'contable_reset_' + f + '_' + Date.now() + '.json'), JSON.stringify(c)) } catch (e) { throw new Error('no pude guardar el backup: ' + e.message) }
+        c.transacciones = []; c.intereses_adelanto = []; c.mp_ingresos = []; c.prestamos = [];
+        c.config.period_start_day = 28; c.config.period_end_day = 27; c.config.reset_desde = f;
+        for (const per of c.periods) if (!per.closed) { per.closed = true; per.closed_at = nowISO() }
+        contOpenPeriod(db, new Date(f + 'T12:00:00'));
+        extraResp = { reset_desde: f, periodo: contCurrentPeriod(db) };
+        break;
+      }
       case 'period.close': {
         const cur = contCurrentPeriod(db);
         if (cur) { cur.closed = true; cur.closed_at = nowISO(); const next = new Date(cur.end + 'T12:00:00'); next.setDate(next.getDate() + 1); contOpenPeriod(db, next); }
@@ -16924,9 +16935,11 @@ route('POST', '/api/contable/mp-push', async (req, res) => {
   // Rubro de Negocio para auto-derivar "Pago de factura" → Facturas ML.
   const rubroFacturas = (db.contable.config.rubros.negocio || []).find(r => /factura/i.test(String(r.nombre || '')));
   let added = 0, skipped = 0;
+  const resetDesde = db.contable.config.reset_desde || '';
   for (const m of movs) {
     const mpId = String(m.mp_id || m.operacion || '').trim();
     if (!mpId) { skipped++; continue; }
+    if (resetDesde && String(m.fecha || '').slice(0, 10) < resetDesde) { skipped++; continue; }   // anteriores al reinicio: no se traen
     // ADELANTO DE DINERO: no va a Transacción, impacta directo en Negocio → Intereses adelanto.
     if (m.kind === 'adelanto') {
       const op = String(m.operacion || '').trim();
@@ -17221,8 +17234,9 @@ async function contComputeResumenSnapshot() {
     const cs = loadCompras();
     const by = {};
     (cs.proveedores || []).forEach(p => { by[p.id] = { d1: num(p.descuento_pct), d2: num(p.descuento_pct2), fact: 0, nc: 0, pag: 0 }; });
-    (cs.comprobantes || []).forEach(x => { const b = by[x.proveedor_id]; if (!b) return; if (x.tipo === 'factura') b.fact += num(x.importe); else if (x.tipo === 'nc') b.nc += num(x.importe); });
-    (cs.pagos || []).forEach(pg => { const b = by[pg.proveedor_id]; if (!b) return; b.pag += num(pg.importe); });
+    const rd = c.config.reset_desde || ''; const desdeReset = x => !rd || String(x.created_at || x.fecha || '').slice(0, 10) >= rd;
+    (cs.comprobantes || []).forEach(x => { const b = by[x.proveedor_id]; if (!b || !desdeReset(x)) return; if (x.tipo === 'factura') b.fact += num(x.importe); else if (x.tipo === 'nc') b.nc += num(x.importe); });
+    (cs.pagos || []).forEach(pg => { const b = by[pg.proveedor_id]; if (!b || !desdeReset(pg)) return; b.pag += num(pg.importe); });
     Object.keys(by).forEach(k => { const b = by[k]; const bruto = b.fact - b.nc - b.pag; provFacturado += bruto; const f = (1 - b.d1 / 100) * (1 - b.d2 / 100); provReal += (bruto > 0 ? bruto * f : bruto); });
   } catch (e) { errs.push('No pude leer Deuda proveedores'); }
   const prov = provReal;                         // por defecto CON descuento
