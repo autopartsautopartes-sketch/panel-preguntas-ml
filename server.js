@@ -18991,6 +18991,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pub/masivo/enriquecer', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.enriquecer(b.cuentas || [])) });
   route('GET', '/api/pub/masivo/reemplazos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.reemplazos()) });
   const ARCH = cjP('archivos'); try { fs.mkdirSync(ARCH, { recursive: true }) } catch (e) { }
+  route('GET', '/api/pub/disco', async (req, res) => {   // uso del disco de datos: tamaño por carpeta/archivo de primer nivel
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const tam = p => { try { const st = fs.lstatSync(p); if (!st.isDirectory()) return [st.size, 1]; let b = 0, n = 0; for (const f of fs.readdirSync(p)) { const [x, y] = tam(path.join(p, f)); b += x; n += y } return [b, n] } catch (e) { return [0, 0] } };
+    const out = []; for (const f of fs.readdirSync(DATA_DIR)) { const [b, n] = tam(path.join(DATA_DIR, f)); out.push([f, Math.round(b / 1e6), n]) }
+    out.sort((a, b) => b[1] - a[1]); let total = null, libre = null; try { const sf = fs.statfsSync(DATA_DIR); total = Math.round(sf.blocks * sf.bsize / 1e6); libre = Math.round(sf.bavail * sf.bsize / 1e6) } catch (e) { }
+    sendJSON(res, 200, { dir: DATA_DIR, total_mb: total, libre_mb: libre, top: out.slice(0, 40) });
+  });
   route('GET', '/api/pub/eliminados', async (req, res) => {   // ids eliminados desde una fecha (ms), por cuenta: para sacarlos del LISTADOS
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const desde = +new URL(req.url, 'http://x').searchParams.get('desde') || 0; const o = {};
