@@ -19451,6 +19451,46 @@ ${provs}` });
     datos.items = (Array.isArray(datos.items) ? datos.items : []).map(x => ({ codigo: String(x.codigo || ''), descripcion: String(x.descripcion || ''), cantidad: ffNum(x.cantidad) || 0, precio_unitario: ffNum(x.precio_unitario) || 0, bonificacion_pct: ffNum(x.bonificacion_pct) || 0, importe: ffNum(x.importe) || 0 }));
     return datos;
   }
+  // ---- Verificación de códigos contra la lista del proveedor (catálogo de la tienda) ----
+  let FF_COD = null, FF_CODt = 0, FF_CODp = null;
+  async function ffCodigos() {
+    if (FF_COD && Date.now() - FF_CODt < 6 * 3600e3) return FF_COD;
+    if (FF_CODp) return FF_CODp;
+    FF_CODp = (async () => {
+      const tok = process.env.TIENDA_TOKEN; if (!tok) return FF_COD;
+      const base = String(process.env.TIENDA_URL || 'https://www.autochap.com.ar').replace(/\/$/, '');
+      try {
+        const r = await fetch(base + '/api/panel?codigos=1', { headers: { 'x-panel-token': tok } });
+        if (r.ok) { const j = await r.json(); const M = {}; for (const pv in j.codigos || {}) { const o = j.codigos[pv], idx = { cod: o, norm: {}, lista: [] }; for (const c in o) { idx.norm[ffNormCod(c)] = c; idx.lista.push([c, ffTok(o[c])]) } M[pv.toUpperCase()] = idx } FF_COD = M; FF_CODt = Date.now() }
+      } catch (e) { console.error('[ffoto] codigos', e.message) }
+      return FF_COD;
+    })();
+    try { return await FF_CODp } finally { FF_CODp = null }
+  }
+  const ffNormCod = c => String(c || '').toUpperCase().replace(/[\s.\-\/]/g, '');
+  const ffTok = t => new Set(String(t || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, ' ').trim().split(' ').filter(w => w.length > 1));
+  function ffSim(a, b, sym) { if (!a.size || !b.size) return 0; let n = 0; for (const w of a) if (b.has(w)) n++; return n / (sym ? Math.max(a.size, b.size) : a.size) }
+  // diferencia de caracteres entre dos códigos del mismo largo (0 = iguales); -1 si el largo no coincide
+  function ffDifCod(a, b) { a = ffNormCod(a); b = ffNormCod(b); if (a.length !== b.length) return -1; let d = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) d++; return d }
+  function ffProvKey(nombre) { const n = String(nombre || '').toUpperCase(); if (/\bDM\b|DISTRIBUIDORA DM|DM AUTOPARTES/.test(n)) return 'DM'; if (/CROMOSOL/.test(n)) return 'CROMOSOL'; if (/\bBBA\b/.test(n)) return 'BBA'; if (/OTERO/.test(n)) return 'OTERO'; return n.trim() }
+  async function ffVerificar(provNombre, items) {
+    const M = await ffCodigos(); const idx = M && M[ffProvKey(provNombre)];
+    if (!idx) return null;
+    return (items || []).map(x => {
+      const cod = String(x.codigo || '').trim(), td = ffTok(x.descripcion);
+      const exact = idx.cod[cod] != null ? cod : idx.norm[ffNormCod(cod)];
+      if (exact) { const sim = ffSim(td, idx.lista.find(l => l[0] === exact)?.[1] || new Set()); return { estado: sim >= .4 || !td.size ? 'ok' : 'desc_distinta', codigo: exact, desc_lista: idx.cod[exact], sim: +sim.toFixed(2) } }
+      // no existe: buscar el código de la lista con la misma descripción y un código parecido
+      let mejor = null;
+      for (const [c, tk] of idx.lista) {
+        const sim = ffSim(td, tk); if (sim < .6) continue;
+        const dif = ffDifCod(cod, c); const pts = sim * 10 - (dif < 0 ? 6 : dif * 1.5);
+        if (!mejor || pts > mejor.pts) mejor = { c, sim, dif, pts, sym: ffSim(td, tk, true) };
+      }
+      if (mejor && ((mejor.dif >= 0 && mejor.dif <= 2) || mejor.sym >= .9)) return { estado: 'corregido', leido: cod, codigo: mejor.c, desc_lista: idx.cod[mejor.c], sim: +mejor.sim.toFixed(2), dif: mejor.dif };
+      return { estado: 'no_esta', leido: cod, sugerido: mejor ? mejor.c : null, desc_lista: mejor ? idx.cod[mejor.c] : null };
+    });
+  }
   async function ffProcesar(id) {
     let d = ffLoad(); let it = d.items.find(x => x.id === id); if (!it) return;
     try {
@@ -19482,8 +19522,18 @@ ${provs}` });
     const d = ffLoad(); let L = d.items.slice().reverse();
     if (!c.admin) L = L.filter(x => x.usuario === c.s.username).slice(0, 40);
     const prov = c.admin ? (loadCompras().proveedores || []) : [];
-    if (c.admin) for (const it of L) if (it.estado === 'pendiente' && it.datos) { const pp = (prov.find(p => p.id === (it.match || {}).proveedor_id) || {}).nombre || it.datos.proveedor; try { it.cruce = ffCruzarPedidos(pp, it.datos.items, it.id, false) } catch (e) { } }
+    if (c.admin) for (const it of L) if (it.estado === 'pendiente' && it.datos) {
+      const pp = (prov.find(p => p.id === (it.match || {}).proveedor_id) || {}).nombre || it.datos.proveedor;
+      let its = it.datos.items || [];
+      try { it.verif = await ffVerificar(pp || it.datos.proveedor, its); if (it.verif) its = its.map((x, i) => it.verif[i] && it.verif[i].estado === 'corregido' ? { ...x, codigo: it.verif[i].codigo } : x) } catch (e) { it.verif = null }
+      try { it.cruce = ffCruzarPedidos(pp, its, it.id, false) } catch (e) { }
+    }
     sendJSON(res, 200, { admin: c.admin, items: L.slice(0, 300), proveedores: prov.map(p => ({ id: p.id, nombre: p.nombre, cuentas: (p.cuentas || []).map(x => ({ id: x.id, numero_cliente: x.numero_cliente, alias: x.alias })) })), clave: !!process.env.ANTHROPIC_API_KEY });
+  });
+  route('POST', '/api/ffoto/verificar', async (req, res) => {
+    const c = ffUser(req); if (!c || !c.admin) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req);
+    sendJSON(res, 200, { verif: await ffVerificar(String(b.proveedor || ''), Array.isArray(b.items) ? b.items.slice(0, 80) : []) });
   });
   route('GET', '/api/ffoto/img', async (req, res) => {
     const c = ffUser(req); if (!c || !c.puede) return sendJSON(res, 403, { error: 'Sin permiso' });

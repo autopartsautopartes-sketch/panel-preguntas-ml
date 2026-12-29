@@ -59,6 +59,10 @@
   .acciones .btn:first-child { grid-column: 1 / -1; padding: 15px }
   .cruce { border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 14px; background: #eef6ff; color: #1e3a8a }
   .cruce ul { margin: 6px 0 0; padding-left: 18px }
+  .chk { margin-top: 6px; font-size: 12.5px; line-height: 1.35; border-radius: 8px; padding: 6px 8px }
+  .chk.ok { background: #e6f4ea; color: #145c2a; font-weight: 400 } .chk.cor { background: #fff4e0; color: #6b3d00 } .chk.no { background: #fde8e8; color: #8a1014 }
+  .chk b { font-weight: 700 } .chk button { margin-top: 5px; border: 1px solid currentColor; background: #fff; color: inherit; border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer }
+  .prod.cor { border-color: #f0b35a } .prod.no { border-color: #f3a5a5 }
   .tabs { display: flex; gap: 6px; margin-bottom: 14px }
   .tabs button { border: 1px solid var(--borde); background: #fff; border-radius: 999px; padding: 7px 14px; font: inherit; cursor: pointer }
   .tabs button.on { background: var(--tinta); color: #fff; border-color: var(--tinta) }
@@ -207,9 +211,22 @@ function cruceHtml(c) {
   return `<div class="cruce">${v.length ? `<b>Al aprobar, estas ventas pasan a "Recibido" en Pedidos:</b><ul>${v.map(x => `<li>${esc(x.cuenta)} · venta ${esc(x.venta)} · ${esc(x.codigo)} ×${esc(x.cantidad)}${x.completa ? '' : ' (parcial)'}</li>`).join('')}</ul>` : '<b>No hay pedidos de ventas esperando estos productos.</b>'}
     ${s.length ? `<div style="margin-top:6px">${v.length ? 'Además, estos' : 'Estos'} productos se cargan solo en Compras (no estaban pedidos para una venta):<ul>${s.map(x => `<li>${esc(x.codigo)} ×${esc(x.cantidad)}</li>`).join('')}</ul></div>` : ''}</div>`;
 }
+function provTxt(e, d) { const p = DATA.proveedores.find(p => p.id === e.proveedor_id); return p ? p.nombre : (d.proveedor || 'el proveedor') }
+function chkHtml(v, prov) {
+  if (!v) return '';
+  if (v.estado === 'ok') return `<div class="chk ok">✓ Coincide con la lista de ${esc(prov)}: ${esc(v.desc_lista)}</div>`;
+  if (v.estado === 'corregido') return `<div class="chk cor"><b>Corregido automáticamente.</b> La foto decía <b>${esc(v.leido)}</b>, que no existe en la lista de ${esc(prov)}. Por la descripción es <b>${esc(v.codigo)}</b>: ${esc(v.desc_lista)}</div>`;
+  if (v.estado === 'desc_distinta') return `<div class="chk cor"><b>Revisar:</b> el código existe, pero en la lista de ${esc(prov)} es: ${esc(v.desc_lista)}</div>`;
+  return `<div class="chk no"><b>No está en la lista de ${esc(prov)}.</b>${v.sugerido ? ` ¿Será <b>${esc(v.sugerido)}</b>? ${esc(v.desc_lista)}<br><button data-usar="${esc(v.sugerido)}">Usar ${esc(v.sugerido)}</button>` : ' Revisá el código en la foto.'}</div>`;
+}
+function resumenChk(e, prov) {
+  const V = e.items.map(x => x._v).filter(Boolean); if (!V.length) return '';
+  const ok = V.filter(v => v.estado === 'ok').length, cor = V.filter(v => v.estado === 'corregido').length, mal = V.length - ok - cor;
+  return `<span class="gris" style="font-weight:400"> · ${ok + cor} de ${e.items.length} en la lista de ${esc(prov)}${cor ? ` (${cor} corregido${cor > 1 ? 's' : ''})` : ''}${mal ? ` · <span class="mal">${mal} para revisar</span>` : ''}</span>`;
+}
 function tarjetaRevision(it) {
   const d = it.datos || {}, m = it.match || {};
-  const e = EDIT[it.id] || (EDIT[it.id] = { proveedor_id: m.proveedor_id || '', cuenta_id: m.cuenta_id || '', tipo: d.tipo === 'nc' ? 'nc' : 'factura', es_remito: d.tipo === 'remito', numero: d.numero || '', fecha: d.fecha || '', importe: d.total || '', items: (d.items || []).map(x => ({ ...x })), notas: it.nota || '' });
+  const e = EDIT[it.id] || (EDIT[it.id] = { proveedor_id: m.proveedor_id || '', cuenta_id: m.cuenta_id || '', tipo: d.tipo === 'nc' ? 'nc' : 'factura', es_remito: d.tipo === 'remito', numero: d.numero || '', fecha: d.fecha || '', importe: d.total || '', items: (d.items || []).map((x, i) => { const v = (it.verif || [])[i]; return { ...x, codigo: v && v.estado === 'corregido' ? v.codigo : x.codigo, _v: v || null } }), notas: it.nota || '' });
   const prov = DATA.proveedores.find(p => p.id === e.proveedor_id);
   const sumaItems = e.items.reduce((a, x) => a + (Number(x.importe) || 0), 0);
   const avisos = [];
@@ -234,15 +251,15 @@ function tarjetaRevision(it) {
         </div>
         <p class="gris" style="margin:4px 0">Leído en la foto: ${esc(d.proveedor || '—')}${d.cuit_proveedor ? ' · CUIT ' + esc(d.cuit_proveedor) : ''} · cliente ${esc(d.numero_cliente || '—')}</p>
         ${cuentasHtml(e, d)}
-        <details ${e.items.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;margin-top:6px">Productos (${e.items.length})</summary>
-          <div class="prods">${e.items.map((x, i) => `<div class="prod">
+        <details ${e.items.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;margin-top:6px">Productos (${e.items.length})${resumenChk(e, provTxt(e, d))}</summary>
+          <div class="prods">${e.items.map((x, i) => `<div class="prod ${x._v ? ({ corregido: 'cor', desc_distinta: 'cor', no_esta: 'no' }[x._v.estado] || '') : ''}" data-prod="${i}">
             <div class="cab"><span class="num">${i + 1}</span><input class="cod" data-i="${i}" data-c="codigo" value="${esc(x.codigo)}" aria-label="Código del producto ${i + 1}"></div>
             <textarea rows="3" data-i="${i}" data-c="descripcion" aria-label="Descripción del producto ${i + 1}">${esc(x.descripcion)}</textarea>
             <div class="nums">
               <label>Cant.<input data-i="${i}" data-c="cantidad" inputmode="decimal" value="${esc(x.cantidad)}"></label>
               <label>Precio unit.<input data-i="${i}" data-c="precio_unitario" inputmode="decimal" value="${esc(x.precio_unitario)}"></label>
               <label>Importe<input data-i="${i}" data-c="importe" inputmode="decimal" value="${esc(x.importe)}"></label>
-            </div></div>`).join('')}</div></details>
+            </div><div data-chk>${chkHtml(x._v, provTxt(e, d))}</div></div>`).join('')}</div></details>
         ${it.cruce ? cruceHtml(it.cruce) : ''}
         <label class="f" style="margin-top:10px">Notas<input data-k="notas" value="${esc(e.notas)}"></label>
         <div class="acciones">
@@ -255,13 +272,14 @@ function tarjetaRevision(it) {
 }
 $('#lista').addEventListener('click', async e => {
   if (e.target.matches('img[data-z]')) return zoom(e.target.src);
+  if (e.target.dataset.usar) { const card = e.target.closest('[data-card]'), pr = e.target.closest('[data-prod]'); const inp = pr.querySelector('[data-c="codigo"]'); inp.value = e.target.dataset.usar; EDIT[card.dataset.card].items[+pr.dataset.prod].codigo = inp.value; return reverificar(card, +pr.dataset.prod) }
   const b = e.target.closest('[data-acc]'); if (!b) return;
   const id = b.dataset.id, acc = b.dataset.acc;
   if (acc === 'descartar' && !confirmarInline(b)) return;
   b.disabled = true;
   try {
     let body = { id };
-    if (acc === 'aprobar') { const x = EDIT[id]; body = { id, ...x, tipo: x.tipo === 'remito' ? 'factura' : x.tipo, es_remito: x.tipo === 'remito' || x.es_remito } }
+    if (acc === 'aprobar') { const x = EDIT[id]; body = { id, ...x, items: x.items.map(({ _v, ...r }) => r), tipo: x.tipo === 'remito' ? 'factura' : x.tipo, es_remito: x.tipo === 'remito' || x.es_remito } }
     let r = await fetch('/api/ffoto/' + acc, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     let j = await r.json();
     if (r.status === 409 && j.duplicada) { if (b.dataset.forzar) { body.forzar = true; r = await fetch('/api/ffoto/aprobar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json() } else { b.dataset.forzar = 1; b.textContent = 'Cargar igual (está repetida)'; b.disabled = false; return toast(j.error, 6000) } }
@@ -269,6 +287,17 @@ $('#lista').addEventListener('click', async e => {
     toast(acc === 'aprobar' ? 'Cargada en Compras' + (j.cruce && j.cruce.ventas && j.cruce.ventas.length ? ' · ' + j.cruce.ventas.length + ' renglón(es) de pedidos recibidos' : '') : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada', 6000); delete EDIT[id]; cargar();
   } catch (x) { toast(x.message, 6000); b.disabled = false }
 });
+async function reverificar(card, i) {
+  const x = EDIT[card.dataset.card]; if (!x) return; const it = DATA.items.find(y => y.id === card.dataset.card) || {};
+  try {
+    const r = await fetch('/api/ffoto/verificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proveedor: provTxt(x, it.datos || {}), items: [x.items[i]] }) });
+    const j = await r.json(); const v = j.verif && j.verif[0]; x.items[i]._v = v || null;
+    if (v && v.estado === 'corregido') v.estado = 'no_esta', v.sugerido = v.codigo;  // si lo tipeaste vos, no lo cambio solo: lo sugiero
+    const pr = card.querySelector(`[data-prod="${i}"]`); pr.className = 'prod ' + (v ? ({ desc_distinta: 'cor', no_esta: 'no' }[v.estado] || '') : '');
+    pr.querySelector('[data-chk]').innerHTML = chkHtml(v, provTxt(x, it.datos || {}));
+  } catch (e) { }
+}
+$('#lista').addEventListener('change', e => { if (e.target.dataset.c === 'codigo') { const card = e.target.closest('[data-card]'); if (card) reverificar(card, +e.target.dataset.i) } });
 function confirmarInline(b) { if (b.dataset.seguro) return true; b.dataset.seguro = 1; b.textContent = '¿Seguro? Tocá de nuevo'; setTimeout(() => { delete b.dataset.seguro; b.textContent = 'Descartar' }, 4000); return false }
 $('#lista').addEventListener('input', e => {
   const card = e.target.closest('[data-card]'); if (!card) return; const x = EDIT[card.dataset.card]; if (!x) return;
