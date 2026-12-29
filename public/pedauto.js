@@ -15,7 +15,7 @@
   const NOM = Object.fromEntries(ESTADOS.map(e => [e[0], e[1]]));
   const COL = Object.fromEntries(ESTADOS.map(e => [e[0], e[2]]));
   const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  let DATA = null, FILTRO = 'listo', SEL = new Set();
+  let DATA = null, FILTRO = 'listo', SEL = new Set(), CFG = {}, TXT = {}, ADMIN = false;
   let DESDE = '', HASTA = '';   // datetime-local (hora de Argentina)
   try { DESDE = localStorage.getItem('pa_desde') || ''; HASTA = localStorage.getItem('pa_hasta') || '' } catch (e) { }
   const enRango = v => { const t = Date.parse(v.fecha); if (DESDE && t < Date.parse(DESDE + ':00-03:00')) return false; if (HASTA && t > Date.parse(HASTA + ':59-03:00')) return false; return true };
@@ -27,6 +27,7 @@
       const sales = await fetch('/api/sales?limit=300').then(r => r.json());
       const activas = (Array.isArray(sales) ? sales : []).filter(s => !['delivered', 'in_transit'].includes(s.status) && !s.refunded || s.status === 'cancelled');
       const ventas = activas.map(s => ({ order_id: s.order_id, pack_id: s.pack_id, order_ids: s.order_ids, account_id: s.account_id, account_name: s.account_name, buyer_id: s.buyer_id, buyer_name: s.buyer_name, date_created: s.date_created, shipping_type: s.shipping_type, status: s.status, items: (s.items || []).map(i => ({ id: i.id, sku: i.sku, quantity: i.quantity, title: i.title })) }));
+      try { const c = await fetch('/api/pedauto/config').then(r => r.json()); CFG = c.config || {}; TXT = c.textos || {}; ADMIN = (typeof currentUser !== 'undefined' && !!currentUser && currentUser.role === 'admin') } catch (e) { }
       const r = await fetch('/api/pedauto/clasificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error');
       DATA = j; SEL = new Set(); pintar(box);
@@ -42,6 +43,8 @@
     let cuerpo = '';
     if (FILTRO === 'listo' || FILTRO === 'stock') cuerpo = vistaListo(L);
     else if (FILTRO === 'rojo') cuerpo = '<div id="pa-rojo"></div>';
+    else if (FILTRO === 'acordar') cuerpo = `<div class="sale-card" style="margin-bottom:10px;font-size:13px">Mensajes automáticos de "acordar": <b style="color:${CFG.mensajes_activo ? '#1a7f37' : '#b91c1c'}">${CFG.mensajes_activo ? 'PRENDIDOS' : 'APAGADOS'}</b> ${ADMIN ? `<button id="pa-toggle" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">${CFG.mensajes_activo ? 'Apagar' : 'Prender para todas'}</button>` : ''}
+      <details style="margin-top:6px"><summary style="cursor:pointer;color:#64748b">Ver los textos</summary><pre style="white-space:pre-wrap;font:12px/1.5 inherit;background:#f8fafc;padding:8px;border-radius:6px">${esc(Object.entries(TXT).map(([k, t]) => '— ' + k + ':\n' + t).join('\n\n'))}</pre></details></div>` + (L.length ? porDia(L, fila) : '<p style="color:#94a3b8">No hay ventas en este estado.</p>');
     else if (FILTRO === 'pedido_armado') cuerpo = vistaArmado(L);
     else if (FILTRO === 'devolver') cuerpo = '<div id="pa-devol"></div>';
     else cuerpo = L.length ? porDia(L, fila) : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
@@ -57,7 +60,10 @@
     if (FILTRO === 'rojo') rojo(box.querySelector('#pa-rojo'));
     if (FILTRO === 'pedido_armado') engancharArmado(box, L);
     if (FILTRO === 'devolver') devol(box.querySelector('#pa-devol'));
+    box.querySelectorAll('.pa-probar').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Enviando…'; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prueba: b.dataset.k }) }); cargar(box) });
+    const tg = box.querySelector('#pa-toggle'); if (tg) tg.onclick = async () => { if (!CFG.mensajes_activo && !confirmar2(tg)) return; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes_activo: !CFG.mensajes_activo }) }); cargar(box) };
   }
+  function confirmar2(b) { if (b.dataset.ok) return true; b.dataset.ok = 1; b.textContent = '¿Seguro? Se manda a todas las ventas "acordar". Tocá de nuevo'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Prender para todas' }, 5000); return false }
   function porDia(L, f) {
     let dia = '', h = '';
     for (const v of L) { const d = new Date(v.fecha).toLocaleDateString('es-AR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }); if (d !== dia) { dia = d; h += `<h4 style="margin:14px 0 6px;color:#2d3277;text-transform:capitalize">${esc(d)}</h4>` } h += f(v) }
@@ -67,7 +73,10 @@
     return `<div class="sale-card" style="border-left:4px solid ${COL[v.estado] || '#ccc'};margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
       <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>
-      ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}</div>`;
+      ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}
+      ${v.acordar && v.acordar.datos ? `<div style="font-size:12px;background:#f5f3ff;border-radius:6px;padding:6px 8px;margin-top:6px">📦 ${esc(['nombre', 'dni', 'telefono', 'direccion', 'localidad', 'provincia', 'cp'].map(k => v.acordar.datos[k]).filter(Boolean).join(' · '))}</div>` : ''}
+      ${v.acordar && v.acordar.ultima ? `<div style="font-size:12px;color:#475569;margin-top:4px">Última respuesta: “${esc(v.acordar.ultima.slice(0, 200))}”</div>` : ''}
+      ${v.estado === 'acordar' && ADMIN ? `<button class="pa-probar" data-k="${esc(v.key)}" style="margin-top:6px;padding:4px 10px;border-radius:6px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;cursor:pointer;font-size:12px">${CFG.mensajes_activo ? 'Revisar ahora' : 'Probar el mensaje automático en esta venta'}</button>` : ''}</div>`;
   }
   function vistaListo(L) {
     if (!L.length) return '<p style="color:#94a3b8">No hay ventas en este estado.</p>';

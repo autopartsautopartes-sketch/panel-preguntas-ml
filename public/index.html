@@ -10816,6 +10816,20 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     const suc=document.getElementById('acordar-sucursal'); if(suc) suc.value = (currentUser && currentUser.prep_sucursal) || 'Rufino';
     envAcordarModo();      // modo vacío → oculta Localidad/Provincia/CP/Observaciones
     enviosFetchConfig();   // precache
+    // Datos que juntó el mensaje automático de Pedidos: se precargan, con Vía Cargo como transporte.
+    fetch('/api/pedauto/envio?key=' + encodeURIComponent(saleKey)).then(r => r.ok ? r.json() : {}).then(async e => {
+      if (!e || !e.datos) return;
+      const form = document.getElementById('acordar-form'); if (!form) return;
+      const set = (n, v) => { const el = form.querySelector('[name="' + n + '"]'); if (el && v) el.value = v; };
+      const m = document.getElementById('acordar-modo'); if (m) { m.value = 'precarga'; envAcordarModo(); }
+      ['nombre', 'dni', 'telefono', 'direccion', 'cp'].forEach(k => set(k, e.datos[k]));
+      try { await enviosFetchConfig() } catch (x) { }
+      const se = document.getElementById('acordar-search'); if (se && e.datos.localidad) { se.value = e.datos.localidad; envAcordarSearchDo(); }
+      if (!form.querySelector('[name="localidad"]').value) { set('localidad', e.datos.localidad); set('provincia', e.datos.provincia); }
+      const ts = document.getElementById('acordar-transporte');
+      if (ts) { const op = [...ts.options].find(o => /v[ií]a\s*cargo/i.test(o.textContent)); if (op) { ts.value = op.value; envAcordarTransChange(); } }
+      if (typeof showToast === 'function') showToast('Datos de envío precargados del mensaje automático', 'success');
+    }).catch(() => { });
   }
   function envAcordarModo(){
     const modo=(document.getElementById('acordar-modo')||{}).value||'';
@@ -16000,6 +16014,6 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="BBA">
   <option value="CROMOSOL">
 </datalist>
-<script src="/pedauto.js?v=3"></script>
+<script src="/pedauto.js?v=4"></script>
 </body>
 </html>

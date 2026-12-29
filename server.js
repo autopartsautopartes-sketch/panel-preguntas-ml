@@ -19127,6 +19127,93 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     d.cache[v.key] = r; return r;
   }
+  // ---------- Acordar con el vendedor: mensajes automáticos (retiro / envío + datos) ----------
+  // Solo para ventas "agreement". Nunca escribe en ventas con etiqueta. Se lee sin marcar como leído:
+  // todo lo que el comprador escriba fuera de las opciones queda para responder a mano (Revisar).
+  const PA_TXT = {
+    opcion: '¡Hola! Gracias por tu compra. Para preparar tu pedido respondé SOLO con el número de la opción:\n1 - Lo retiro (te avisamos cuando esté listo)\n2 - Quiero que me lo envíen (el envío se paga al recibir)',
+    datos: 'Para enviarte el pedido (el envío se paga al recibir), copiá este mensaje, completá cada dato después de los dos puntos y envialo:\nNOMBRE Y APELLIDO:\nDNI:\nTELÉFONO:\nCALLE Y NÚMERO:\nLOCALIDAD:\nPROVINCIA:\nCÓDIGO POSTAL:',
+    retiro: '¡Perfecto! Te avisamos por acá cuando el pedido esté listo para retirar.',
+    recordatorio_opcion: '¡Hola! Te escribimos de nuevo para poder preparar tu pedido. Respondé SOLO con 1 (lo retiro) o 2 (quiero que me lo envíen), por favor.',
+    recordatorio_datos: '¡Hola! Te escribimos de nuevo: para enviarte el pedido necesitamos los datos. Copiá el mensaje anterior, completalo y envialo, por favor.',
+    gracias: '¡Gracias! Ya tenemos tus datos, preparamos el envío.'
+  };
+  const PA_CAMPOS = [['nombre', /nombre/], ['dni', /dni|documento/], ['telefono', /tel|cel|whats/], ['direccion', /calle|direcc|domicil/], ['localidad', /localidad|ciudad/], ['provincia', /provincia/], ['cp', /postal|\bcp\b|c\.p/]];
+  const PA_NOMCAMPO = { nombre: 'nombre y apellido', dni: 'DNI', telefono: 'teléfono', direccion: 'calle y número', localidad: 'localidad', provincia: 'provincia', cp: 'código postal' };
+  function paDatos(txt) {
+    const o = {};
+    for (const linea of String(txt || '').split(/\n|;/)) {
+      const m = linea.match(/^\s*([^:]{2,30}):\s*(.*)$/); if (!m || !m[2].trim()) continue;
+      const lab = m[1].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      for (const [k, re] of PA_CAMPOS) if (!o[k] && re.test(lab)) { o[k] = m[2].trim().slice(0, 120); break }
+    }
+    return o;
+  }
+  async function paEnviar(acc, token, v, texto) {
+    const url = `https://api.mercadolibre.com/messages/packs/${v.key}/sellers/${acc.seller_id}?tag=post_sale&application_id=${ML_CLIENT_ID}`;
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ from: { user_id: String(acc.seller_id) }, to: { user_id: String(v.buyer_id) }, text: texto }) });
+    if (!r.ok) { const t = await r.text(); throw new Error('ML ' + r.status + ': ' + t.slice(0, 200)) }
+  }
+  // Avanza el diálogo de una venta "acordar". Devuelve el estado para la clasificación.
+  async function paAcordar(acc, token, v, d, hoja) {
+    d.acordar = d.acordar || {}; d.config = d.config || {};
+    const a = d.acordar[v.key] || (d.acordar[v.key] = { etapa: 'nuevo', enviados: [], recordatorios: 0 });
+    a.v = { key: v.key, order_id: v.order_id, account_id: v.account_id, buyer_id: v.buyer_id, hoja, fecha: v.date_created };
+    const puede = d.config.mensajes_activo || (d.config.prueba || []).includes(String(v.key)) || (d.config.prueba || []).includes(String(v.order_id));
+    if (['retiro', 'envio_ok', 'revisar'].includes(a.etapa)) return a;
+    let ms; try { const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${v.key}/sellers/${acc.seller_id}`, token, { tag: 'post_sale', limit: 50, mark_as_read: false }); ms = (m.messages || []).slice().reverse() } catch (e) { a.error = 'no se pudieron leer los mensajes'; return a }
+    const nuestros = new Set(a.enviados.map(x => x.texto));
+    const delComprador = ms.filter(x => String((x.from || {}).user_id) !== String(acc.seller_id));
+    const tsUlt = a.enviados.length ? Date.parse(a.enviados[a.enviados.length - 1].t) : 0;
+    const nuevos = delComprador.filter(x => Date.parse(x.message_date && x.message_date.created || x.date_created || 0) > (a.leido_hasta || 0));
+    const manda = async (clave) => { if (!puede) { a.pendiente = clave; return false } const tx = PA_TXT[clave]; await paEnviar(acc, token, v, tx); a.enviados.push({ t: new Date().toISOString(), clave, texto: tx }); a.pendiente = ''; return true };
+    try {
+      if (a.etapa === 'nuevo') {
+        // si la conversación ya tiene mensajes (del comprador o de una persona), no se interviene
+        const ajenos = ms.filter(x => !nuestros.has(x.text));
+        if (ajenos.length) { a.etapa = 'revisar'; a.motivo = 'La conversación ya tenía mensajes antes del automático'; return a }
+        if (hoja === 'JORGE') { if (await manda('datos')) a.etapa = 'esperando_datos'; else a.etapa_prevista = 'esperando_datos' }
+        else { if (await manda('opcion')) a.etapa = 'esperando_opcion'; else a.etapa_prevista = 'esperando_opcion' }
+        return a;
+      }
+      if (nuevos.length) {
+        a.leido_hasta = Math.max(...nuevos.map(x => Date.parse(x.message_date && x.message_date.created || x.date_created || 0)));
+        const txt = nuevos.map(x => x.text || '').join('\n'); a.ultima_respuesta = txt.slice(0, 500);
+        const norm = txt.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+        if (a.etapa === 'esperando_opcion') {
+          const uno = /^\s*1\b/.test(norm) || /\bretir|\bbusc/.test(norm), dos = /^\s*2\b/.test(norm) || /envi|mand|despach/.test(norm);
+          if (uno && !dos) { a.etapa = 'retiro'; await manda('retiro'); return a }
+          if (dos && !uno) { await manda('datos'); a.etapa = 'esperando_datos'; a.recordatorios = 0; const dd = paDatos(txt); if (Object.keys(dd).length >= 5) { a.datos = dd } return a }
+          a.etapa = 'revisar'; a.motivo = 'Respondió algo que no es 1 ni 2: "' + txt.slice(0, 120) + '"'; return a;
+        }
+        if (a.etapa === 'esperando_datos') {
+          const dd = Object.assign({}, a.datos || {}, paDatos(txt)); a.datos = dd;
+          const faltan = PA_CAMPOS.map(x => x[0]).filter(k => !dd[k]);
+          if (!faltan.length) { a.etapa = 'envio_ok'; d.envio = d.envio || {}; d.envio[v.key] = { datos: dd, transporte: 'Vía Cargo', at: new Date().toISOString() }; await manda('gracias'); return a }
+          a.faltan = faltan; a.etapa = 'revisar'; a.motivo = 'Faltan datos de envío: ' + faltan.map(k => PA_NOMCAMPO[k]).join(', '); return a;
+        }
+      }
+      // recordatorio cada 12 h (hasta 3)
+      if ((a.etapa === 'esperando_opcion' || a.etapa === 'esperando_datos') && Date.now() - tsUlt > 12 * 3600e3) {
+        if (a.recordatorios >= 3) { a.etapa = 'revisar'; a.motivo = 'No respondió después de 3 recordatorios'; return a }
+        if (await manda(a.etapa === 'esperando_opcion' ? 'recordatorio_opcion' : 'recordatorio_datos')) a.recordatorios++;
+      }
+    } catch (e) { a.error = String(e.message || e).slice(0, 200) }
+    return a;
+  }
+  // Cada 30 min: revisa respuestas y manda recordatorios en las conversaciones "acordar" abiertas.
+  setInterval(async () => {
+    try {
+      const d = paLoad(); const db = loadDB(); let n = 0;
+      for (const k in (d.acordar || {})) {
+        const a = d.acordar[k]; if (!a.v || !['esperando_opcion', 'esperando_datos'].includes(a.etapa)) continue;
+        const acc = (db.ml_accounts || []).find(x => x.id === a.v.account_id); if (!acc) continue;
+        const tk = await getValidToken(acc); if (!tk) continue;
+        await paAcordar(acc, tk, { key: a.v.key, order_id: a.v.order_id, account_id: a.v.account_id, buyer_id: a.v.buyer_id, date_created: a.v.fecha }, d, a.v.hoja); n++;
+      }
+      if (n) paSave(d);
+    } catch (e) { console.error('[PEDAUTO] acordar', e && e.message) }
+  }, 30 * 60e3);
   route('POST', '/api/pedauto/clasificar', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const ventas = (Array.isArray(b.ventas) ? b.ventas : []).slice(0, 600);
@@ -19180,7 +19267,15 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
       for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.hoja = su === 'bsas' ? 'STOCKBUENOSAIRES' : 'STOCKRUFINO'; c.ubicacion = u.ubic; c.filas = u.filas; break } } }
       r.comps = comps;
-      if (v.shipping_type === 'agreement') { r.estado = 'acordar'; r.motivo = 'Acordar con el vendedor: faltan los datos de retiro/envío'; out.push(r); continue }
+      if (v.shipping_type === 'agreement') {
+        const tk0 = tokens[v.account_id]; const a = tk0 ? await paAcordar(acc, tk0, v, d, hoja) : { etapa: 'nuevo', error: 'sin token' };
+        r.acordar = { etapa: a.etapa, datos: a.datos || null, ultima: a.ultima_respuesta || '', enviados: (a.enviados || []).length, pendiente: a.pendiente || '', error: a.error || '' };
+        if (a.etapa === 'retiro') { r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo'; r.motivo = 'Acordar: lo retira (avisarle cuando esté listo)' }
+        else if (a.etapa === 'envio_ok') { r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo'; r.motivo = 'Acordar: envío con datos completos (Vía Cargo)'; d.envio = d.envio || {}; d.envio[v.key] = { datos: a.datos, transporte: 'Vía Cargo', at: new Date().toISOString() } }
+        else if (a.etapa === 'revisar') { r.estado = 'revisar'; r.motivo = 'Acordar: ' + (a.motivo || 'revisar la conversación') }
+        else { r.estado = 'acordar'; r.motivo = a.etapa === 'nuevo' ? (a.pendiente ? 'Mensaje automático apagado: falta mandar la primera pregunta' : 'Sin mensaje todavía') : a.etapa === 'esperando_opcion' ? 'Esperando que responda 1 (retiro) o 2 (envío)' : 'Esperando los datos de envío'; if (a.error) r.motivo += ' · ' + a.error }
+        out.push(r); continue;
+      }
       const tk = tokens[v.account_id];
       const info = tk ? await paMlInfo(acc, tk, v, d) : { msgs: null, preg: null };
       r.preg_modo = info.preg_modo || '';
@@ -19241,6 +19336,24 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       try { const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${id}/sellers/${acc.seller_id}`, tk, Object.assign({ limit: 30, mark_as_read: false }, tag ? { tag } : {})); out[id + '|' + tag] = { total: (m.paging || {}).total, n: (m.messages || []).length, from: (m.messages || []).map(x => String((x.from || {}).user_id) === String(acc.seller_id) ? 'vendedor' : 'comprador:' + ((x.from || {}).user_id)), status: m.conversation_status, keys: Object.keys(m) } } catch (e) { out[id + '|' + tag] = { error: String((e.response && e.response.status) || '') + ' ' + String((e.response && e.response.data && JSON.stringify(e.response.data)) || e.message).slice(0, 200) } }
     }
     sendJSON(res, 200, out);
+  });
+  // Datos de envío juntados por el automático (para precargar "acordar" en Preparación).
+  route('GET', '/api/pedauto/envio', async (req, res) => {
+    if (!requireAuth(req)) return sendJSON(res, 401, { error: 'No autorizado' });
+    const k = new URL(req.url, 'http://x').searchParams.get('key') || '';
+    const d = paLoad(); sendJSON(res, 200, (d.envio || {})[k] || {});
+  });
+  // Mensajes automáticos de "acordar": prender/apagar para todas, o habilitar una venta de prueba.
+  route('GET', '/api/pedauto/config', async (req, res) => {
+    if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const d = paLoad(); sendJSON(res, 200, { config: d.config || {}, textos: PA_TXT });
+  });
+  route('POST', '/api/pedauto/config', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const d = paLoad(); d.config = d.config || {};
+    if (typeof b.mensajes_activo === 'boolean') d.config.mensajes_activo = b.mensajes_activo;
+    if (b.prueba) { d.config.prueba = [...new Set([...(d.config.prueba || []), String(b.prueba)])] }
+    paSave(d); sendJSON(res, 200, { ok: true, config: d.config });
   });
   route('GET', '/api/pedauto/devol', async (req, res) => {
     if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
