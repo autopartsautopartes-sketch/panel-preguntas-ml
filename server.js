@@ -8065,15 +8065,22 @@ route('GET', '/api/estado', async (req, res) => {
     const total = activeTotal + pausedTotal;
     res.write(JSON.stringify({ type: 'start', account: account.name, total }) + '\n');
     const exportByStatus = async (status, statusTotal) => {
-      let scrollId = null, fetched = 0;
+      // 1) primero se juntan TODOS los ids con el scan (rápido, sin pausas entre páginas: así el scroll_id de ML
+      //    no vence mientras se piden los detalles, que era lo que cortaba la exportación con "Oops! Something went wrong")
+      let scrollId = null, fetched = 0; const allIds = [];
       while (fetched < statusTotal) {
         const params = { limit: LIMIT, status, search_type: 'scan' };
         if (scrollId) params.scroll_id = scrollId;
-        const pageData = await mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, params);
+        let pageData = null;
+        for (let k = 0; k < 4; k++) { try { pageData = await mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, params); break } catch (e) { if (k === 3) throw e; await new Promise(r => setTimeout(r, 2000 * (k + 1))) } }
         scrollId = pageData.scroll_id || null;
-        const ids = pageData.results || [];
-        if (!ids.length) break;
-        fetched += ids.length;
+        const pids = pageData.results || [];
+        if (!pids.length) break;
+        fetched += pids.length; allIds.push(...pids);
+      }
+      // 2) después, los detalles de a 100
+      for (let p0 = 0; p0 < allIds.length; p0 += LIMIT) {
+        const ids = allIds.slice(p0, p0 + LIMIT);
         const batches = [];
         for (let j = 0; j < ids.length; j += BATCH_SIZE) batches.push(ids.slice(j, j + BATCH_SIZE));
         for (let j = 0; j < batches.length; j += DETAIL_CONCURRENCY) {
