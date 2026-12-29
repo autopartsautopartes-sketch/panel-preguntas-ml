@@ -87,7 +87,7 @@
     <div id="enviarBox" style="display:none">
       <button class="btn sec" id="otra" style="margin-bottom:10px">Agregar otra hoja</button>
       <label class="f">Nota (opcional)<input id="nota" placeholder="Ej.: retiré en DM sucursal centro"></label>
-      <button class="btn grande" id="enviar">Enviar</button>
+      <button class="btn grande" id="enviar">Procesar</button>
     </div>
   </section>
   <div class="tabs" id="tabs" style="display:none">
@@ -150,13 +150,13 @@ $('#galeria').onclick = () => $('#gal').click();
 $('#gal').onchange = $('#cam').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (FOTOS.length >= 6) return toast('Máximo 6 hojas por comprobante'); FOTOS.push(await achicar(f)); pintarPrevias() } catch (x) { toast(x.message, 9000) } };
 $('#previas').onclick = e => { const q = e.target.dataset.q; if (q != null) { FOTOS.splice(+q, 1); pintarPrevias() } else if (e.target.dataset.zoom != null) zoom(e.target.src) };
 $('#enviar').onclick = async () => {
-  const b = $('#enviar'); b.disabled = true; b.textContent = 'Enviando…';
+  const b = $('#enviar'); b.disabled = true; b.textContent = 'Procesando…';
   try {
     const r = await fetch('/api/ffoto/subir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fotos: FOTOS, nota: $('#nota').value }) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
-    FOTOS = []; $('#nota').value = ''; pintarPrevias(); toast('Enviada. Se está leyendo la factura.'); cargar();
-  } catch (x) { toast('No se pudo enviar: ' + x.message, 6000) }
-  b.disabled = false; b.textContent = 'Enviar';
+    FOTOS = []; $('#nota').value = ''; pintarPrevias(); toast('Procesando: en unos segundos aparece en Para revisar.'); cargar();
+  } catch (x) { toast('No se pudo procesar: ' + x.message, 6000) }
+  b.disabled = false; b.textContent = 'Procesar';
 };
 function zoom(src) { const z = $('#zoom'); z.querySelector('img').src = src; z.style.display = 'flex' }
 $('#zoom').onclick = () => $('#zoom').style.display = 'none';
