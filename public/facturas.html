@@ -124,7 +124,7 @@ function pintarPrevias() {
 }
 $('#sacar').onclick = $('#otra').onclick = () => $('#cam').click();
 $('#galeria').onclick = () => $('#gal').click();
-$('#gal').onchange = $('#cam').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (FOTOS.length >= 6) return toast('Máximo 6 hojas por comprobante'); FOTOS.push(await achicar(f)); pintarPrevias() } catch (x) { toast(x.message) } };
+$('#gal').onchange = $('#cam').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (FOTOS.length >= 6) return toast('Máximo 6 hojas por comprobante'); FOTOS.push(await achicar(f)); pintarPrevias() } catch (x) { toast(x.message, 9000) } };
 $('#previas').onclick = e => { const q = e.target.dataset.q; if (q != null) { FOTOS.splice(+q, 1); pintarPrevias() } else if (e.target.dataset.zoom != null) zoom(e.target.src) };
 $('#enviar').onclick = async () => {
   const b = $('#enviar'); b.disabled = true; b.textContent = 'Enviando…';
