@@ -3679,6 +3679,7 @@ route('GET', '/api/export-listings', async (req, res) => {
           const pids = pageData.results || [];
           if (!pids.length) break;
           fetched += pids.length; for (const x of pids) vistos.add(x);
+          if ((fetched / LIMIT) % 10 === 0) { try { res.write(JSON.stringify({ type: 'ping', fase: 'ids', status, n: vistos.size, total: statusTotal }) + '\n') } catch (e) { } }   // mantiene viva la conexión mientras se juntan los ids
         }
         if (ok || vistos.size >= statusTotal) break;
         console.error('[EXPORT] scan cortado', account.name, status, 'intento', intento + 1, vistos.size, '/', statusTotal);
@@ -8092,6 +8093,7 @@ route('GET', '/api/estado', async (req, res) => {
           const pids = pageData.results || [];
           if (!pids.length) break;
           fetched += pids.length; for (const x of pids) vistos.add(x);
+          if ((fetched / LIMIT) % 10 === 0) { try { res.write(JSON.stringify({ type: 'ping', fase: 'ids', status, n: vistos.size, total: statusTotal }) + '\n') } catch (e) { } }   // mantiene viva la conexión mientras se juntan los ids
         }
         if (ok || vistos.size >= statusTotal) break;
         console.error('[API-ESTADO] scan cortado', account.name, status, 'intento', intento + 1, 'ids', vistos.size, '/', statusTotal);
