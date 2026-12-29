@@ -18991,6 +18991,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pub/masivo/enriquecer', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); sendJSON(res, 200, MASIVO.enriquecer(b.cuentas || [])) });
   route('GET', '/api/pub/masivo/reemplazos', async (req, res) => { if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); sendJSON(res, 200, MASIVO.reemplazos()) });
   const ARCH = cjP('archivos'); try { fs.mkdirSync(ARCH, { recursive: true }) } catch (e) { }
+  route('GET', '/api/pub/eliminados', async (req, res) => {   // ids eliminados desde una fecha (ms), por cuenta: para sacarlos del LISTADOS
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const desde = +new URL(req.url, 'http://x').searchParams.get('desde') || 0; const o = {};
+    try { for (const l of fs.readFileSync(cjP('items_eliminados.jsonl'), 'utf8').split('\n')) { if (!l) continue; try { const x = JSON.parse(l); if (x.t >= desde) (o[x.cuenta] = o[x.cuenta] || []).push(x.id) } catch (e) { } } } catch (e) { }
+    sendJSON(res, 200, o);
+  });
   route('POST', '/api/pub/archivo', async (req, res) => {   // guardar un CSV/texto generado en el navegador para descargarlo
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const n = String(b.n || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80); if (!n || typeof b.texto !== 'string') return sendJSON(res, 400, { error: 'falta n o texto' });
