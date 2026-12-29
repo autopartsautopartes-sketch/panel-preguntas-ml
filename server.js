@@ -19099,7 +19099,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const paUser = req => { const s = requireAuth(req); if (!s) return null; const u = (loadDB().users || []).find(x => x.id === s.userId) || {}; return (s.role === 'admin' || u.can_view_orders || u.can_prep_manage) ? s : null };
   function paStock() { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'stock_ubic.json'), 'utf8')) } catch (e) { return null } }
   async function paMlInfo(acc, token, v, d) {
-    const c = d.cache[v.key]; if (c && Date.now() - c.t < 15 * 60e3) return c;
+    const c = d.cache[v.key]; if (c && c.msgs != null && c.preg != null && Date.now() - c.t < 15 * 60e3) return c;
     const r = { t: Date.now(), msgs: null, preg: null, preg_item: 0 };
     try {
       const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${v.key}/sellers/${acc.seller_id}`, token, { tag: 'post_sale', limit: 30, mark_as_read: false });
