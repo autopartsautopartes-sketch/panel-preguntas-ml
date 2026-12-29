@@ -8067,17 +8067,26 @@ route('GET', '/api/estado', async (req, res) => {
     const exportByStatus = async (status, statusTotal) => {
       // 1) primero se juntan TODOS los ids con el scan (rápido, sin pausas entre páginas: así el scroll_id de ML
       //    no vence mientras se piden los detalles, que era lo que cortaba la exportación con "Oops! Something went wrong")
-      let scrollId = null, fetched = 0; const allIds = [];
-      while (fetched < statusTotal) {
-        const params = { limit: LIMIT, status, search_type: 'scan' };
-        if (scrollId) params.scroll_id = scrollId;
-        let pageData = null;
-        for (let k = 0; k < 4; k++) { try { pageData = await mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, params); break } catch (e) { if (k === 3) throw e; await new Promise(r => setTimeout(r, 2000 * (k + 1))) } }
-        scrollId = pageData.scroll_id || null;
-        const pids = pageData.results || [];
-        if (!pids.length) break;
-        fetched += pids.length; allIds.push(...pids);
+      //    Si ML corta el scan a mitad de camino ("Oops"), se vuelve a empezar de cero (scroll nuevo), hasta 6 veces.
+      const vistos = new Set(); let ultimoErr = null;
+      for (let intento = 0; intento < 6; intento++) {
+        let scrollId = null, fetched = 0, ok = true;
+        while (fetched < statusTotal) {
+          const params = { limit: LIMIT, status, search_type: 'scan' };
+          if (scrollId) params.scroll_id = scrollId;
+          let pageData;
+          try { pageData = await mlGet(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, token, params) } catch (e) { ultimoErr = e; ok = false; break }
+          scrollId = pageData.scroll_id || null;
+          const pids = pageData.results || [];
+          if (!pids.length) break;
+          fetched += pids.length; for (const x of pids) vistos.add(x);
+        }
+        if (ok || vistos.size >= statusTotal) break;
+        console.error('[API-ESTADO] scan cortado', account.name, status, 'intento', intento + 1, 'ids', vistos.size, '/', statusTotal);
+        await new Promise(r => setTimeout(r, 5000 * (intento + 1)));
+        if (intento === 5 && ultimoErr) throw ultimoErr;
       }
+      const allIds = [...vistos];
       // 2) después, los detalles de a 100
       for (let p0 = 0; p0 < allIds.length; p0 += LIMIT) {
         const ids = allIds.slice(p0, p0 + LIMIT);
