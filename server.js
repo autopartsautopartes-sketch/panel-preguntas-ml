@@ -19100,11 +19100,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const paUser = req => { const s = requireAuth(req); if (!s) return null; const u = (loadDB().users || []).find(x => x.id === s.userId) || {}; return (s.role === 'admin' || u.can_view_orders || u.can_prep_manage) ? s : null };
   function paStock() { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'stock_ubic.json'), 'utf8')) } catch (e) { return null } }
   async function paMlInfo(acc, token, v, d) {
-    const c = d.cache[v.key]; if (c && c.msgs != null && c.preg != null && Date.now() - c.t < 15 * 60e3) return c;
+    const c = d.cache[v.key]; if (c && c.msgs != null && c.preg != null && c.msgs_comprador != null && Date.now() - c.t < 15 * 60e3) return c;
     const r = { t: Date.now(), msgs: null, preg: null, preg_item: 0 };
     try {
       const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${v.key}/sellers/${acc.seller_id}`, token, { tag: 'post_sale', limit: 30, mark_as_read: false });
-      r.msgs = (m.messages || []).filter(x => String((x.from || {}).user_id) !== String(acc.seller_id)).length;
+      const ms = m.messages || []; const comp = ms.filter(x => String((x.from || {}).user_id) !== String(acc.seller_id)).length;
+      r.msgs = ms.length; r.msgs_comprador = comp; r.msgs_nuestros = ms.length - comp;
+      // ML devuelve el más nuevo primero: si el último es nuestro, el comprador no respondió
+      r.sin_respuesta = ms.length > 0 && String((ms[0].from || {}).user_id) === String(acc.seller_id);
     } catch (e) { r.msgs = null }
     // Preguntas del comprador en el último mes. ML no siempre acepta "from" sin publicación: se prueba por vendedor
     // y, si ML lo rechaza, por cada publicación de la venta (en ese caso solo se ven las de ese producto).
@@ -19182,7 +19185,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const info = tk ? await paMlInfo(acc, tk, v, d) : { msgs: null, preg: null };
       r.preg_modo = info.preg_modo || '';
       const mot = [];
-      if (info.msgs == null) mot.push('no se pudieron ver los mensajes'); else if (info.msgs > 0) mot.push(info.msgs + ' mensaje(s) del comprador');
+      if (info.msgs == null) mot.push('no se pudieron ver los mensajes');
+      else if (info.msgs > 0) mot.push(info.msgs_comprador == null ? info.msgs + ' mensaje(s)' : [info.msgs_comprador ? info.msgs_comprador + ' mensaje(s) del comprador' : '', info.msgs_nuestros ? info.msgs_nuestros + ' mensaje(s) nuestro(s)' : '', info.sin_respuesta ? 'el comprador no respondió' : ''].filter(Boolean).join(', '));
       if (info.preg == null) mot.push('no se pudieron ver las preguntas' + (info.preg_err ? ' (' + info.preg_err + ')' : '')); else if (info.preg > 0) mot.push(info.preg + ' pregunta(s) del comprador en el último mes' + (info.preg_item ? ' (' + info.preg_item + ' de este producto)' : ''));
       if (mot.length) { r.estado = 'revisar'; r.motivo = mot.join(' · ') }
       else r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo';
