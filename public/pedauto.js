@@ -77,6 +77,7 @@
     }
     if (FILTRO === 'pedido_armado') engancharArmado(box, L);
     if (FILTRO === 'devolver') devol(box.querySelector('#pa-devol'));
+    engancharRevisar(box);
     box.querySelectorAll('.pa-probar').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Enviando…'; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prueba: b.dataset.k }) }); cargar(box) });
     const tg = box.querySelector('#pa-toggle'); if (tg) tg.onclick = async () => { if (!CFG.mensajes_activo && !confirmar2(tg)) return; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes_activo: !CFG.mensajes_activo }) }); cargar(box) };
   }
@@ -94,7 +95,43 @@
       ${v.acordar && v.acordar.datos ? `<div style="font-size:12px;background:#f5f3ff;border-radius:6px;padding:6px 8px;margin-top:6px">📦 ${esc(['nombre', 'dni', 'telefono', 'direccion', 'localidad', 'provincia', 'cp'].map(k => v.acordar.datos[k]).filter(Boolean).join(' · '))}</div>` : ''}
       ${v.recibido && v.recibido.length ? `<div style="font-size:12px;color:#0f766e;margin-top:4px">Recibido: ${esc(v.recibido.map(i => i.codigo + ' ' + i.recibido + '/' + i.cantidad).join(' · '))}</div>` : ''}
       ${v.acordar && v.acordar.ultima ? `<div style="font-size:12px;color:#475569;margin-top:4px">Última respuesta: “${esc(v.acordar.ultima.slice(0, 200))}”</div>` : ''}
+      ${acciones(v)}
       ${(v.estado === 'acordar' || (v.lado && !v.lado.enviado)) && ADMIN ? `<button class="pa-probar" data-k="${esc(v.key)}" style="margin-top:6px;padding:4px 10px;border-radius:6px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;cursor:pointer;font-size:12px">${CFG.mensajes_activo ? 'Revisar ahora' : 'Probar el mensaje automático en esta venta'}</button>` : ''}</div>`;
+  }
+  const BTN = 'padding:5px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:12px;margin:6px 6px 0 0';
+  const PROVS = ['DM', 'CROMOSOL', 'BBA', 'OTERO'];
+  function acciones(v) {
+    const s = SALES[v.key] || {}; const oid = (s.order_ids && s.order_ids[0]) || v.order_id;
+    const rev = v.estado === 'revisar' || v.estado === 'sin_codigo';
+    let h = '';
+    if (rev || v.estado === 'acordar') h += `<button style="${BTN}" onclick="openPrepDialog('messages','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">💬 Mensajes</button><button style="${BTN}" onclick="openPrepDialog('questions','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">❓ Preguntas</button>`;
+    if (rev) h += `<button style="${BTN}" class="pa-edit" data-k="${esc(v.key)}">✏️ Editar códigos</button><button style="${BTN};border-color:#1a7f37;color:#1a7f37;font-weight:600" class="pa-listo" data-k="${esc(v.key)}">✓ Pasar a Listo para pedir</button>
+      <div class="pa-ed" data-k="${esc(v.key)}" style="display:none;margin-top:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px">
+        <div class="pa-filas">${(v.comps && v.comps.length ? v.comps : [{ codigo: '', cantidad: 1, proveedor: 'DM' }]).map(filaCod).join('')}</div>
+        <button style="${BTN}" class="pa-mas">+ Agregar código</button><span style="font-size:11px;color:#64748b;margin-left:4px">Lo que cargues acá reemplaza lo que dice la publicación, solo para esta venta.</span></div>`;
+    if (v.manual) h += `<button style="${BTN}" class="pa-volver" data-k="${esc(v.key)}">↩ Volver a revisar</button>`;
+    return h ? `<div>${h}</div>` : '';
+  }
+  function filaCod(c) {
+    return `<div class="pa-cf" style="display:flex;gap:6px;margin-bottom:6px;align-items:center"><input class="pa-c" value="${esc(c.codigo || '')}" placeholder="Código" style="flex:1;min-width:0;padding:6px;border:1px solid #cbd5e1;border-radius:6px"><input class="pa-n" type="number" min="1" value="${esc(c.cantidad || 1)}" style="width:60px;padding:6px;border:1px solid #cbd5e1;border-radius:6px"><select class="pa-p" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px">${PROVS.map(p => `<option ${String(c.proveedor || '').toUpperCase() === p ? 'selected' : ''}>${p}</option>`).join('')}</select><button class="pa-x" aria-label="Quitar código" style="border:none;background:none;color:#b91c1c;font-size:18px;cursor:pointer">×</button></div>`;
+  }
+  function engancharRevisar(box) {
+    box.querySelectorAll('.pa-edit').forEach(b => b.onclick = () => { const ed = box.querySelector(`.pa-ed[data-k="${CSS.escape(b.dataset.k)}"]`); ed.style.display = ed.style.display === 'none' ? '' : 'none' });
+    box.querySelectorAll('.pa-ed').forEach(ed => ed.onclick = e => {
+      if (e.target.classList.contains('pa-mas')) ed.querySelector('.pa-filas').insertAdjacentHTML('beforeend', filaCod({ cantidad: 1, proveedor: 'DM' }));
+      if (e.target.classList.contains('pa-x')) e.target.closest('.pa-cf').remove();
+    });
+    box.querySelectorAll('.pa-listo').forEach(b => b.onclick = async () => {
+      const k = b.dataset.k, v = (DATA.ventas || []).find(x => x.key === k) || {}; const ed = box.querySelector(`.pa-ed[data-k="${CSS.escape(k)}"]`);
+      let cs = [...ed.querySelectorAll('.pa-cf')].map(f => ({ codigo: f.querySelector('.pa-c').value.trim(), cantidad: f.querySelector('.pa-n').value, proveedor: f.querySelector('.pa-p').value })).filter(c => c.codigo);
+      if (!cs.length && ed.style.display === 'none') cs = (v.comps || []).map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
+      if (!cs.length) { ed.style.display = ''; return toast('Cargá al menos un código', 'error') }
+      b.disabled = true;
+      const r = await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: k, comps: cs }) }); const j = await r.json();
+      if (!r.ok) { b.disabled = false; return toast(j.error || 'No se pudo', 'error') }
+      toast('Pasada a Listo para pedir'); cargar(box.closest('#orders-tab-content') || box);
+    });
+    box.querySelectorAll('.pa-volver').forEach(b => b.onclick = async () => { b.disabled = true; await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: b.dataset.k, quitar: true }) }); toast('Vuelve a revisar'); cargar(box.closest('#orders-tab-content') || box) });
   }
   function vistaListo(L) {
     if (!L.length) return '<p style="color:#94a3b8">No hay ventas en este estado.</p>';

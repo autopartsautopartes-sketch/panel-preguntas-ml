@@ -19299,12 +19299,15 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         out.push(r); continue;
       }
       let comps = [];
-      for (const it of v.items || []) { const c = paSku(it.sku, it.quantity); if (!c) { comps = null; r.motivo = 'La publicación ' + it.id + ' no tiene código de proveedor (SKU "' + (it.sku || '') + '")'; break } comps.push(...c) }
+      const man = (d.manual || {})[v.key];
+      if (man) comps = man.comps.map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
+      else for (const it of v.items || []) { const c = paSku(it.sku, it.quantity); if (!c) { comps = null; r.motivo = 'La publicación ' + it.id + ' no tiene código de proveedor (SKU "' + (it.sku || '') + '")'; break } comps.push(...c) }
       if (!comps) { r.estado = 'sin_codigo'; out.push(r); continue }
       // stock según la cuenta: JORGE todas las sucursales, el resto solo San Martín (BsAs)
       const sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
       for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.hoja = su === 'bsas' ? 'STOCKBUENOSAIRES' : 'STOCKRUFINO'; c.ubicacion = u.ubic; c.filas = u.filas; break } } }
       r.comps = comps;
+      if (man) { r.manual = { por: man.por, at: man.at }; r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo'; r.motivo = 'Revisada a mano por ' + (man.por || '') + ' (' + new Date(man.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' }) + ')'; out.push(r); continue }
       const lado = paLadoDoble(v);
       if (lado) {
         d.lado = d.lado || {}; const L = d.lado[v.key] || (d.lado[v.key] = {});
@@ -19398,6 +19401,18 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('GET', '/api/pedauto/config', async (req, res) => {
     if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
     const d = paLoad(); sendJSON(res, 200, { config: d.config || {}, textos: PA_TXT });
+  });
+  // Revisada a mano: códigos corregidos/agregados y pasa a "Listo para pedir" (o la vuelve a revisar con quitar:true)
+  route('POST', '/api/pedauto/manual', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const key = String(b.key || ''); if (!key) return sendJSON(res, 400, { error: 'Falta la venta' });
+    const d = paLoad(); d.manual = d.manual || {};
+    if (b.quitar) { delete d.manual[key]; paSave(d); return sendJSON(res, 200, { ok: true }) }
+    const comps = (Array.isArray(b.comps) ? b.comps : []).map(c => ({ codigo: String(c.codigo || '').trim().toUpperCase(), cantidad: Math.max(1, parseInt(c.cantidad) || 1), proveedor: PA_PROV[String(c.proveedor || '').trim().toUpperCase()] || String(c.proveedor || '').trim().toUpperCase() })).filter(c => c.codigo && c.proveedor);
+    if (!comps.length) return sendJSON(res, 400, { error: 'Cargá al menos un código con su proveedor' });
+    d.manual[key] = { comps, por: sess.username || '', at: new Date().toISOString() };
+    for (const k in d.manual) if (Date.now() - Date.parse(d.manual[k].at) > 60 * 864e5) delete d.manual[k];
+    paSave(d); sendJSON(res, 200, { ok: true });
   });
   route('POST', '/api/pedauto/config', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
