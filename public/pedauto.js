@@ -9,6 +9,7 @@
     ['pedido_armado', 'Pedido armado (falta cargar en el proveedor)', '#2d3277'],
     ['pedido_hecho', 'Pedido hecho', '#475569'],
     ['devolver', 'Para devolver o a stock', '#b91c1c'],
+    ['rojo', 'Marcar en rojo en el Excel', '#dc2626'],
     ['en_preparacion', 'Ya en preparación', '#94a3b8'],
   ];
   const NOM = Object.fromEntries(ESTADOS.map(e => [e[0], e[1]]));
@@ -32,11 +33,12 @@
     return (v.comps || []).map(c => `<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:6px;background:${c.fuente === 'stock' ? '#ecfeff' : '#f1f5f9'};font-size:12px">${esc(c.codigo)} ×${esc(c.cantidad)} · ${esc(c.proveedor)}${c.fuente === 'stock' ? ` · <b>Stock ${esc(c.sucursal)}: ${esc(c.ubicacion)}</b>` : ''}</span>`).join('');
   }
   function pintar(box) {
-    const R = DATA.resumen || {};
+    const R = Object.assign({}, DATA.resumen || {}, { rojo: DATA.rojo_pend || 0 });
     const chips = ESTADOS.filter(e => R[e[0]] || e[0] === FILTRO).map(e => `<button data-f="${e[0]}" style="padding:6px 12px;border-radius:999px;border:1px solid ${e[2]};font-size:13px;cursor:pointer;background:${FILTRO === e[0] ? e[2] : '#fff'};color:${FILTRO === e[0] ? '#fff' : e[2]}">${esc(e[1])} (${R[e[0]] || 0})</button>`).join('');
     const L = (DATA.ventas || []).filter(v => v.estado === FILTRO);
     let cuerpo = '';
-    if (FILTRO === 'listo') cuerpo = vistaListo(L);
+    if (FILTRO === 'listo' || FILTRO === 'stock') cuerpo = vistaListo(L);
+    else if (FILTRO === 'rojo') cuerpo = '<div id="pa-rojo"></div>';
     else if (FILTRO === 'pedido_armado') cuerpo = vistaArmado(L);
     else if (FILTRO === 'devolver') cuerpo = '<div id="pa-devol"></div>';
     else cuerpo = L.length ? L.map(fila).join('') : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
@@ -44,7 +46,8 @@
       <p style="color:#94a3b8;font-size:12px;margin:0 0 12px">Stock leído del Excel: ${DATA.stock_at ? new Date(DATA.stock_at).toLocaleString('es-AR') : 'todavía no (se carga con la actualización de Stock)'} · MARA/EXPRESS/MARCOS/DARIO/ANTO usan solo stock de San Martín; JORGE, todas las sucursales.</p>${cuerpo}`;
     box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTRO = b.dataset.f; pintar(box) });
     box.querySelector('#pa-recargar').onclick = () => cargar(box);
-    if (FILTRO === 'listo') engancharListo(box, L);
+    if (FILTRO === 'listo' || FILTRO === 'stock') engancharListo(box, L);
+    if (FILTRO === 'rojo') rojo(box.querySelector('#pa-rojo'));
     if (FILTRO === 'pedido_armado') engancharArmado(box, L);
     if (FILTRO === 'devolver') devol(box.querySelector('#pa-devol'));
   }
@@ -55,8 +58,9 @@
       ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}</div>`;
   }
   function vistaListo(L) {
-    if (!L.length) return '<p style="color:#94a3b8">No hay ventas listas para pedir.</p>';
-    return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><label style="font-size:13px"><input type="checkbox" id="pa-todas" checked> Todas</label><button id="pa-armar" style="padding:8px 16px;border-radius:8px;border:none;background:#1a7f37;color:#fff;font-weight:600;cursor:pointer">Armar pedido de las seleccionadas</button></div>` +
+    if (!L.length) return '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
+    const esStock = FILTRO === 'stock';
+    return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><label style="font-size:13px"><input type="checkbox" id="pa-todas" checked> Todas</label><button id="pa-armar" style="padding:8px 16px;border-radius:8px;border:none;background:#1a7f37;color:#fff;font-weight:600;cursor:pointer">${esStock ? 'Confirmar: salen de stock' : 'Armar pedido de las seleccionadas'}</button><span style="font-size:12px;color:#64748b">Lo que sale de stock pasa a la lista "Marcar en rojo en el Excel".</span></div>` +
       L.map(v => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="pa-sel" data-k="${esc(v.key)}" checked style="margin-top:14px"><div style="flex:1">${fila(v)}</div></label>`).join('');
   }
   function engancharListo(box, L) {
@@ -66,7 +70,7 @@
     b.onclick = async () => {
       const ks = new Set(sel()); const ventas = L.filter(v => ks.has(v.key)); if (!ventas.length) return toast('Elegí al menos una venta', 'error');
       b.disabled = true;
-      try { const j = await fetch('/api/pedauto/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) }).then(r => r.json()); toast(`Pedido armado para ${j.armados} venta(s)`); FILTRO = 'pedido_armado'; cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo armar', 'error'); b.disabled = false }
+      try { const j = await fetch('/api/pedauto/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) }).then(r => r.json()); toast(`Listo: ${j.armados} venta(s)`); FILTRO = FILTRO === 'stock' ? 'rojo' : 'pedido_armado'; cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo armar', 'error'); b.disabled = false }
     };
   }
   function vistaArmado(L) {
@@ -106,6 +110,19 @@
       await fetch('/api/pedauto/devol', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.id, accion: b.dataset.a, ubicacion: u ? u.value : '' }) });
       toast('Guardado'); devol(el);
     });
+  }
+  async function rojo(el) {
+    el.innerHTML = 'Cargando…';
+    const j = await fetch('/api/pedauto/rojo').then(r => r.json()).catch(() => ({ items: [] }));
+    const pend = (j.items || []).filter(x => x.estado === 'pendiente'), hechos = (j.items || []).filter(x => x.estado !== 'pendiente').slice(0, 30);
+    const HOJA = { STOCKBUENOSAIRES: 'San Martín (hoja STOCKBUENOSAIRES)', STOCKRUFINO: 'Rufino (hoja STOCKRUFINO)' };
+    const fila = x => `<tr><td style="padding:5px 4px;border-bottom:1px solid #f1f5f9">${esc((x.filas || []).map(f => 'Fila ' + f.fila + (f.cant > 1 ? ' (' + f.cant + ')' : '')).join(', ') || '—')}</td><td>${esc(x.codigo)}</td><td>${esc(x.proveedor)}</td><td style="text-align:right">×${esc(x.cantidad)}</td><td>${esc(x.ubicacion || '')}</td><td style="font-size:12px;color:#64748b">${esc(x.cuenta)} · ${esc(x.order_id)}</td><td>${x.estado === 'pendiente' ? `<button data-r="${esc(x.id)}" style="padding:4px 10px;border-radius:6px;border:none;background:#dc2626;color:#fff;cursor:pointer">Ya lo marqué</button>` : `<span style="font-size:12px;color:#1a7f37">Marcado (${esc(x.marcado_por || '')})</span>`}</td></tr>`;
+    const tabla = L => `<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="color:#64748b;text-align:left"><th>Fila del Excel</th><th>Código</th><th>Proveedor</th><th>Cant.</th><th>Ubicación</th><th>Venta</th><th></th></tr>${L.map(fila).join('')}</table>`;
+    const porHoja = {}; for (const x of pend) (porHoja[x.hoja] = porHoja[x.hoja] || []).push(x);
+    el.innerHTML = `<p style="font-size:13px;color:#475569;margin:0 0 10px">Estos productos salieron de stock por una venta. Marcá esas filas en <b>rojo</b> en el Excel de stock y tocá "Ya lo marqué". Mientras tanto el panel ya no los ofrece para otra venta.</p>` +
+      (pend.length ? Object.entries(porHoja).map(([h, L]) => `<div class="sale-card" style="margin-bottom:10px"><b>${esc(HOJA[h] || h)}</b>${tabla(L)}</div>`).join('') : '<p style="color:#94a3b8">No hay nada pendiente de marcar.</p>') +
+      (hechos.length ? `<details style="margin-top:12px"><summary style="cursor:pointer;color:#64748b;font-size:13px">Últimos marcados</summary>${tabla(hechos)}</details>` : '');
+    el.querySelectorAll('button[data-r]').forEach(b => b.onclick = async () => { b.disabled = true; await fetch('/api/pedauto/rojo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.r }) }); DATA.rojo_pend = Math.max(0, (DATA.rojo_pend || 1) - 1); rojo(el) });
   }
   window.loadPedAuto = function () { cargar(document.getElementById('orders-tab-content')) };
 })();

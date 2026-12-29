@@ -14336,6 +14336,7 @@ function parseStockXlsx(buf) {
         cant: isNaN(cantRaw) ? 0 : cantRaw,
         red: rgb === STOCK_RED,
         ubic: cells[3] && cells[3].val != null ? String(cells[3].val).trim() : '',
+        fila: stockRowOf(a.ref),
         nota: cells[4] && cells[4].val != null ? String(cells[4].val).trim() : '',
       });
     }
@@ -14589,7 +14590,7 @@ function registerStock(deps) {
       if (!filasB.length && !filasR.length) throw new Error('El Excel no tiene filas en STOCKBUENOSAIRES ni STOCKRUFINO');
       // Ubicaciones por código||proveedor (solo filas CON stock = no rojas), para Pedido automático / Preparación.
       try {
-        const ub = filas => { const o = {}; for (const f of filas) { if (f.red || !(f.cant > 0)) continue; const k = String(f.cod).trim().toUpperCase() + '||' + String(f.prov || '').trim().toUpperCase(); const e = o[k] || (o[k] = { cant: 0, ubic: [] }); e.cant += f.cant; if (f.ubic && !e.ubic.includes(f.ubic)) e.ubic.push(f.ubic); } return o };
+        const ub = filas => { const o = {}; for (const f of filas) { if (f.red || !(f.cant > 0)) continue; const k = String(f.cod).trim().toUpperCase() + '||' + String(f.prov || '').trim().toUpperCase(); const e = o[k] || (o[k] = { cant: 0, ubic: [], filas: [] }); e.cant += f.cant; if (f.ubic && !e.ubic.includes(f.ubic)) e.ubic.push(f.ubic); e.filas.push({ fila: f.fila, cant: f.cant, ubic: f.ubic }); } return o };
         fs.writeFileSync(path.join(DATA_DIR, 'stock_ubic.json'), JSON.stringify({ at: new Date().toISOString(), bsas: ub(filasB), rufino: ub(filasR) }));
       } catch (e) { console.error('[STOCK] ubicaciones', e && e.message) }
 
@@ -19139,7 +19140,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       try { const c = await mlGet('https://api.mercadolibre.com/post-purchase/v1/claims/search', t, { seller_id: a.seller_id, status: 'opened', limit: 50 }); for (const x of (c.data || c.results || [])) reclamos.add(String(x.resource_id || x.order_id || '')) } catch (e) { } }));
     // stock disponible (se va "reservando" de la venta más vieja a la más nueva)
     const usado = { bsas: {}, rufino: {} };
-    const tomar = (suc, k, n) => { const e = st && st[suc] && st[suc][k]; if (!e) return null; const disp = e.cant - (usado[suc][k] || 0); if (disp < n) return null; usado[suc][k] = (usado[suc][k] || 0) + n; return e.ubic.join(' / ') || 'sin ubicación cargada' };
+    // lo que ya salió de stock y todavía no se marcó en rojo en el Excel sigue figurando ahí: se descuenta
+    for (const x of (d.rojo || [])) if (x.estado === 'pendiente') { const su = x.hoja === 'STOCKRUFINO' ? 'rufino' : 'bsas'; const k = String(x.codigo).trim().toUpperCase() + '||' + x.proveedor; usado[su][k] = (usado[su][k] || 0) + Number(x.cantidad || 0) }
+    const tomar = (suc, k, n) => { const e = st && st[suc] && st[suc][k]; if (!e) return null; const prev = usado[suc][k] || 0; const disp = e.cant - prev; if (disp < n) return null; usado[suc][k] = prev + n;
+      // filas del Excel que corresponden a estas unidades (las primeras libres)
+      let salto = prev, falta = n; const filas = []; for (const f of (e.filas || [])) { if (falta <= 0) break; const libre = f.cant - Math.min(f.cant, salto); salto = Math.max(0, salto - f.cant); if (libre <= 0) continue; const t = Math.min(libre, falta); filas.push({ fila: f.fila, cant: t, ubic: f.ubic }); falta -= t }
+      return { ubic: e.ubic.join(' / ') || 'sin ubicación cargada', filas } };
     ventas.sort((x, y) => String(x.date_created).localeCompare(String(y.date_created)));
     const out = [];
     for (const v of ventas) {
@@ -19169,7 +19175,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       if (!comps) { r.estado = 'sin_codigo'; out.push(r); continue }
       // stock según la cuenta: JORGE todas las sucursales, el resto solo San Martín (BsAs)
       const sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
-      for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.ubicacion = u; break } } }
+      for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.hoja = su === 'bsas' ? 'STOCKBUENOSAIRES' : 'STOCKRUFINO'; c.ubicacion = u.ubic; c.filas = u.filas; break } } }
       r.comps = comps;
       if (v.shipping_type === 'agreement') { r.estado = 'acordar'; r.motivo = 'Acordar con el vendedor: faltan los datos de retiro/envío'; out.push(r); continue }
       const tk = tokens[v.account_id];
@@ -19185,7 +19191,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     for (const k in d.cache) if (Date.now() - d.cache[k].t > 864e5) delete d.cache[k];
     paSave(d);
     const resumen = {}; for (const r of out) resumen[r.estado] = (resumen[r.estado] || 0) + 1;
-    sendJSON(res, 200, { ventas: out, resumen, stock_at: st && st.at, devol_pend: d.devol.filter(x => x.estado === 'pendiente').length });
+    sendJSON(res, 200, { ventas: out, resumen, stock_at: st && st.at, devol_pend: d.devol.filter(x => x.estado === 'pendiente').length, rojo_pend: (d.rojo || []).filter(x => x.estado === 'pendiente').length });
   });
   // Armar los pedidos (sale_orders tipo pedido) de las ventas "Listo para pedir" elegidas. Solo los componentes que NO salen de stock.
   route('POST', '/api/pedauto/armar', async (req, res) => {
@@ -19197,6 +19203,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const items = (v.comps || []).filter(c => c.fuente !== 'stock').map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
       const stock = (v.comps || []).filter(c => c.fuente === 'stock').map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor, sucursal: c.sucursal, ubicacion: c.ubicacion }));
       if (!items.length && !stock.length) continue;
+      if (stock.length) { const d = paLoad(); d.rojo = d.rojo || []; for (const c of (v.comps || []).filter(c => c.fuente === 'stock')) if (!d.rojo.some(x => x.venta === String(v.key) && x.codigo === c.codigo)) d.rojo.push({ id: crypto.randomUUID(), venta: String(v.key), order_id: v.order_id, cuenta: v.cuenta || '', hoja: c.hoja, filas: c.filas || [], codigo: c.codigo, proveedor: c.proveedor, cantidad: c.cantidad, ubicacion: c.ubicacion, creado: new Date().toISOString(), estado: 'pendiente' }); paSave(d) }
       db.sale_orders.push({ id: crypto.randomUUID(), order_id: String(v.key), account_id: v.account_id, account_name: v.cuenta || '', date: v.fecha || '', items, stock, type: 'pedido', status: 'open', auto: true, armado_por: sess.username, created_at: Date.now(), updated_at: Date.now(), hechos: {} });
       n++;
     }
@@ -19210,6 +19217,16 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const db = loadDB(); let n = 0;
     for (const o of db.sale_orders || []) if (o.type === 'pedido' && o.status === 'open' && keys.has(String(o.order_id)) && (o.items || []).some(i => String(i.proveedor).toUpperCase() === prov)) { o.hechos = o.hechos || {}; o.hechos[prov] = { at: new Date().toISOString(), por: sess.username, cuenta_cliente: String(b.cuenta_cliente || '') }; o.updated_at = Date.now(); n++ }
     saveDB(db); sendJSON(res, 200, { ok: true, marcadas: n });
+  });
+  // Lista "Marcar en rojo en el Excel de stock": lo que salió de stock por una venta. Se marca a mano en el Excel y acá "Ya lo marqué".
+  route('GET', '/api/pedauto/rojo', async (req, res) => {
+    if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
+    sendJSON(res, 200, { items: (paLoad().rojo || []).slice().reverse().slice(0, 300) });
+  });
+  route('POST', '/api/pedauto/rojo', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const d = paLoad(); const it = (d.rojo || []).find(x => x.id === String(b.id)); if (!it) return sendJSON(res, 404, { error: 'No está' });
+    it.estado = b.deshacer ? 'pendiente' : 'marcado'; it.marcado_por = sess.username; it.marcado = new Date().toISOString(); paSave(d); sendJSON(res, 200, { ok: true });
   });
   route('GET', '/api/pedauto/devol', async (req, res) => {
     if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
