@@ -14312,7 +14312,7 @@ function parseStockXlsx(buf) {
         const attrs = cm[1]; const inner = cm[2] || '';
         const ref = (attrs.match(/r="([A-Z]+\d+)"/) || [])[1]; if (!ref) continue;
         const col = stockColOf(ref);
-        if (col !== 1 && col !== 2 && col !== 5) continue;   // sólo A, B, E
+        if (col < 1 || col > 5) continue;   // A código, B cantidad, C ubicación, D aclaración, E proveedor
         const t = (attrs.match(/t="([^"]+)"/) || [])[1];
         const s = (attrs.match(/s="(\d+)"/) || [])[1];
         let val = null;
@@ -14335,6 +14335,8 @@ function parseStockXlsx(buf) {
         prov: cells[5] ? cells[5].val : '',
         cant: isNaN(cantRaw) ? 0 : cantRaw,
         red: rgb === STOCK_RED,
+        ubic: cells[3] && cells[3].val != null ? String(cells[3].val).trim() : '',
+        nota: cells[4] && cells[4].val != null ? String(cells[4].val).trim() : '',
       });
     }
   }
@@ -14585,6 +14587,11 @@ function registerStock(deps) {
       const filasB = parsed[STOCK_SHEET_BSAS] || [];
       const filasR = parsed[STOCK_SHEET_RUF] || [];
       if (!filasB.length && !filasR.length) throw new Error('El Excel no tiene filas en STOCKBUENOSAIRES ni STOCKRUFINO');
+      // Ubicaciones por código||proveedor (solo filas CON stock = no rojas), para Pedido automático / Preparación.
+      try {
+        const ub = filas => { const o = {}; for (const f of filas) { if (f.red || !(f.cant > 0)) continue; const k = String(f.cod).trim().toUpperCase() + '||' + String(f.prov || '').trim().toUpperCase(); const e = o[k] || (o[k] = { cant: 0, ubic: [] }); e.cant += f.cant; if (f.ubic && !e.ubic.includes(f.ubic)) e.ubic.push(f.ubic); } return o };
+        fs.writeFileSync(path.join(DATA_DIR, 'stock_ubic.json'), JSON.stringify({ at: new Date().toISOString(), bsas: ub(filasB), rufino: ub(filasR) }));
+      } catch (e) { console.error('[STOCK] ubicaciones', e && e.message) }
 
       const keysB = stockAgrupar(filasB), keysR = stockAgrupar(filasR);
       const valB = stockValuar(keysB, costos), valR = stockValuar(keysR, costos);
@@ -19063,6 +19070,151 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       try { const { token } = await cpDueno(id); await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'paused' }, token); r.ok = true } catch (e) { r.error = fmErr(e) }
       out.push(r) }
     sendJSON(res, 200, { resultados: out });
+  });
+  // ==================== PEDIDO AUTOMÁTICO ====================
+  // Clasifica las ventas sin preparar: Listo para pedir / Revisar / Stock / Sin código / Acordar / Pedido armado /
+  // Pedido hecho / Devolver. Reglas de Daniel (29/12): stock solo San Martín (BsAs) para MARA/EXPRESS/MARCOS/DARIO/ANTO,
+  // JORGE de todas las sucursales; con etiqueta y sin mensajes ni preguntas del comprador (último mes) → se pide solo;
+  // con mensajes/preguntas → Revisar; "acordar" → falta el mensaje automático (fase 2); reclamo/cancelación con
+  // pedido ya hecho → bandeja "Para devolver o a stock" + aviso a todos.
+  const PA_JSON = path.join(DATA_DIR, 'pedauto.json');
+  const paLoad = () => { try { const d = JSON.parse(fs.readFileSync(PA_JSON, 'utf8')); d.cache = d.cache || {}; d.devol = d.devol || []; d.avisados = d.avisados || {}; return d } catch (e) { return { cache: {}, devol: [], avisados: {} } } };
+  const paSave = d => { const t = PA_JSON + '.tmp'; fs.writeFileSync(t, JSON.stringify(d)); fs.renameSync(t, PA_JSON) };
+  const PA_PROV = { C: 'CROMOSOL', D: 'DM', O: 'OTERO', B: 'BBA', DM: 'DM', OTERO: 'OTERO', BBA: 'BBA', CROMOSOL: 'CROMOSOL' };
+  // SKU → componentes [{codigo, proveedor, cantidad}] (mismo formato que el parser de Ventas: COD_P, COD_PROVxN, A+B, prefijo OFF_)
+  function paSku(sku, qty) {
+    const out = [];
+    for (let unit of String(sku || '').split('+')) {
+      unit = unit.trim().replace(/^OFF_/i, ''); if (!unit) continue;
+      const i = unit.lastIndexOf('_'); if (i < 1) return null;
+      const codigo = unit.slice(0, i).trim(), suf = unit.slice(i + 1).trim();
+      const m = suf.match(/^([A-Za-z]+)[Xx](\d+)$/);
+      const pk = (m ? m[1] : suf).toUpperCase(), n = m ? parseInt(m[2], 10) : 1;
+      const prov = PA_PROV[pk]; if (!prov || !codigo) return null;
+      out.push({ codigo, proveedor: prov, cantidad: n * (qty || 1) });
+    }
+    return out.length ? out : null;
+  }
+  const paKey = s => String(s.pack_id || (s.order_ids && s.order_ids[0]) || s.order_id);
+  const paUser = req => { const s = requireAuth(req); if (!s) return null; const u = (loadDB().users || []).find(x => x.id === s.userId) || {}; return (s.role === 'admin' || u.can_view_orders || u.can_prep_manage) ? s : null };
+  function paStock() { try { return JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'stock_ubic.json'), 'utf8')) } catch (e) { return null } }
+  async function paMlInfo(acc, token, v, d) {
+    const c = d.cache[v.key]; if (c && Date.now() - c.t < 15 * 60e3) return c;
+    const r = { t: Date.now(), msgs: null, preg: null, preg_item: 0 };
+    try {
+      const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${v.key}/sellers/${acc.seller_id}`, token, { tag: 'post_sale', limit: 30, mark_as_read: false });
+      r.msgs = (m.messages || []).filter(x => String((x.from || {}).user_id) !== String(acc.seller_id)).length;
+    } catch (e) { r.msgs = null }
+    try {
+      const q = await mlGet('https://api.mercadolibre.com/questions/search', token, { seller_id: acc.seller_id, from: v.buyer_id, api_version: 4, limit: 50 });
+      const lim = Date.now() - 31 * 864e5; const its = new Set((v.items || []).map(i => i.id));
+      const qs = (q.questions || []).filter(x => String((x.from || {}).id) === String(v.buyer_id) && Date.parse(x.date_created) >= lim);
+      r.preg = qs.length; r.preg_item = qs.filter(x => its.has(x.item_id)).length;
+    } catch (e) { r.preg = null }
+    d.cache[v.key] = r; return r;
+  }
+  route('POST', '/api/pedauto/clasificar', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const ventas = (Array.isArray(b.ventas) ? b.ventas : []).slice(0, 600);
+    const db = loadDB(); const d = paLoad(); const st = paStock();
+    const enPrep = new Set((db.prep_orders || []).flatMap(o => [String(o.order_id), ...(o.order_ids || []).map(String), o.pack_id ? String(o.pack_id) : '']).filter(Boolean));
+    const ords = (db.sale_orders || []).filter(o => o.type === 'pedido');
+    const ordDe = k => ords.find(o => String(o.order_id) === k && o.status !== 'cancelada');
+    // reclamos abiertos por cuenta (una consulta por cuenta)
+    const reclamos = new Set(); const accs = {};
+    for (const a of db.ml_accounts || []) accs[a.id] = a;
+    const cuentasUsadas = [...new Set(ventas.map(v => v.account_id))];
+    const tokens = {};
+    await Promise.all(cuentasUsadas.map(async id => { const a = accs[id]; if (!a) return; const t = await getValidToken(a); tokens[id] = t; if (!t) return;
+      try { const c = await mlGet('https://api.mercadolibre.com/post-purchase/v1/claims/search', t, { seller_id: a.seller_id, status: 'opened', limit: 50 }); for (const x of (c.data || c.results || [])) reclamos.add(String(x.resource_id || x.order_id || '')) } catch (e) { } }));
+    // stock disponible (se va "reservando" de la venta más vieja a la más nueva)
+    const usado = { bsas: {}, rufino: {} };
+    const tomar = (suc, k, n) => { const e = st && st[suc] && st[suc][k]; if (!e) return null; const disp = e.cant - (usado[suc][k] || 0); if (disp < n) return null; usado[suc][k] = (usado[suc][k] || 0) + n; return e.ubic.join(' / ') || 'sin ubicación cargada' };
+    ventas.sort((x, y) => String(x.date_created).localeCompare(String(y.date_created)));
+    const out = [];
+    for (const v of ventas) {
+      v.key = paKey(v); const acc = accs[v.account_id] || {}; const hoja = _hojaDeCuenta(acc.name || v.account_name) || '';
+      const r = { key: v.key, order_id: v.order_id, account_id: v.account_id, cuenta: hoja, fecha: v.date_created, comprador: v.buyer_name, envio: v.shipping_type, status: v.status, titulo: (v.items || []).map(i => i.title).join(' + '), comps: [], motivo: '' };
+      const ord = ordDe(v.key);
+      const cancel = v.status === 'cancelled' || reclamos.has(String(v.order_id)) || (v.order_ids || []).some(x => reclamos.has(String(x)));
+      if (cancel) {
+        if (ord) {
+          r.estado = 'devolver'; r.motivo = v.status === 'cancelled' ? 'Venta cancelada con pedido ya armado/hecho' : 'Reclamo abierto con pedido ya armado/hecho';
+          if (!d.avisados[v.key]) {
+            d.avisados[v.key] = Date.now();
+            d.devol.push({ id: v.key, cuenta: hoja, order_id: v.order_id, titulo: r.titulo, items: ord.items || [], motivo: r.motivo, creado: new Date().toISOString(), estado: 'pendiente' });
+            const txt = `⚠️ Venta ${v.order_id} (${hoja}): ${r.motivo.toLowerCase()}. Productos: ${(ord.items || []).map(i => i.codigo + ' ×' + i.cantidad + ' ' + (i.proveedor || '')).join(', ')}. Hay que devolverlo al proveedor o pasarlo a stock (Pedidos → Para devolver o a stock).`;
+            try { const db2 = loadDB(); for (const u of (db2.users || [])) { const t = getSistemaThread(db2, u.id); pushChatMsg(db2, t.id, 0, 'SISTEMA', txt) } saveDB(db2) } catch (e) { }
+          }
+        } else { r.estado = 'cancelada'; r.motivo = v.status === 'cancelled' ? 'Cancelada' : 'Reclamo abierto' }
+        out.push(r); continue;
+      }
+      if (enPrep.has(v.key) || enPrep.has(String(v.order_id))) { r.estado = 'en_preparacion'; out.push(r); continue }
+      if (ord) {
+        r.comps = ord.items || []; const provs = [...new Set(r.comps.map(i => i.proveedor).filter(Boolean))];
+        r.estado = provs.length && provs.every(p => ord.hechos && ord.hechos[p]) ? 'pedido_hecho' : 'pedido_armado'; out.push(r); continue;
+      }
+      let comps = [];
+      for (const it of v.items || []) { const c = paSku(it.sku, it.quantity); if (!c) { comps = null; r.motivo = 'La publicación ' + it.id + ' no tiene código de proveedor (SKU "' + (it.sku || '') + '")'; break } comps.push(...c) }
+      if (!comps) { r.estado = 'sin_codigo'; out.push(r); continue }
+      // stock según la cuenta: JORGE todas las sucursales, el resto solo San Martín (BsAs)
+      const sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
+      for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.ubicacion = u; break } } }
+      r.comps = comps;
+      if (v.shipping_type === 'agreement') { r.estado = 'acordar'; r.motivo = 'Acordar con el vendedor: faltan los datos de retiro/envío'; out.push(r); continue }
+      const tk = tokens[v.account_id];
+      const info = tk ? await paMlInfo(acc, tk, v, d) : { msgs: null, preg: null };
+      const mot = [];
+      if (info.msgs == null) mot.push('no se pudieron ver los mensajes'); else if (info.msgs > 0) mot.push(info.msgs + ' mensaje(s) del comprador');
+      if (info.preg == null) mot.push('no se pudieron ver las preguntas'); else if (info.preg > 0) mot.push(info.preg + ' pregunta(s) del comprador en el último mes' + (info.preg_item ? ' (' + info.preg_item + ' de este producto)' : ''));
+      if (mot.length) { r.estado = 'revisar'; r.motivo = mot.join(' · ') }
+      else r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo';
+      out.push(r);
+    }
+    // limpiar cache vieja
+    for (const k in d.cache) if (Date.now() - d.cache[k].t > 864e5) delete d.cache[k];
+    paSave(d);
+    const resumen = {}; for (const r of out) resumen[r.estado] = (resumen[r.estado] || 0) + 1;
+    sendJSON(res, 200, { ventas: out, resumen, stock_at: st && st.at, devol_pend: d.devol.filter(x => x.estado === 'pendiente').length });
+  });
+  // Armar los pedidos (sale_orders tipo pedido) de las ventas "Listo para pedir" elegidas. Solo los componentes que NO salen de stock.
+  route('POST', '/api/pedauto/armar', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const L = Array.isArray(b.ventas) ? b.ventas : [];
+    const db = loadDB(); if (!db.sale_orders) db.sale_orders = []; let n = 0;
+    for (const v of L) {
+      if (db.sale_orders.some(o => o.type === 'pedido' && String(o.order_id) === String(v.key) && o.status === 'open')) continue;
+      const items = (v.comps || []).filter(c => c.fuente !== 'stock').map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
+      const stock = (v.comps || []).filter(c => c.fuente === 'stock').map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor, sucursal: c.sucursal, ubicacion: c.ubicacion }));
+      if (!items.length && !stock.length) continue;
+      db.sale_orders.push({ id: crypto.randomUUID(), order_id: String(v.key), account_id: v.account_id, account_name: v.cuenta || '', date: v.fecha || '', items, stock, type: 'pedido', status: 'open', auto: true, armado_por: sess.username, created_at: Date.now(), updated_at: Date.now(), hechos: {} });
+      n++;
+    }
+    saveDB(db); sendJSON(res, 200, { ok: true, armados: n });
+  });
+  // Marcar como "pedido hecho" (cargado en la web del proveedor) los renglones de un proveedor, con el N° de cliente usado.
+  route('POST', '/api/pedauto/hecho', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const prov = String(b.proveedor || '').toUpperCase(); const keys = new Set((b.keys || []).map(String));
+    if (!prov || !keys.size) return sendJSON(res, 400, { error: 'Faltan proveedor o ventas' });
+    const db = loadDB(); let n = 0;
+    for (const o of db.sale_orders || []) if (o.type === 'pedido' && o.status === 'open' && keys.has(String(o.order_id)) && (o.items || []).some(i => String(i.proveedor).toUpperCase() === prov)) { o.hechos = o.hechos || {}; o.hechos[prov] = { at: new Date().toISOString(), por: sess.username, cuenta_cliente: String(b.cuenta_cliente || '') }; o.updated_at = Date.now(); n++ }
+    saveDB(db); sendJSON(res, 200, { ok: true, marcadas: n });
+  });
+  route('GET', '/api/pedauto/devol', async (req, res) => {
+    if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
+    sendJSON(res, 200, { items: paLoad().devol.slice().reverse() });
+  });
+  // Bandeja "Para devolver o a stock": devolver (queda pendiente de devolución) / devuelto / a stock (con ubicación)
+  route('POST', '/api/pedauto/devol', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const d = paLoad(); const it = d.devol.find(x => x.id === String(b.id)); if (!it) return sendJSON(res, 404, { error: 'No está' });
+    const acc = String(b.accion || '');
+    if (acc === 'devolver') it.estado = 'a_devolver'; else if (acc === 'devuelto') it.estado = 'devuelto'; else if (acc === 'stock') { it.estado = 'a_stock'; it.ubicacion = String(b.ubicacion || '').slice(0, 120) } else return sendJSON(res, 400, { error: 'Acción inválida' });
+    it.nota = String(b.nota || it.nota || '').slice(0, 300); it.por = sess.username; it.at = new Date().toISOString();
+    // la venta deja de figurar en pedidos abiertos
+    try { const db = loadDB(); for (const o of db.sale_orders || []) if (o.type === 'pedido' && String(o.order_id) === it.id && o.status === 'open') { o.status = 'closed'; o.closed_at = Date.now(); o.cierre = 'devolucion:' + it.estado } saveDB(db) } catch (e) { }
+    paSave(d); sendJSON(res, 200, { ok: true });
   });
   // ==================== FACTURAS POR FOTO ====================
   // Un empleado (permiso can_cargar_facturas) saca la foto de la factura/remito del proveedor desde el celular.

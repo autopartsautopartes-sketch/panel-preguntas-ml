@@ -1,0 +1,111 @@
+// Pedido automático (pestaña "Automático" de Pedidos). Clasifica las ventas sin preparar y arma los pedidos por proveedor.
+(function () {
+  const ESTADOS = [
+    ['listo', 'Listo para pedir', '#1a7f37'],
+    ['revisar', 'Revisar', '#b25e00'],
+    ['acordar', 'Acordar: faltan datos', '#7c3aed'],
+    ['stock', 'Stock', '#0e7490'],
+    ['sin_codigo', 'Sin código', '#b91c1c'],
+    ['pedido_armado', 'Pedido armado (falta cargar en el proveedor)', '#2d3277'],
+    ['pedido_hecho', 'Pedido hecho', '#475569'],
+    ['devolver', 'Para devolver o a stock', '#b91c1c'],
+    ['en_preparacion', 'Ya en preparación', '#94a3b8'],
+  ];
+  const NOM = Object.fromEntries(ESTADOS.map(e => [e[0], e[1]]));
+  const COL = Object.fromEntries(ESTADOS.map(e => [e[0], e[2]]));
+  const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let DATA = null, FILTRO = 'listo', SEL = new Set();
+  const toast = (t, k) => { if (typeof showToast === 'function') showToast(t, k || 'success'); else alert(t) };
+
+  async function cargar(box) {
+    box.innerHTML = '<div class="loading"><div class="spinner"></div><p>Clasificando ventas (mensajes, preguntas, stock)…</p></div>';
+    try {
+      const sales = await fetch('/api/sales?limit=300').then(r => r.json());
+      const activas = (Array.isArray(sales) ? sales : []).filter(s => !['delivered', 'in_transit'].includes(s.status) && !s.refunded || s.status === 'cancelled');
+      const ventas = activas.map(s => ({ order_id: s.order_id, pack_id: s.pack_id, order_ids: s.order_ids, account_id: s.account_id, account_name: s.account_name, buyer_id: s.buyer_id, buyer_name: s.buyer_name, date_created: s.date_created, shipping_type: s.shipping_type, status: s.status, items: (s.items || []).map(i => ({ id: i.id, sku: i.sku, quantity: i.quantity, title: i.title })) }));
+      const r = await fetch('/api/pedauto/clasificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error');
+      DATA = j; SEL = new Set(); pintar(box);
+    } catch (e) { box.innerHTML = `<div class="empty"><p>No se pudo clasificar: ${esc(e.message)}</p></div>` }
+  }
+  function comps(v) {
+    return (v.comps || []).map(c => `<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:6px;background:${c.fuente === 'stock' ? '#ecfeff' : '#f1f5f9'};font-size:12px">${esc(c.codigo)} ×${esc(c.cantidad)} · ${esc(c.proveedor)}${c.fuente === 'stock' ? ` · <b>Stock ${esc(c.sucursal)}: ${esc(c.ubicacion)}</b>` : ''}</span>`).join('');
+  }
+  function pintar(box) {
+    const R = DATA.resumen || {};
+    const chips = ESTADOS.filter(e => R[e[0]] || e[0] === FILTRO).map(e => `<button data-f="${e[0]}" style="padding:6px 12px;border-radius:999px;border:1px solid ${e[2]};font-size:13px;cursor:pointer;background:${FILTRO === e[0] ? e[2] : '#fff'};color:${FILTRO === e[0] ? '#fff' : e[2]}">${esc(e[1])} (${R[e[0]] || 0})</button>`).join('');
+    const L = (DATA.ventas || []).filter(v => v.estado === FILTRO);
+    let cuerpo = '';
+    if (FILTRO === 'listo') cuerpo = vistaListo(L);
+    else if (FILTRO === 'pedido_armado') cuerpo = vistaArmado(L);
+    else if (FILTRO === 'devolver') cuerpo = '<div id="pa-devol"></div>';
+    else cuerpo = L.length ? L.map(fila).join('') : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
+    box.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">${chips}<button id="pa-recargar" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:13px">Volver a clasificar</button></div>
+      <p style="color:#94a3b8;font-size:12px;margin:0 0 12px">Stock leído del Excel: ${DATA.stock_at ? new Date(DATA.stock_at).toLocaleString('es-AR') : 'todavía no (se carga con la actualización de Stock)'} · MARA/EXPRESS/MARCOS/DARIO/ANTO usan solo stock de San Martín; JORGE, todas las sucursales.</p>${cuerpo}`;
+    box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTRO = b.dataset.f; pintar(box) });
+    box.querySelector('#pa-recargar').onclick = () => cargar(box);
+    if (FILTRO === 'listo') engancharListo(box, L);
+    if (FILTRO === 'pedido_armado') engancharArmado(box, L);
+    if (FILTRO === 'devolver') devol(box.querySelector('#pa-devol'));
+  }
+  function fila(v) {
+    return `<div class="sale-card" style="border-left:4px solid ${COL[v.estado] || '#ccc'};margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
+      <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>
+      ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}</div>`;
+  }
+  function vistaListo(L) {
+    if (!L.length) return '<p style="color:#94a3b8">No hay ventas listas para pedir.</p>';
+    return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><label style="font-size:13px"><input type="checkbox" id="pa-todas" checked> Todas</label><button id="pa-armar" style="padding:8px 16px;border-radius:8px;border:none;background:#1a7f37;color:#fff;font-weight:600;cursor:pointer">Armar pedido de las seleccionadas</button></div>` +
+      L.map(v => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="pa-sel" data-k="${esc(v.key)}" checked style="margin-top:14px"><div style="flex:1">${fila(v)}</div></label>`).join('');
+  }
+  function engancharListo(box, L) {
+    const sel = () => [...box.querySelectorAll('.pa-sel')].filter(x => x.checked).map(x => x.dataset.k);
+    const t = box.querySelector('#pa-todas'); if (t) t.onchange = () => box.querySelectorAll('.pa-sel').forEach(x => x.checked = t.checked);
+    const b = box.querySelector('#pa-armar'); if (!b) return;
+    b.onclick = async () => {
+      const ks = new Set(sel()); const ventas = L.filter(v => ks.has(v.key)); if (!ventas.length) return toast('Elegí al menos una venta', 'error');
+      b.disabled = true;
+      try { const j = await fetch('/api/pedauto/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) }).then(r => r.json()); toast(`Pedido armado para ${j.armados} venta(s)`); FILTRO = 'pedido_armado'; cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo armar', 'error'); b.disabled = false }
+    };
+  }
+  function vistaArmado(L) {
+    if (!L.length) return '<p style="color:#94a3b8">No hay pedidos armados pendientes de cargar en el proveedor.</p>';
+    const porProv = {};
+    for (const v of L) for (const c of v.comps || []) { if (c.fuente === 'stock' || !c.proveedor) continue; const p = porProv[c.proveedor] || (porProv[c.proveedor] = { cods: {}, keys: new Set() }); p.cods[c.codigo] = (p.cods[c.codigo] || 0) + Number(c.cantidad || 0); p.keys.add(v.key) }
+    return Object.entries(porProv).map(([p, x]) => {
+      const lineas = Object.entries(x.cods).map(([c, n]) => `${c}\t${n}`).join('\n');
+      return `<div class="sale-card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:15px">${esc(p)} · ${Object.keys(x.cods).length} código(s) · ${x.keys.size} venta(s)</b>
+        <span><button class="pa-copiar" data-t="${esc(lineas)}" style="padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Copiar lista</button>
+        <input class="pa-cta" data-p="${esc(p)}" placeholder="N° de cliente" style="width:120px;padding:6px;border:1px solid #cbd5e1;border-radius:8px">
+        <button class="pa-hecho" data-p="${esc(p)}" data-k="${esc([...x.keys].join(','))}" style="padding:6px 12px;border-radius:8px;border:none;background:#2d3277;color:#fff;cursor:pointer">Marcar pedido hecho</button></span></div>
+        <table style="width:100%;font-size:13px;margin-top:8px;border-collapse:collapse">${Object.entries(x.cods).map(([c, n]) => `<tr><td style="padding:3px 0;border-bottom:1px solid #f1f5f9">${esc(c)}</td><td style="text-align:right;border-bottom:1px solid #f1f5f9">×${n}</td></tr>`).join('')}</table></div>`;
+    }).join('') + '<h4 style="margin:16px 0 8px;color:#64748b">Ventas de estos pedidos</h4>' + L.map(fila).join('');
+  }
+  function engancharArmado(box) {
+    box.querySelectorAll('.pa-copiar').forEach(b => b.onclick = () => { (typeof copyToClipboard === 'function' ? copyToClipboard(b.dataset.t) : navigator.clipboard.writeText(b.dataset.t)).then(() => toast('Lista copiada')) });
+    box.querySelectorAll('.pa-hecho').forEach(b => b.onclick = async () => {
+      const cta = box.querySelector(`.pa-cta[data-p="${b.dataset.p}"]`); b.disabled = true;
+      try { const j = await fetch('/api/pedauto/hecho', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proveedor: b.dataset.p, cuenta_cliente: cta ? cta.value : '', keys: b.dataset.k.split(',') }) }).then(r => r.json()); toast(`${b.dataset.p}: ${j.marcadas} venta(s) marcadas como pedidas`); cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo marcar', 'error'); b.disabled = false }
+    });
+  }
+  async function devol(el) {
+    el.innerHTML = 'Cargando…';
+    const j = await fetch('/api/pedauto/devol').then(r => r.json()).catch(() => ({ items: [] }));
+    const NE = { pendiente: 'Pendiente de decidir', a_devolver: 'A devolver al proveedor', devuelto: 'Devuelto', a_stock: 'Pasado a stock' };
+    el.innerHTML = (j.items || []).length ? j.items.map(it => `<div class="sale-card" style="border-left:4px solid #b91c1c;margin-bottom:8px">
+      <b>${esc(it.cuenta)} · Venta ${esc(it.order_id)}</b> <span style="font-size:12px;color:#64748b">${esc(NE[it.estado] || it.estado)}${it.ubicacion ? ' · ' + esc(it.ubicacion) : ''}</span>
+      <div style="font-size:13px;margin:4px 0">${esc(it.titulo)}</div><div style="font-size:12px">${(it.items || []).map(i => esc(i.codigo + ' ×' + i.cantidad + ' ' + (i.proveedor || ''))).join(' · ')}</div>
+      <div style="font-size:12px;color:#b91c1c;margin:4px 0">${esc(it.motivo)}</div>
+      ${it.estado === 'pendiente' || it.estado === 'a_devolver' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        ${it.estado === 'pendiente' ? `<button data-a="devolver" data-id="${esc(it.id)}">Devolver al proveedor</button>` : `<button data-a="devuelto" data-id="${esc(it.id)}">Marcar devuelto</button>`}
+        <input data-u="${esc(it.id)}" placeholder="Ubicación (ej. ESTANTERIA 7 - B)" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px"><button data-a="stock" data-id="${esc(it.id)}">Pasar a stock</button></div>` : ''}</div>`).join('') : '<p style="color:#94a3b8">No hay productos para devolver o pasar a stock.</p>';
+    el.querySelectorAll('button[data-a]').forEach(b => b.onclick = async () => {
+      const u = el.querySelector(`input[data-u="${b.dataset.id}"]`);
+      if (b.dataset.a === 'stock' && !(u && u.value.trim())) return toast('Poné la ubicación donde lo guardaste', 'error');
+      await fetch('/api/pedauto/devol', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.id, accion: b.dataset.a, ubicacion: u ? u.value : '' }) });
+      toast('Guardado'); devol(el);
+    });
+  }
+  window.loadPedAuto = function () { cargar(document.getElementById('orders-tab-content')) };
+})();

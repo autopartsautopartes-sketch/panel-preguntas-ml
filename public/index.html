@@ -5575,20 +5575,22 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     content.innerHTML = `
       <h2 style="margin-bottom:20px;color:#2d3277">📋 Pedidos</h2>
       <div style="display:flex;gap:8px;margin-bottom:16px">
+        <button id="orders-tab-auto" onclick="switchOrdersTab('auto')" style="padding:7px 18px;border-radius:8px;border:none;font-size:13px;font-weight:600;cursor:pointer;background:#f8fafc;color:#64748b">Automático</button>
         <button id="orders-tab-open" onclick="switchOrdersTab('open')" style="padding:7px 18px;border-radius:8px;border:none;font-size:13px;font-weight:600;cursor:pointer;background:#2d3277;color:white">Actuales</button>
         <button id="orders-tab-sin-pedir" onclick="switchOrdersTab('sin-pedir')" style="padding:7px 18px;border-radius:8px;border:none;font-size:13px;font-weight:600;cursor:pointer;background:#f8fafc;color:#64748b">Sin pedir</button>
         <button id="orders-tab-history" onclick="switchOrdersTab('history')" style="padding:7px 18px;border-radius:8px;border:none;font-size:13px;font-weight:600;cursor:pointer;background:#f8fafc;color:#64748b">Historial</button>
       </div>
       <div id="orders-tab-content"></div>
     `;
-    switchOrdersTab('open');
+    switchOrdersTab('auto');
   }
   async function switchOrdersTab(tab) {
-    ['open','sin-pedir','history'].forEach(t => {
+    ['auto','open','sin-pedir','history'].forEach(t => {
       const btn = document.getElementById(`orders-tab-${t}`);
       if (btn) { btn.style.background = t===tab?'#2d3277':'#f8fafc'; btn.style.color = t===tab?'white':'#64748b'; }
     });
-    if (tab === 'open') loadOpenOrders();
+    if (tab === 'auto') { if (window.loadPedAuto) loadPedAuto(); else document.getElementById('orders-tab-content').innerHTML = '<div class="empty"><p>No cargó el módulo de pedido automático</p></div>'; }
+    else if (tab === 'open') loadOpenOrders();
     else if (tab === 'sin-pedir') loadSinPedir();
     else loadOrdersHistory();
   }
@@ -15998,5 +16000,6 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="BBA">
   <option value="CROMOSOL">
 </datalist>
+<script src="/pedauto.js?v=1"></script>
 </body>
 </html>
