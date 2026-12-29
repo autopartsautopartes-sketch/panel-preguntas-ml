@@ -214,9 +214,10 @@ function cruceHtml(c) {
 function provTxt(e, d) { const p = DATA.proveedores.find(p => p.id === e.proveedor_id); return p ? p.nombre : (d.proveedor || 'el proveedor') }
 function chkHtml(v, prov) {
   if (!v) return '';
-  if (v.estado === 'ok') return `<div class="chk ok">✓ Coincide con la lista de ${esc(prov)}: ${esc(v.desc_lista)}</div>`;
-  if (v.estado === 'corregido') return `<div class="chk cor"><b>Corregido automáticamente.</b> La foto decía <b>${esc(v.leido)}</b>, que no existe en la lista de ${esc(prov)}. Por la descripción es <b>${esc(v.codigo)}</b>: ${esc(v.desc_lista)}</div>`;
-  if (v.estado === 'desc_distinta') return `<div class="chk cor"><b>Revisar:</b> el código existe, pero en la lista de ${esc(prov)} es: ${esc(v.desc_lista)}</div>`;
+  const pc = v.sim != null ? ` <b>(${Math.round(v.sim * 100)}% de coincidencia en el nombre)</b>` : '';
+  if (v.estado === 'ok') return `<div class="chk ok">✓ El código está en la lista de ${esc(prov)}${pc}: ${esc(v.desc_lista)}</div>`;
+  if (v.estado === 'corregido') return `<div class="chk cor"><b>Corregido automáticamente.</b> La foto decía <b>${esc(v.leido)}</b>, que no existe en la lista de ${esc(prov)}. Por la descripción es <b>${esc(v.codigo)}</b>${pc}: ${esc(v.desc_lista)}</div>`;
+  if (v.estado === 'desc_distinta') return `<div class="chk cor"><b>Revisar:</b> el código existe, pero el nombre se parece poco${pc}. En la lista de ${esc(prov)} es: ${esc(v.desc_lista)}</div>`;
   return `<div class="chk no"><b>No está en la lista de ${esc(prov)}.</b>${v.sugerido ? ` ¿Será <b>${esc(v.sugerido)}</b>? ${esc(v.desc_lista)}<br><button data-usar="${esc(v.sugerido)}">Usar ${esc(v.sugerido)}</button>` : ' Revisá el código en la foto.'}</div>`;
 }
 function resumenChk(e, prov) {
