@@ -19136,7 +19136,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     retiro: '¡Perfecto! Te avisamos por acá cuando el pedido esté listo para retirar.',
     recordatorio_opcion: '¡Hola! Te escribimos de nuevo para poder preparar tu pedido. Respondé SOLO con 1 (lo retiro) o 2 (quiero que me lo envíen), por favor.',
     recordatorio_datos: '¡Hola! Te escribimos de nuevo: para enviarte el pedido necesitamos los datos. Copiá el mensaje anterior, completalo y envialo, por favor.',
-    gracias: '¡Gracias! Ya tenemos tus datos, preparamos el envío.'
+    gracias: '¡Muchas gracias! Recibimos tus datos correctamente. Ya estamos preparando y embalando tu pedido; apenas lo despachemos te enviamos por este medio el número de guía para que puedas seguirlo.'
   };
   const PA_CAMPOS = [['nombre', /nombre/], ['dni', /dni|documento/], ['telefono', /tel|cel|whats/], ['direccion', /calle|direcc|domicil/], ['localidad', /localidad|ciudad/], ['provincia', /provincia/], ['cp', /postal|\bcp\b|c\.p/]];
   const PA_NOMCAMPO = { nombre: 'nombre y apellido', dni: 'DNI', telefono: 'teléfono', direccion: 'calle y número', localidad: 'localidad', provincia: 'provincia', cp: 'código postal' };
