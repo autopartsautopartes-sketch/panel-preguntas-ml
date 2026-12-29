@@ -19201,6 +19201,16 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { a.error = String(e.message || e).slice(0, 200) }
     return a;
   }
+  // Cada 20 min: busca ventas nuevas "acordar" y las pasa por la clasificación (manda el primer mensaje si los mensajes están prendidos).
+  setInterval(async () => {
+    try {
+      const d0 = paLoad(); if (!(d0.config && d0.config.mensajes_activo)) return;
+      const h = { 'x-interno': INTERNO_KEY, 'Content-Type': 'application/json' };
+      const sales = await fetch(`http://127.0.0.1:${PORT}/api/sales?limit=50&shipping=agreement`, { headers: h }).then(r => r.json());
+      const ventas = (Array.isArray(sales) ? sales : []).filter(s => s.status !== 'cancelled' && !['delivered', 'in_transit'].includes(s.status)).map(s => ({ order_id: s.order_id, pack_id: s.pack_id, order_ids: s.order_ids, account_id: s.account_id, account_name: s.account_name, buyer_id: s.buyer_id, buyer_name: s.buyer_name, date_created: s.date_created, shipping_type: s.shipping_type, status: s.status, items: (s.items || []).map(i => ({ id: i.id, sku: i.sku, quantity: i.quantity, title: i.title })) }));
+      if (ventas.length) await fetch(`http://127.0.0.1:${PORT}/api/pedauto/clasificar`, { method: 'POST', headers: h, body: JSON.stringify({ ventas }) });
+    } catch (e) { console.error('[PEDAUTO] ventas nuevas acordar', e && e.message) }
+  }, 20 * 60e3);
   // Cada 30 min: revisa respuestas y manda recordatorios en las conversaciones "acordar" abiertas.
   setInterval(async () => {
     try {
@@ -19258,7 +19268,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       if (enPrep.has(v.key) || enPrep.has(String(v.order_id))) { r.estado = 'en_preparacion'; out.push(r); continue }
       if (ord) {
         r.comps = ord.items || []; const provs = [...new Set(r.comps.map(i => i.proveedor).filter(Boolean))];
-        r.estado = provs.length && provs.every(p => ord.hechos && ord.hechos[p]) ? 'pedido_hecho' : 'pedido_armado'; out.push(r); continue;
+        const recibido = (ord.items || []).length > 0 && (ord.items || []).every(i => Number(i.recibido || 0) >= Number(i.cantidad || 0));
+        r.recibido = (ord.items || []).map(i => ({ codigo: i.codigo, cantidad: i.cantidad, recibido: i.recibido || 0, factura: i.factura || '' }));
+        r.estado = recibido ? 'recibido' : provs.length && provs.every(p => ord.hechos && ord.hechos[p]) ? 'pedido_hecho' : 'pedido_armado';
+        if (!recibido && (ord.items || []).some(i => i.recibido)) r.motivo = 'Recibido en parte: ' + (ord.items || []).filter(i => Number(i.recibido || 0) < Number(i.cantidad || 0)).map(i => i.codigo + ' falta ' + (i.cantidad - (i.recibido || 0))).join(', ');
+        if (recibido && ord.stock && ord.stock.length) r.motivo = 'Parte sale de stock: ' + ord.stock.map(x => x.codigo + ' (' + (x.ubicacion || '') + ')').join(', ');
+        out.push(r); continue;
       }
       let comps = [];
       for (const it of v.items || []) { const c = paSku(it.sku, it.quantity); if (!c) { comps = null; r.motivo = 'La publicación ' + it.id + ' no tiene código de proveedor (SKU "' + (it.sku || '') + '")'; break } comps.push(...c) }
@@ -19393,6 +19408,29 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const dup = p ? (d.comprobantes || []).find(x => x.proveedor_id === p.id && ffNorm(x.numero) && ffNorm(x.numero) === ffNorm(datos.numero)) : null;
     return { proveedor_id: p ? p.id : '', proveedor_nombre: p ? p.nombre : '', cuenta_id: c ? c.id : '', duplicada: dup ? dup.id : '' };
   }
+  // Cruza los productos de una factura con los pedidos abiertos de ese proveedor (de la venta más vieja a la más nueva).
+  // aplicar=false: solo muestra qué ventas quedarían recibidas.
+  function ffCruzarPedidos(provNombre, items, facturaId, aplicar) {
+    const db = loadDB(); const P = String(provNombre || '').toUpperCase().replace(/\s+/g, '');
+    const norm = c => String(c || '').toUpperCase().replace(/\s+/g, '');
+    const ords = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && (o.items || []).some(i => String(i.proveedor || '').toUpperCase().replace(/\s+/g, '') === P)).sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
+    const quedan = {}; for (const it of items || []) { const k = norm(it.codigo); if (k) quedan[k] = (quedan[k] || 0) + (Number(it.cantidad) || 0) }
+    const ventas = [], sobran = [];
+    for (const o of ords) {
+      let toco = false;
+      for (const i of o.items || []) {
+        if (String(i.proveedor || '').toUpperCase().replace(/\s+/g, '') !== P) continue;
+        const k = norm(i.codigo); const falta = Number(i.cantidad || 0) - Number(i.recibido || 0); if (!(falta > 0) || !(quedan[k] > 0)) continue;
+        const t = Math.min(falta, quedan[k]); quedan[k] -= t; toco = true;
+        if (aplicar) { i.recibido = Number(i.recibido || 0) + t; i.factura = facturaId }
+        ventas.push({ venta: o.order_id, cuenta: o.account_name, codigo: i.codigo, cantidad: t, completa: Number(i.recibido || 0) + (aplicar ? 0 : t) >= Number(i.cantidad) });
+      }
+      if (toco && aplicar) o.updated_at = Date.now();
+    }
+    for (const k in quedan) if (quedan[k] > 0) sobran.push({ codigo: k, cantidad: quedan[k] });
+    if (aplicar) saveDB(db);
+    return { ventas, sobran };
+  }
   async function ffLeer(it) {
     const key = process.env.ANTHROPIC_API_KEY;
     if (!key) throw new Error('Falta cargar la clave ANTHROPIC_API_KEY en Render');
@@ -19444,6 +19482,7 @@ ${provs}` });
     const d = ffLoad(); let L = d.items.slice().reverse();
     if (!c.admin) L = L.filter(x => x.usuario === c.s.username).slice(0, 40);
     const prov = c.admin ? (loadCompras().proveedores || []) : [];
+    if (c.admin) for (const it of L) if (it.estado === 'pendiente' && it.datos) { const pp = (prov.find(p => p.id === (it.match || {}).proveedor_id) || {}).nombre || it.datos.proveedor; try { it.cruce = ffCruzarPedidos(pp, it.datos.items, it.id, false) } catch (e) { } }
     sendJSON(res, 200, { admin: c.admin, items: L.slice(0, 300), proveedores: prov.map(p => ({ id: p.id, nombre: p.nombre, cuentas: (p.cuentas || []).map(x => ({ id: x.id, numero_cliente: x.numero_cliente, alias: x.alias })) })), clave: !!process.env.ANTHROPIC_API_KEY });
   });
   route('GET', '/api/ffoto/img', async (req, res) => {
@@ -19482,8 +19521,9 @@ ${provs}` });
       notas: [b.es_remito || (it.datos && it.datos.tipo === 'remito') ? 'REMITO' : '', String(b.notas || '').trim(), 'Cargada por foto (' + it.usuario + ')'].filter(Boolean).join(' · '),
       created_at: new Date().toISOString(), usuario: c.s.username, origen: 'foto', foto_id: it.id, items };
     cd.comprobantes.push(rec); saveCompras(cd);
+    try { const pn = ((cd.proveedores || []).find(p => p.id === rec.proveedor_id) || {}).nombre; it.cruce = ffCruzarPedidos(pn, items, it.id, true) } catch (e) { it.cruce = { error: String(e.message || e) } }
     it.estado = 'cargada'; it.comprobante_id = rec.id; it.aprobada_por = c.s.username; it.aprobada = new Date().toISOString(); it.final = { proveedor_id: rec.proveedor_id, cuenta_id: rec.cuenta_id, tipo, numero, fecha: rec.fecha, importe };
-    ffSave(d); sendJSON(res, 200, { ok: true, comprobante: rec });
+    ffSave(d); sendJSON(res, 200, { ok: true, comprobante: rec, cruce: it.cruce });
   });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }

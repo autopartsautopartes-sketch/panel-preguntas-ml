@@ -169,6 +169,7 @@ function tarjetaRevision(it) {
           <table><thead><tr><th>Código</th><th>Descripción</th><th>Cant.</th><th>Precio u.</th><th>Importe</th></tr></thead><tbody>
           ${e.items.map((x, i) => `<tr><td><input data-i="${i}" data-c="codigo" value="${esc(x.codigo)}"></td><td><input data-i="${i}" data-c="descripcion" value="${esc(x.descripcion)}"></td><td class="n"><input data-i="${i}" data-c="cantidad" inputmode="decimal" value="${esc(x.cantidad)}"></td><td class="n"><input data-i="${i}" data-c="precio_unitario" inputmode="decimal" value="${esc(x.precio_unitario)}"></td><td class="n"><input data-i="${i}" data-c="importe" inputmode="decimal" value="${esc(x.importe)}"></td></tr>`).join('')}
           </tbody></table></details>
+        ${it.cruce ? `<div class="aviso" style="background:#eef6ff;color:#1e3a8a">${it.cruce.ventas && it.cruce.ventas.length ? `<b>Al aprobar, estas ventas quedan como recibidas</b> (pasan a "Recibido" en Pedidos):<br>${it.cruce.ventas.map(v => esc(v.cuenta + ' · venta ' + v.venta + ' · ' + v.codigo + ' ×' + v.cantidad + (v.completa ? '' : ' (parcial)'))).join('<br>')}` : 'Ningún pedido abierto de este proveedor coincide con estos productos.'}${it.cruce.sobran && it.cruce.sobran.length ? `<br><b>Sin pedido:</b> ${it.cruce.sobran.map(x => esc(x.codigo + ' ×' + x.cantidad)).join(', ')}` : ''}</div>` : ''}
         <label class="f" style="margin-top:10px">Notas<input data-k="notas" value="${esc(e.notas)}"></label>
         <div class="fila" style="justify-content:flex-start;gap:8px;margin-top:6px">
           <button class="btn" data-acc="aprobar" data-id="${it.id}">Aprobar y cargar en Compras</button>
@@ -191,7 +192,7 @@ $('#lista').addEventListener('click', async e => {
     let j = await r.json();
     if (r.status === 409 && j.duplicada) { if (b.dataset.forzar) { body.forzar = true; r = await fetch('/api/ffoto/aprobar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json() } else { b.dataset.forzar = 1; b.textContent = 'Cargar igual (está repetida)'; b.disabled = false; return toast(j.error, 6000) } }
     if (!r.ok) throw new Error(j.error || 'Error');
-    toast(acc === 'aprobar' ? 'Cargada en Compras' : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada'); delete EDIT[id]; cargar();
+    toast(acc === 'aprobar' ? 'Cargada en Compras' + (j.cruce && j.cruce.ventas && j.cruce.ventas.length ? ' · ' + j.cruce.ventas.length + ' renglón(es) de pedidos recibidos' : '') : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada', 6000); delete EDIT[id]; cargar();
   } catch (x) { toast(x.message, 6000); b.disabled = false }
 });
 function confirmarInline(b) { if (b.dataset.seguro) return true; b.dataset.seguro = 1; b.textContent = '¿Seguro? Tocá de nuevo'; setTimeout(() => { delete b.dataset.seguro; b.textContent = 'Descartar' }, 4000); return false }
