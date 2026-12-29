@@ -16,6 +16,9 @@
   const COL = Object.fromEntries(ESTADOS.map(e => [e[0], e[2]]));
   const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let DATA = null, FILTRO = 'listo', SEL = new Set();
+  let DESDE = '', HASTA = '';   // datetime-local (hora de Argentina)
+  try { DESDE = localStorage.getItem('pa_desde') || ''; HASTA = localStorage.getItem('pa_hasta') || '' } catch (e) { }
+  const enRango = v => { const t = Date.parse(v.fecha); if (DESDE && t < Date.parse(DESDE + ':00-03:00')) return false; if (HASTA && t > Date.parse(HASTA + ':59-03:00')) return false; return true };
   const toast = (t, k) => { if (typeof showToast === 'function') showToast(t, k || 'success'); else alert(t) };
 
   async function cargar(box) {
@@ -33,27 +36,36 @@
     return (v.comps || []).map(c => `<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:6px;background:${c.fuente === 'stock' ? '#ecfeff' : '#f1f5f9'};font-size:12px">${esc(c.codigo)} ×${esc(c.cantidad)} · ${esc(c.proveedor)}${c.fuente === 'stock' ? ` · <b>Stock ${esc(c.sucursal)}: ${esc(c.ubicacion)}</b>` : ''}</span>`).join('');
   }
   function pintar(box) {
-    const R = Object.assign({}, DATA.resumen || {}, { rojo: DATA.rojo_pend || 0 });
+    const R = { rojo: DATA.rojo_pend || 0 }; for (const v of (DATA.ventas || []).filter(enRango)) R[v.estado] = (R[v.estado] || 0) + 1;
     const chips = ESTADOS.filter(e => R[e[0]] || e[0] === FILTRO).map(e => `<button data-f="${e[0]}" style="padding:6px 12px;border-radius:999px;border:1px solid ${e[2]};font-size:13px;cursor:pointer;background:${FILTRO === e[0] ? e[2] : '#fff'};color:${FILTRO === e[0] ? '#fff' : e[2]}">${esc(e[1])} (${R[e[0]] || 0})</button>`).join('');
-    const L = (DATA.ventas || []).filter(v => v.estado === FILTRO);
+    const L = (DATA.ventas || []).filter(v => v.estado === FILTRO && enRango(v)).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
     let cuerpo = '';
     if (FILTRO === 'listo' || FILTRO === 'stock') cuerpo = vistaListo(L);
     else if (FILTRO === 'rojo') cuerpo = '<div id="pa-rojo"></div>';
     else if (FILTRO === 'pedido_armado') cuerpo = vistaArmado(L);
     else if (FILTRO === 'devolver') cuerpo = '<div id="pa-devol"></div>';
-    else cuerpo = L.length ? L.map(fila).join('') : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
-    box.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">${chips}<button id="pa-recargar" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:13px">Volver a clasificar</button></div>
+    else cuerpo = L.length ? porDia(L, fila) : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
+    const fechas = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px;color:#475569">Fecha y hora de compra: desde <input type="datetime-local" id="pa-desde" value="${esc(DESDE)}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px"> hasta <input type="datetime-local" id="pa-hasta" value="${esc(HASTA)}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px"> <button id="pa-limpiar" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Todas las fechas</button></div>`;
+    box.innerHTML = fechas + `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">${chips}<button id="pa-recargar" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:13px">Volver a clasificar</button></div>
       <p style="color:#94a3b8;font-size:12px;margin:0 0 12px">Stock leído del Excel: ${DATA.stock_at ? new Date(DATA.stock_at).toLocaleString('es-AR') : 'todavía no (se carga con la actualización de Stock)'} · MARA/EXPRESS/MARCOS/DARIO/ANTO usan solo stock de San Martín; JORGE, todas las sucursales.</p>${cuerpo}`;
     box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTRO = b.dataset.f; pintar(box) });
     box.querySelector('#pa-recargar').onclick = () => cargar(box);
+    const guardarF = () => { DESDE = box.querySelector('#pa-desde').value; HASTA = box.querySelector('#pa-hasta').value; try { localStorage.setItem('pa_desde', DESDE); localStorage.setItem('pa_hasta', HASTA) } catch (e) { } pintar(box) };
+    box.querySelector('#pa-desde').onchange = guardarF; box.querySelector('#pa-hasta').onchange = guardarF;
+    box.querySelector('#pa-limpiar').onclick = () => { box.querySelector('#pa-desde').value = ''; box.querySelector('#pa-hasta').value = ''; guardarF() };
     if (FILTRO === 'listo' || FILTRO === 'stock') engancharListo(box, L);
     if (FILTRO === 'rojo') rojo(box.querySelector('#pa-rojo'));
     if (FILTRO === 'pedido_armado') engancharArmado(box, L);
     if (FILTRO === 'devolver') devol(box.querySelector('#pa-devol'));
   }
+  function porDia(L, f) {
+    let dia = '', h = '';
+    for (const v of L) { const d = new Date(v.fecha).toLocaleDateString('es-AR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }); if (d !== dia) { dia = d; h += `<h4 style="margin:14px 0 6px;color:#2d3277;text-transform:capitalize">${esc(d)}</h4>` } h += f(v) }
+    return h;
+  }
   function fila(v) {
     return `<div class="sale-card" style="border-left:4px solid ${COL[v.estado] || '#ccc'};margin-bottom:8px">
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
       <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>
       ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}</div>`;
   }
@@ -61,7 +73,7 @@
     if (!L.length) return '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
     const esStock = FILTRO === 'stock';
     return `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><label style="font-size:13px"><input type="checkbox" id="pa-todas" checked> Todas</label><button id="pa-armar" style="padding:8px 16px;border-radius:8px;border:none;background:#1a7f37;color:#fff;font-weight:600;cursor:pointer">${esStock ? 'Confirmar: salen de stock' : 'Armar pedido de las seleccionadas'}</button><span style="font-size:12px;color:#64748b">Lo que sale de stock pasa a la lista "Marcar en rojo en el Excel".</span></div>` +
-      L.map(v => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="pa-sel" data-k="${esc(v.key)}" checked style="margin-top:14px"><div style="flex:1">${fila(v)}</div></label>`).join('');
+      porDia(L, v => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="pa-sel" data-k="${esc(v.key)}" checked style="margin-top:14px"><div style="flex:1">${fila(v)}</div></label>`);
   }
   function engancharListo(box, L) {
     const sel = () => [...box.querySelectorAll('.pa-sel')].filter(x => x.checked).map(x => x.dataset.k);

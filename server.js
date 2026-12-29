@@ -19229,6 +19229,15 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); const d = paLoad(); const it = (d.rojo || []).find(x => x.id === String(b.id)); if (!it) return sendJSON(res, 404, { error: 'No está' });
     it.estado = b.deshacer ? 'pendiente' : 'marcado'; it.marcado_por = sess.username; it.marcado = new Date().toISOString(); paSave(d); sendJSON(res, 200, { ok: true });
   });
+  route('GET', '/api/pedauto/debug', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const q = new URL(req.url, 'http://x').searchParams; const db = loadDB(); const acc = (db.ml_accounts || []).find(a => String(a.id) === q.get('account_id')); if (!acc) return sendJSON(res, 404, { error: 'cuenta' });
+    const tk = await getValidToken(acc); const out = {};
+    for (const id of [q.get('key'), q.get('order_id')].filter(Boolean)) for (const tag of ['post_sale', '']) {
+      try { const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${id}/sellers/${acc.seller_id}`, tk, Object.assign({ limit: 30, mark_as_read: false }, tag ? { tag } : {})); out[id + '|' + tag] = { total: (m.paging || {}).total, n: (m.messages || []).length, from: (m.messages || []).map(x => String((x.from || {}).user_id) === String(acc.seller_id) ? 'vendedor' : 'comprador:' + ((x.from || {}).user_id)), status: m.conversation_status, keys: Object.keys(m) } } catch (e) { out[id + '|' + tag] = { error: String((e.response && e.response.status) || '') + ' ' + String((e.response && e.response.data && JSON.stringify(e.response.data)) || e.message).slice(0, 200) } }
+    }
+    sendJSON(res, 200, out);
+  });
   route('GET', '/api/pedauto/devol', async (req, res) => {
     if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
     sendJSON(res, 200, { items: paLoad().devol.slice().reverse() });
