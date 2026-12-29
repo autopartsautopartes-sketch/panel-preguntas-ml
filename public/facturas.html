@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Facturas por foto · AUTOCHAP</title>
+<style>
+  :root { --rojo: #D7141A; --tinta: #1d1d1f; --gris: #6b6b70; --borde: #e3e3e6; --fondo: #f5f5f7; --ok: #1a7f37; --alerta: #b25e00; }
+  * { box-sizing: border-box }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: var(--fondo); color: var(--tinta); font-size: 15px }
+  header { background: #fff; border-bottom: 1px solid var(--borde); padding: 12px 16px; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 5 }
+  header h1 { font-size: 17px; margin: 0; flex: 1 }
+  header a { color: var(--gris); font-size: 13px; text-decoration: none }
+  main { max-width: 980px; margin: 0 auto; padding: 16px }
+  .card { background: #fff; border: 1px solid var(--borde); border-radius: 12px; padding: 16px; margin-bottom: 14px }
+  .btn { appearance: none; border: 0; border-radius: 10px; padding: 12px 16px; font-size: 15px; font-weight: 600; cursor: pointer; background: var(--rojo); color: #fff }
+  .btn.sec { background: #fff; color: var(--tinta); border: 1px solid var(--borde) }
+  .btn.chico { padding: 7px 11px; font-size: 13px }
+  .btn:disabled { opacity: .5 }
+  .grande { width: 100%; padding: 18px; font-size: 17px }
+  .fotos { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 }
+  .fotos img { width: 84px; height: 110px; object-fit: cover; border-radius: 8px; border: 1px solid var(--borde); cursor: zoom-in }
+  .fotos .x { position: relative }
+  .fotos .x button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--tinta); color: #fff; cursor: pointer }
+  textarea, input, select { font: inherit; border: 1px solid var(--borde); border-radius: 8px; padding: 8px 10px; background: #fff; width: 100% }
+  label.f { display: block; font-size: 12px; color: var(--gris); margin-bottom: 10px }
+  label.f input, label.f select { margin-top: 3px; color: var(--tinta); font-size: 15px }
+  .estado { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: #eee }
+  .e-leyendo { background: #e8f0fe; color: #1a56db } .e-pendiente { background: #fff4e0; color: var(--alerta) }
+  .e-cargada { background: #e6f4ea; color: var(--ok) } .e-ilegible, .e-error { background: #fde8e8; color: var(--rojo) } .e-descartada { background: #eee; color: var(--gris) }
+  .fila { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap }
+  .gris { color: var(--gris); font-size: 13px }
+  .aviso { background: #fff4e0; color: #6b3d00; border-radius: 8px; padding: 9px 12px; font-size: 13px; margin: 8px 0 }
+  .aviso.mal { background: #fde8e8; color: #8a1014 }
+  .rev { display: grid; grid-template-columns: minmax(0, 340px) 1fr; gap: 16px }
+  .rev .ver img { width: 100%; border-radius: 8px; border: 1px solid var(--borde); margin-bottom: 8px; cursor: zoom-in }
+  .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px }
+  th { text-align: left; color: var(--gris); font-weight: 500; padding: 4px; border-bottom: 1px solid var(--borde) }
+  td { padding: 2px }
+  td input { padding: 5px 6px; font-size: 13px }
+  td.n input { text-align: right }
+  .tabs { display: flex; gap: 6px; margin-bottom: 14px }
+  .tabs button { border: 1px solid var(--borde); background: #fff; border-radius: 999px; padding: 7px 14px; font: inherit; cursor: pointer }
+  .tabs button.on { background: var(--tinta); color: #fff; border-color: var(--tinta) }
+  #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 50; overflow: auto }
+  #zoom img { max-width: 100%; max-height: 100%; touch-action: pinch-zoom }
+  #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--tinta); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none; z-index: 60; max-width: 92% }
+  @media (max-width: 720px) { .rev { grid-template-columns: 1fr } .campos { grid-template-columns: 1fr } }
+  :focus-visible { outline: 2px solid var(--rojo); outline-offset: 2px }
+</style>
+</head>
+<body>
+<header><h1>Facturas por foto</h1><a href="/" id="volver">Volver al panel</a></header>
+<main>
+  <section class="card" id="nueva">
+    <div class="fila"><strong>Nueva factura o remito</strong><span class="gris" id="cuenta"></span></div>
+    <p class="gris" style="margin:6px 0 12px">Sacá la foto con el papel entero, derecho y con buena luz. Si tiene varias hojas, agregá una foto por hoja.</p>
+    <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+    <button class="btn grande" id="sacar">Sacar foto</button>
+    <div class="fotos" id="previas"></div>
+    <div id="enviarBox" style="display:none">
+      <button class="btn sec" id="otra" style="margin-bottom:10px">Agregar otra hoja</button>
+      <label class="f">Nota (opcional)<input id="nota" placeholder="Ej.: retiré en DM sucursal centro"></label>
+      <button class="btn grande" id="enviar">Enviar</button>
+    </div>
+  </section>
+  <div class="tabs" id="tabs" style="display:none">
+    <button data-t="pend" class="on">Para revisar</button><button data-t="todas">Todas</button>
+  </div>
+  <div id="lista"></div>
+</main>
+<div id="zoom"><img alt="Foto de la factura"></div>
+<div id="toast" role="status"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const plata = n => (Number(n) || 0).toLocaleString('es-AR', { style: 'currency', currency: 'ARS', minimumFractionDigits: 2 });
+const toast = (t, ms = 3500) => { const e = $('#toast'); e.textContent = t; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', ms) };
+const ESTADO = { leyendo: 'Leyendo…', pendiente: 'Para revisar', ilegible: 'Hay que sacarla de nuevo', error: 'No se pudo leer', cargada: 'Cargada en Compras', descartada: 'Descartada' };
+let FOTOS = [], DATA = { items: [], proveedores: [] }, TAB = 'pend', EDIT = {};
+
+// ---- sacar fotos (se achican a 1800 px antes de subir) ----
+function achicar(file) {
+  return new Promise((ok, ko) => {
+    const img = new Image(); const u = URL.createObjectURL(file);
+    img.onload = () => { const M = 1800, k = Math.min(1, M / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', .85)) };
+    img.onerror = () => ko(new Error('No pude abrir la foto')); img.src = u;
+  });
+}
+function pintarPrevias() {
+  $('#previas').innerHTML = FOTOS.map((f, i) => `<div class="x"><img src="${f}" alt="Hoja ${i + 1}" data-zoom="${i}"><button aria-label="Sacar hoja ${i + 1}" data-q="${i}">×</button></div>`).join('');
+  $('#enviarBox').style.display = FOTOS.length ? '' : 'none'; $('#sacar').style.display = FOTOS.length ? 'none' : '';
+}
+$('#sacar').onclick = $('#otra').onclick = () => $('#cam').click();
+$('#cam').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { if (FOTOS.length >= 6) return toast('Máximo 6 hojas por comprobante'); FOTOS.push(await achicar(f)); pintarPrevias() } catch (x) { toast(x.message) } };
+$('#previas').onclick = e => { const q = e.target.dataset.q; if (q != null) { FOTOS.splice(+q, 1); pintarPrevias() } else if (e.target.dataset.zoom != null) zoom(e.target.src) };
+$('#enviar').onclick = async () => {
+  const b = $('#enviar'); b.disabled = true; b.textContent = 'Enviando…';
+  try {
+    const r = await fetch('/api/ffoto/subir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fotos: FOTOS, nota: $('#nota').value }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
+    FOTOS = []; $('#nota').value = ''; pintarPrevias(); toast('Enviada. Se está leyendo la factura.'); cargar();
+  } catch (x) { toast('No se pudo enviar: ' + x.message, 6000) }
+  b.disabled = false; b.textContent = 'Enviar';
+};
+function zoom(src) { const z = $('#zoom'); z.querySelector('img').src = src; z.style.display = 'flex' }
+$('#zoom').onclick = () => $('#zoom').style.display = 'none';
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#zoom').style.display = 'none' });
+
+// ---- lista ----
+async function cargar() {
+  try {
+    const r = await fetch('/api/ffoto/lista'); if (r.status === 401) { location.href = '/?next=' + encodeURIComponent('/facturas'); return }
+    const j = await r.json(); if (!r.ok) throw new Error(j.error);
+    DATA = j; $('#tabs').style.display = j.admin ? '' : 'none'; if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#lista [data-card]'))) pintar();
+    if (j.items.some(x => x.estado === 'leyendo')) { clearTimeout(cargar._t); cargar._t = setTimeout(cargar, 5000) }
+  } catch (x) { $('#lista').innerHTML = `<div class="card aviso mal">${esc(x.message || 'No se pudo cargar la lista')}</div>` }
+}
+$('#tabs').onclick = e => { const t = e.target.dataset.t; if (!t) return; TAB = t; [...$('#tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); pintar() };
+const imgs = it => (it.fotos || []).map(f => '/api/ffoto/img?f=' + encodeURIComponent(f));
+function pintar() {
+  let L = DATA.items;
+  if (DATA.admin && TAB === 'pend') L = L.filter(x => ['leyendo', 'pendiente', 'ilegible', 'error'].includes(x.estado));
+  const sinClave = DATA.admin && !DATA.clave ? '<div class="card aviso mal">Falta cargar la clave <b>ANTHROPIC_API_KEY</b> en Render (variables de entorno del panel). Sin eso las fotos se guardan pero no se leen.</div>' : '';
+  if (!L.length) { $('#lista').innerHTML = sinClave + `<p class="gris" style="text-align:center;margin:30px 0">${DATA.admin && TAB === 'pend' ? 'No hay facturas para revisar.' : 'Todavía no enviaste ninguna factura.'}</p>`; return }
+  $('#lista').innerHTML = sinClave + L.map(it => DATA.admin && it.estado === 'pendiente' ? tarjetaRevision(it) : tarjetaSimple(it)).join('');
+}
+function tarjetaSimple(it) {
+  const d = it.datos || {}, fin = it.final || {};
+  const linea = d.proveedor || d.numero ? `${esc(d.proveedor || '')} ${d.numero ? '· N° ' + esc(d.numero) : ''} ${d.total ? '· ' + plata(fin.importe || d.total) : ''}` : '';
+  return `<div class="card"><div class="fila"><span class="estado e-${it.estado}">${ESTADO[it.estado] || it.estado}</span><span class="gris">${new Date(it.creada).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}${DATA.admin ? ' · ' + esc(it.usuario) : ''}</span></div>
+    ${linea ? `<p style="margin:8px 0 0">${linea}</p>` : ''}
+    ${it.estado === 'ilegible' ? `<div class="aviso mal">${esc((d.problema) || 'No se pudo leer bien la foto.')} Sacala de nuevo.</div>` : ''}
+    ${it.estado === 'error' ? `<div class="aviso mal">${esc(it.error || 'Error al leer')}</div>` : ''}
+    ${it.nota ? `<p class="gris">Nota: ${esc(it.nota)}</p>` : ''}
+    <div class="fotos">${imgs(it).map(u => `<img src="${u}" alt="Foto" data-z>`).join('')}</div>
+    <div class="fila" style="justify-content:flex-start;gap:8px">
+      ${DATA.admin && ['error', 'ilegible'].includes(it.estado) ? `<button class="btn sec chico" data-acc="releer" data-id="${it.id}">Volver a leer</button>` : ''}
+      ${it.estado !== 'cargada' && it.estado !== 'descartada' ? `<button class="btn sec chico" data-acc="descartar" data-id="${it.id}">Descartar</button>` : ''}
+    </div></div>`;
+}
+function tarjetaRevision(it) {
+  const d = it.datos || {}, m = it.match || {};
+  const e = EDIT[it.id] || (EDIT[it.id] = { proveedor_id: m.proveedor_id || '', cuenta_id: m.cuenta_id || '', tipo: d.tipo === 'nc' ? 'nc' : 'factura', es_remito: d.tipo === 'remito', numero: d.numero || '', fecha: d.fecha || '', importe: d.total || '', items: (d.items || []).map(x => ({ ...x })), notas: it.nota || '' });
+  const prov = DATA.proveedores.find(p => p.id === e.proveedor_id);
+  const sumaItems = e.items.reduce((a, x) => a + (Number(x.importe) || 0), 0);
+  const avisos = [];
+  if (m.duplicada) avisos.push('Ya hay un comprobante con ese número para ese proveedor en Compras.');
+  if (!e.proveedor_id) avisos.push(`No reconocí el proveedor ("${esc(d.proveedor || '')}"). Elegilo de la lista.`);
+  else if (!e.cuenta_id) avisos.push(`No reconocí el número de cliente ("${esc(d.numero_cliente || '')}"). Elegilo.`);
+  if (e.items.length && d.subtotal && Math.abs(sumaItems - d.subtotal) > Math.max(1, d.subtotal * .01)) avisos.push(`La suma de los productos (${plata(sumaItems)}) no coincide con el subtotal leído (${plata(d.subtotal)}). Revisá los renglones.`);
+  return `<div class="card" data-card="${it.id}"><div class="fila"><span class="estado e-pendiente">Para revisar</span><span class="gris">${new Date(it.creada).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(it.usuario)}</span></div>
+    ${it.nota ? `<p class="gris">Nota: ${esc(it.nota)}</p>` : ''}
+    <div class="rev" style="margin-top:12px">
+      <div class="ver">${imgs(it).map(u => `<img src="${u}" alt="Foto de la factura" data-z>`).join('')}</div>
+      <div>
+        ${avisos.map(a => `<div class="aviso">${a}</div>`).join('')}
+        <div class="campos">
+          <label class="f">Proveedor<select data-k="proveedor_id"><option value="">Elegí…</option>${DATA.proveedores.map(p => `<option value="${esc(p.id)}" ${p.id === e.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
+          <label class="f">N° de cliente<select data-k="cuenta_id"><option value="">Elegí…</option>${(prov ? prov.cuentas : []).map(c => `<option value="${esc(c.id)}" ${c.id === e.cuenta_id ? 'selected' : ''}>${esc(c.numero_cliente)}${c.alias ? ' · ' + esc(c.alias) : ''}</option>`).join('')}</select></label>
+          <label class="f">Tipo<select data-k="tipo"><option value="factura" ${e.tipo === 'factura' && !e.es_remito ? 'selected' : ''}>Factura</option><option value="remito" ${e.es_remito ? 'selected' : ''}>Remito</option><option value="nc" ${e.tipo === 'nc' ? 'selected' : ''}>Nota de crédito</option></select></label>
+          <label class="f">Número<input data-k="numero" value="${esc(e.numero)}"></label>
+          <label class="f">Fecha<input type="date" data-k="fecha" value="${esc(e.fecha)}"></label>
+          <label class="f">Total<input inputmode="decimal" data-k="importe" value="${esc(e.importe)}"></label>
+        </div>
+        <p class="gris" style="margin:4px 0">Leído: ${esc(d.proveedor || '—')}${d.cuit_proveedor ? ' · CUIT ' + esc(d.cuit_proveedor) : ''} · cliente ${esc(d.numero_cliente || '—')}${d.iva ? ' · IVA ' + plata(d.iva) : ''}</p>
+        <details ${e.items.length ? 'open' : ''}><summary class="gris" style="cursor:pointer">Productos (${e.items.length}) · suma ${plata(sumaItems)}</summary>
+          <table><thead><tr><th>Código</th><th>Descripción</th><th>Cant.</th><th>Precio u.</th><th>Importe</th></tr></thead><tbody>
+          ${e.items.map((x, i) => `<tr><td><input data-i="${i}" data-c="codigo" value="${esc(x.codigo)}"></td><td><input data-i="${i}" data-c="descripcion" value="${esc(x.descripcion)}"></td><td class="n"><input data-i="${i}" data-c="cantidad" inputmode="decimal" value="${esc(x.cantidad)}"></td><td class="n"><input data-i="${i}" data-c="precio_unitario" inputmode="decimal" value="${esc(x.precio_unitario)}"></td><td class="n"><input data-i="${i}" data-c="importe" inputmode="decimal" value="${esc(x.importe)}"></td></tr>`).join('')}
+          </tbody></table></details>
+        <label class="f" style="margin-top:10px">Notas<input data-k="notas" value="${esc(e.notas)}"></label>
+        <div class="fila" style="justify-content:flex-start;gap:8px;margin-top:6px">
+          <button class="btn" data-acc="aprobar" data-id="${it.id}">Aprobar y cargar en Compras</button>
+          <button class="btn sec chico" data-acc="releer" data-id="${it.id}">Volver a leer</button>
+          <button class="btn sec chico" data-acc="descartar" data-id="${it.id}">Descartar</button>
+        </div>
+      </div>
+    </div></div>`;
+}
+$('#lista').addEventListener('click', async e => {
+  if (e.target.matches('img[data-z]')) return zoom(e.target.src);
+  const b = e.target.closest('[data-acc]'); if (!b) return;
+  const id = b.dataset.id, acc = b.dataset.acc;
+  if (acc === 'descartar' && !confirmarInline(b)) return;
+  b.disabled = true;
+  try {
+    let body = { id };
+    if (acc === 'aprobar') { const x = EDIT[id]; body = { id, ...x, tipo: x.tipo === 'remito' ? 'factura' : x.tipo, es_remito: x.tipo === 'remito' || x.es_remito } }
+    let r = await fetch('/api/ffoto/' + acc, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let j = await r.json();
+    if (r.status === 409 && j.duplicada) { if (b.dataset.forzar) { body.forzar = true; r = await fetch('/api/ffoto/aprobar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json() } else { b.dataset.forzar = 1; b.textContent = 'Cargar igual (está repetida)'; b.disabled = false; return toast(j.error, 6000) } }
+    if (!r.ok) throw new Error(j.error || 'Error');
+    toast(acc === 'aprobar' ? 'Cargada en Compras' : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada'); delete EDIT[id]; cargar();
+  } catch (x) { toast(x.message, 6000); b.disabled = false }
+});
+function confirmarInline(b) { if (b.dataset.seguro) return true; b.dataset.seguro = 1; b.textContent = '¿Seguro? Tocá de nuevo'; setTimeout(() => { delete b.dataset.seguro; b.textContent = 'Descartar' }, 4000); return false }
+$('#lista').addEventListener('input', e => {
+  const card = e.target.closest('[data-card]'); if (!card) return; const x = EDIT[card.dataset.card]; if (!x) return;
+  if (e.target.dataset.k) { const k = e.target.dataset.k; if (k === 'tipo') { x.es_remito = e.target.value === 'remito'; x.tipo = e.target.value === 'nc' ? 'nc' : 'factura' } else x[k] = e.target.value; if (k === 'proveedor_id') { x.cuenta_id = ''; const p = DATA.proveedores.find(p => p.id === x.proveedor_id); if (p && p.cuentas.length === 1) x.cuenta_id = p.cuentas[0].id; pintar() } }
+  else if (e.target.dataset.i != null) x.items[+e.target.dataset.i][e.target.dataset.c] = e.target.value;
+});
+fetch('/api/me').then(r => r.ok ? r.json() : null).then(u => { if (!u) { location.href = '/?next=' + encodeURIComponent('/facturas'); return } $('#cuenta').textContent = u.username || ''; }).catch(() => { });
+cargar();
+</script>
+</body>
+</html>

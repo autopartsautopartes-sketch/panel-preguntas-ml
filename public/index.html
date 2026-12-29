@@ -513,6 +513,9 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       <a href="/compras.html" id="nav-compras" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><path d="M6 6h15l-1.5 9h-12z"/><path d="M6 6L5 3H3"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg><span>Compras</span>
       </a>
+      <a href="/facturas" id="nav-ffoto" style="display:none">
+        <svg class="nvic" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6l2-3h4l2 3"/></svg><span>Facturas por foto</span>
+      </a>
       <div class="section-title">Configuración</div>
       <a onclick="showSection('accounts')" id="nav-accounts" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><path d="M4 9l1-4h14l1 4"/><path d="M4 9v10h16V9"/><path d="M9 19v-5h6v5"/></svg><span>Cuentas ML</span>
@@ -731,6 +734,12 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         if (currentUser.role === 'admin' || currentUser.can_compras_cargar || currentUser.can_compras_saldos) {
           const nc = document.getElementById('nav-compras'); if (nc) nc.style.display = '';
         }
+        if (currentUser.role === 'admin' || currentUser.can_cargar_facturas) {
+          const nf = document.getElementById('nav-ffoto'); if (nf) nf.style.display = '';
+          // usuario que SOLO tiene permiso de cargar facturas por foto: va directo a esa pantalla
+          const otros = ['can_view_dashboard','can_view_questions','can_view_messages','can_view_sales','can_prep_manage','can_prep_operate','can_search_update','can_bulk_update','can_view_promos','can_view_orders','can_local','can_parabrisas','can_devoluciones','can_envios','can_tracking','can_compras_cargar','can_compras_saldos'];
+          if (currentUser.role !== 'admin' && !otros.some(k => currentUser[k])) { location.href = '/facturas'; }
+        }
         if (true) { // "Actualizar" visible para TODOS (Crear en Drive disponible para todos los usuarios)
           document.getElementById('nav-update').style.display = '';
           const mobUpd = document.getElementById('mob-update');
@@ -874,6 +883,12 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         }
         if (currentUser.role === 'admin' || currentUser.can_compras_cargar || currentUser.can_compras_saldos) {
           const nc = document.getElementById('nav-compras'); if (nc) nc.style.display = '';
+        }
+        if (currentUser.role === 'admin' || currentUser.can_cargar_facturas) {
+          const nf = document.getElementById('nav-ffoto'); if (nf) nf.style.display = '';
+          // usuario que SOLO tiene permiso de cargar facturas por foto: va directo a esa pantalla
+          const otros = ['can_view_dashboard','can_view_questions','can_view_messages','can_view_sales','can_prep_manage','can_prep_operate','can_search_update','can_bulk_update','can_view_promos','can_view_orders','can_local','can_parabrisas','can_devoluciones','can_envios','can_tracking','can_compras_cargar','can_compras_saldos'];
+          if (currentUser.role !== 'admin' && !otros.some(k => currentUser[k])) { location.href = '/facturas'; }
         }
         if (true) { // "Actualizar" visible para TODOS (Crear en Drive disponible para todos los usuarios)
           document.getElementById('nav-update').style.display = '';
@@ -6289,6 +6304,10 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
                 <label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer" title="Compras: puede ver saldos, resúmenes y descargar (acceso completo)">
                   <input type="checkbox" ${u.can_compras_saldos || u.role === 'admin' ? 'checked' : ''} ${u.role === 'admin' ? 'disabled' : `onchange="toggleAlert(${u.id}, 'can_compras_saldos', this.checked)"`} style="width:16px;height:16px;cursor:pointer">
                   Compras · ver saldos
+                </label>
+                <label style="display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer" title="Facturas por foto: puede sacar la foto de las facturas/remitos de proveedor desde el celular. Quedan pendientes hasta que un admin las aprueba.">
+                  <input type="checkbox" ${u.can_cargar_facturas || u.role === 'admin' ? 'checked' : ''} ${u.role === 'admin' ? 'disabled' : `onchange="toggleAlert(${u.id}, 'can_cargar_facturas', this.checked)"`} style="width:16px;height:16px;cursor:pointer">
+                  Facturas por foto
                 </label>
               </div>
               <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 12px;background:#f8f9fa;border-radius:8px">

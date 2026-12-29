@@ -967,7 +967,8 @@ route('GET', '/api/me', async (req, res) => {
     can_tracking: isAdmin || user?.can_tracking === true,
     // Compras (cuenta corriente proveedores): cargar comprobantes/pagos, y ver saldos/resúmenes.
     can_compras_cargar: isAdmin || user?.can_compras_cargar === true || user?.can_compras_saldos === true,
-    can_compras_saldos: isAdmin || user?.can_compras_saldos === true
+    can_compras_saldos: isAdmin || user?.can_compras_saldos === true,
+    can_cargar_facturas: isAdmin || user?.can_cargar_facturas === true
   });
 });
 // USERS
@@ -999,6 +1000,7 @@ route('GET', '/api/users', async (req, res) => {
     can_tracking: u.role === 'admin' || u.can_tracking === true,
     can_compras_cargar: u.role === 'admin' || u.can_compras_cargar === true || u.can_compras_saldos === true,
     can_compras_saldos: u.role === 'admin' || u.can_compras_saldos === true,
+    can_cargar_facturas: u.role === 'admin' || u.can_cargar_facturas === true,
     created_at: u.created_at
   })));
 });
@@ -1222,7 +1224,7 @@ route('GET', '/api/chat/thread-admin', async (req, res) => {
 route('POST', '/api/users/alerts', async (req, res) => {
   const sess = requireAuth(req);
   if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Acceso denegado' });
-  const { id, alerts_questions, alerts_messages, view_dashboard, can_view_dashboard, can_view_questions, can_view_messages, can_view_sales, can_prep_manage, can_prep_operate, prep_sucursal, prep_lock_sucursal, can_search_update, can_bulk_update, can_view_promos, can_view_orders, can_local, can_parabrisas, can_devoluciones, can_envios, can_tracking, can_compras_cargar, can_compras_saldos } = await parseBody(req);
+  const { id, alerts_questions, alerts_messages, view_dashboard, can_view_dashboard, can_view_questions, can_view_messages, can_view_sales, can_prep_manage, can_prep_operate, prep_sucursal, prep_lock_sucursal, can_search_update, can_bulk_update, can_view_promos, can_view_orders, can_local, can_parabrisas, can_devoluciones, can_envios, can_tracking, can_compras_cargar, can_compras_saldos, can_cargar_facturas } = await parseBody(req);
   const db = loadDB();
   const user = db.users.find(u => u.id === parseInt(id));
   if (!user) return sendJSON(res, 404, { error: 'Usuario no encontrado' });
@@ -1248,6 +1250,7 @@ route('POST', '/api/users/alerts', async (req, res) => {
   if (can_tracking !== undefined) user.can_tracking = !!can_tracking;
   if (can_compras_cargar !== undefined) user.can_compras_cargar = !!can_compras_cargar;
   if (can_compras_saldos !== undefined) user.can_compras_saldos = !!can_compras_saldos;
+  if (can_cargar_facturas !== undefined) user.can_cargar_facturas = !!can_cargar_facturas;
   saveDB(db);
   sendJSON(res, 200, { ok: true });
 });
@@ -19060,6 +19063,121 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       try { const { token } = await cpDueno(id); await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'paused' }, token); r.ok = true } catch (e) { r.error = fmErr(e) }
       out.push(r) }
     sendJSON(res, 200, { resultados: out });
+  });
+  // ==================== FACTURAS POR FOTO ====================
+  // Un empleado (permiso can_cargar_facturas) saca la foto de la factura/remito del proveedor desde el celular.
+  // Claude (API de Anthropic, clave en la variable ANTHROPIC_API_KEY de Render) la lee: proveedor, N°, cuenta,
+  // fecha, total y cada producto. Queda PENDIENTE hasta que el admin la revisa y la aprueba → se carga en Compras.
+  const FF_DIR = path.join(DATA_DIR, 'facturas_foto'); try { fs.mkdirSync(FF_DIR, { recursive: true }) } catch (e) { }
+  const FF_JSON = path.join(DATA_DIR, 'facturas_foto.json');
+  const ffLoad = () => { try { return JSON.parse(fs.readFileSync(FF_JSON, 'utf8')) } catch (e) { return { items: [] } } };
+  const ffSave = d => { const t = FF_JSON + '.tmp'; fs.writeFileSync(t, JSON.stringify(d)); fs.renameSync(t, FF_JSON) };
+  const ffUser = req => { const s = requireAuth(req); if (!s) return null; const u = (loadDB().users || []).find(x => x.id === s.userId) || {}; const admin = s.role === 'admin'; return { s, u, admin, puede: admin || u.can_cargar_facturas === true } };
+  const ffNum = v => { if (v == null || v === '') return null; if (typeof v === 'number') return v; let t = String(v).replace(/[^\d.,-]/g, ''); if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, ''); const n = parseFloat(t); return isFinite(n) ? n : null };
+  const ffNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+  // con lo leído, buscar el proveedor y la cuenta (N° de cliente) en Compras
+  function ffMatch(datos) {
+    const d = loadCompras(); const provs = d.proveedores || [];
+    const cuit = String(datos.cuit_proveedor || '').replace(/\D/g, ''); const nom = ffNorm(datos.proveedor);
+    let p = (cuit && provs.find(x => String(x.cuit || '').replace(/\D/g, '') === cuit)) || provs.find(x => nom && (ffNorm(x.nombre).includes(nom) || nom.includes(ffNorm(x.nombre)))) || null;
+    const nc = String(datos.numero_cliente || '').replace(/\D/g, '');
+    let c = null;
+    if (nc) for (const pp of (p ? [p] : provs)) { c = (pp.cuentas || []).find(x => String(x.numero_cliente || '').replace(/\D/g, '') === nc); if (c) { p = pp; break } }
+    if (p && !c && (p.cuentas || []).length === 1) c = p.cuentas[0];
+    const dup = p ? (d.comprobantes || []).find(x => x.proveedor_id === p.id && ffNorm(x.numero) && ffNorm(x.numero) === ffNorm(datos.numero)) : null;
+    return { proveedor_id: p ? p.id : '', proveedor_nombre: p ? p.nombre : '', cuenta_id: c ? c.id : '', duplicada: dup ? dup.id : '' };
+  }
+  async function ffLeer(it) {
+    const key = process.env.ANTHROPIC_API_KEY;
+    if (!key) throw new Error('Falta cargar la clave ANTHROPIC_API_KEY en Render');
+    const provs = (loadCompras().proveedores || []).map(p => `${p.nombre}${p.cuit ? ' (CUIT ' + p.cuit + ')' : ''}: clientes ${(p.cuentas || []).map(c => c.numero_cliente).filter(Boolean).join(', ')}`).join('\n');
+    const content = it.fotos.map(f => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: fs.readFileSync(path.join(FF_DIR, f)).toString('base64') } }));
+    content.push({ type: 'text', text: `Estas fotos son de UN comprobante de un proveedor de autopartes de Argentina (factura, remito o nota de crédito; puede tener varias páginas). Leelo con cuidado y devolvé SOLO un JSON, sin texto alrededor, con esta forma:
+{"legible":true,"problema":"","tipo":"factura|remito|nc","letra":"A|B|C|X|","proveedor":"razón social del que EMITE","cuit_proveedor":"","numero":"punto de venta y número tal como figura, ej 0003-00012345","fecha":"AAAA-MM-DD","numero_cliente":"número de cliente / cuenta del comprador si figura","cliente":"razón social del comprador","subtotal":0,"iva":0,"total":0,"items":[{"codigo":"","descripcion":"","cantidad":0,"precio_unitario":0,"bonificacion_pct":0,"importe":0}]}
+Reglas: números con punto decimal y sin separador de miles. Si un dato no está, dejalo "" o 0. No inventes. Si la foto está borrosa, cortada o no se puede leer el total o el número, poné "legible":false y explicá en "problema" qué hay que corregir al sacar la foto (en castellano, corto).
+Proveedores conocidos (para reconocer el nombre y el número de cliente):
+${provs}` });
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 8000, messages: [{ role: 'user', content }] }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('Anthropic ' + r.status + ': ' + ((j.error && j.error.message) || '').slice(0, 200));
+    const txt = (j.content || []).filter(x => x.type === 'text').map(x => x.text).join('');
+    const m = txt.match(/\{[\s\S]*\}/); if (!m) throw new Error('La lectura no devolvió datos');
+    const datos = JSON.parse(m[0]);
+    for (const k of ['subtotal', 'iva', 'total']) datos[k] = ffNum(datos[k]) || 0;
+    datos.items = (Array.isArray(datos.items) ? datos.items : []).map(x => ({ codigo: String(x.codigo || ''), descripcion: String(x.descripcion || ''), cantidad: ffNum(x.cantidad) || 0, precio_unitario: ffNum(x.precio_unitario) || 0, bonificacion_pct: ffNum(x.bonificacion_pct) || 0, importe: ffNum(x.importe) || 0 }));
+    return datos;
+  }
+  async function ffProcesar(id) {
+    let d = ffLoad(); let it = d.items.find(x => x.id === id); if (!it) return;
+    try {
+      const datos = await ffLeer(it);
+      d = ffLoad(); it = d.items.find(x => x.id === id); if (!it) return;
+      it.datos = datos; it.match = ffMatch(datos);
+      it.estado = datos.legible === false ? 'ilegible' : 'pendiente'; it.leida = new Date().toISOString(); it.error = '';
+    } catch (e) { d = ffLoad(); it = d.items.find(x => x.id === id); if (!it) return; it.estado = 'error'; it.error = String(e.message || e).slice(0, 300) }
+    ffSave(d);
+  }
+  route('GET', '/facturas', async (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(fs.readFileSync(path.join(__dirname, 'public', 'facturas.html')));
+  });
+  route('POST', '/api/ffoto/subir', async (req, res) => {
+    const c = ffUser(req); if (!c || !c.puede) return sendJSON(res, 403, { error: 'No tenés permiso para cargar facturas' });
+    const b = await parseBody(req);
+    const imgs = (Array.isArray(b.fotos) ? b.fotos : []).slice(0, 6).map(x => Buffer.from(String(x).replace(/^data:image\/\w+;base64,/, ''), 'base64')).filter(x => x.length > 2000 && x.length < 6e6);
+    if (!imgs.length) return sendJSON(res, 400, { error: 'No llegó ninguna foto' });
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const fotos = imgs.map((x, i) => { const f = id + '_' + i + '.jpg'; fs.writeFileSync(path.join(FF_DIR, f), x); return f });
+    const d = ffLoad();
+    d.items.push({ id, fotos, usuario: c.s.username, nota: String(b.nota || '').slice(0, 300), creada: new Date().toISOString(), estado: 'leyendo' });
+    ffSave(d);
+    ffProcesar(id);
+    sendJSON(res, 200, { ok: true, id });
+  });
+  route('GET', '/api/ffoto/lista', async (req, res) => {
+    const c = ffUser(req); if (!c || !c.puede) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const d = ffLoad(); let L = d.items.slice().reverse();
+    if (!c.admin) L = L.filter(x => x.usuario === c.s.username).slice(0, 40);
+    const prov = c.admin ? (loadCompras().proveedores || []) : [];
+    sendJSON(res, 200, { admin: c.admin, items: L.slice(0, 300), proveedores: prov.map(p => ({ id: p.id, nombre: p.nombre, cuentas: (p.cuentas || []).map(x => ({ id: x.id, numero_cliente: x.numero_cliente, alias: x.alias })) })), clave: !!process.env.ANTHROPIC_API_KEY });
+  });
+  route('GET', '/api/ffoto/img', async (req, res) => {
+    const c = ffUser(req); if (!c || !c.puede) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const f = String(new URL(req.url, 'http://x').searchParams.get('f') || '').replace(/[^A-Za-z0-9_.]/g, '');
+    const it = ffLoad().items.find(x => (x.fotos || []).includes(f));
+    if (!it || (!c.admin && it.usuario !== c.s.username)) return sendJSON(res, 404, { error: 'No está' });
+    res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' }); res.end(fs.readFileSync(path.join(FF_DIR, f)));
+  });
+  route('POST', '/api/ffoto/releer', async (req, res) => {
+    const c = ffUser(req); if (!c || !c.admin) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const d = ffLoad(); const it = d.items.find(x => x.id === b.id); if (!it) return sendJSON(res, 404, { error: 'No está' });
+    it.estado = 'leyendo'; ffSave(d); ffProcesar(it.id); sendJSON(res, 200, { ok: true });
+  });
+  route('POST', '/api/ffoto/descartar', async (req, res) => {
+    const c = ffUser(req); if (!c || !c.puede) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const d = ffLoad(); const it = d.items.find(x => x.id === b.id); if (!it) return sendJSON(res, 404, { error: 'No está' });
+    if (!c.admin && (it.usuario !== c.s.username || it.estado === 'cargada')) return sendJSON(res, 403, { error: 'Solo podés descartar tus fotos que no se cargaron' });
+    it.estado = 'descartada'; it.descartada_por = c.s.username; ffSave(d); sendJSON(res, 200, { ok: true });
+  });
+  // Aprobar: el admin revisó (y corrigió) lo leído → se crea el comprobante en Compras con el detalle de productos.
+  route('POST', '/api/ffoto/aprobar', async (req, res) => {
+    const c = ffUser(req); if (!c || !c.admin) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const d = ffLoad(); const it = d.items.find(x => x.id === b.id); if (!it) return sendJSON(res, 404, { error: 'No está' });
+    if (it.estado === 'cargada') return sendJSON(res, 400, { error: 'Ya estaba cargada en Compras' });
+    const importe = Math.abs(_cprMoney(ffNum(b.importe)));
+    if (!b.proveedor_id || !b.cuenta_id) return sendJSON(res, 400, { error: 'Elegí proveedor y número de cliente' });
+    if (!(importe > 0)) return sendJSON(res, 400, { error: 'El total tiene que ser mayor a 0' });
+    const tipo = b.tipo === 'nc' ? 'nc' : 'factura';
+    const cd = loadCompras();
+    if (!(cd.proveedores || []).some(p => p.id === b.proveedor_id && (p.cuentas || []).some(x => x.id === b.cuenta_id))) return sendJSON(res, 400, { error: 'Ese número de cliente no es de ese proveedor' });
+    const numero = String(b.numero || '').trim();
+    if (!b.forzar && numero && cd.comprobantes.some(x => x.proveedor_id === b.proveedor_id && ffNorm(x.numero) === ffNorm(numero))) return sendJSON(res, 409, { error: 'Ya hay un comprobante con ese número para ese proveedor', duplicada: true });
+    const items = (Array.isArray(b.items) ? b.items : (it.datos && it.datos.items) || []).slice(0, 500);
+    const rec = { id: _cprId(), proveedor_id: b.proveedor_id, cuenta_id: b.cuenta_id, tipo, numero, fecha: String(b.fecha || '').slice(0, 10) || new Date().toISOString().slice(0, 10), importe,
+      notas: [b.es_remito || (it.datos && it.datos.tipo === 'remito') ? 'REMITO' : '', String(b.notas || '').trim(), 'Cargada por foto (' + it.usuario + ')'].filter(Boolean).join(' · '),
+      created_at: new Date().toISOString(), usuario: c.s.username, origen: 'foto', foto_id: it.id, items };
+    cd.comprobantes.push(rec); saveCompras(cd);
+    it.estado = 'cargada'; it.comprobante_id = rec.id; it.aprobada_por = c.s.username; it.aprobada = new Date().toISOString(); it.final = { proveedor_id: rec.proveedor_id, cuenta_id: rec.cuenta_id, tipo, numero, fecha: rec.fecha, importe };
+    ffSave(d); sendJSON(res, 200, { ok: true, comprobante: rec });
   });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }
