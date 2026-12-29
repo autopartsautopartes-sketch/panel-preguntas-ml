@@ -19087,8 +19087,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     for (let unit of String(sku || '').split('+')) {
       unit = unit.trim().replace(/^OFF_/i, ''); if (!unit) continue;
       const i = unit.lastIndexOf('_'); if (i < 1) return null;
-      const codigo = unit.slice(0, i).trim(), suf = unit.slice(i + 1).trim();
-      const m = suf.match(/^([A-Za-z]+)[Xx](\d+)$/);
+      const codigo = unit.slice(0, i).trim(), suf = unit.slice(i + 1).replace(/\s+/g, '');
+      const m = suf.match(/^([A-Za-z]+?)[Xx-](\d+)$/);
       const pk = (m ? m[1] : suf).toUpperCase(), n = m ? parseInt(m[2], 10) : 1;
       const prov = PA_PROV[pk]; if (!prov || !codigo) return null;
       out.push({ codigo, proveedor: prov, cantidad: n * (qty || 1) });
@@ -19105,12 +19105,22 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${v.key}/sellers/${acc.seller_id}`, token, { tag: 'post_sale', limit: 30, mark_as_read: false });
       r.msgs = (m.messages || []).filter(x => String((x.from || {}).user_id) !== String(acc.seller_id)).length;
     } catch (e) { r.msgs = null }
+    // Preguntas del comprador en el último mes. ML no siempre acepta "from" sin publicación: se prueba por vendedor
+    // y, si ML lo rechaza, por cada publicación de la venta (en ese caso solo se ven las de ese producto).
+    const lim = Date.now() - 31 * 864e5; const its = new Set((v.items || []).map(i => i.id));
+    const deComprador = q => (q.questions || []).filter(x => String((x.from || {}).id) === String(v.buyer_id) && Date.parse(x.date_created) >= lim);
     try {
+      if (paMlInfo.sinFrom) throw new Error('skip');
       const q = await mlGet('https://api.mercadolibre.com/questions/search', token, { seller_id: acc.seller_id, from: v.buyer_id, api_version: 4, limit: 50 });
-      const lim = Date.now() - 31 * 864e5; const its = new Set((v.items || []).map(i => i.id));
-      const qs = (q.questions || []).filter(x => String((x.from || {}).id) === String(v.buyer_id) && Date.parse(x.date_created) >= lim);
-      r.preg = qs.length; r.preg_item = qs.filter(x => its.has(x.item_id)).length;
-    } catch (e) { r.preg = null }
+      const qs = deComprador(q); r.preg = qs.length; r.preg_item = qs.filter(x => its.has(x.item_id)).length; r.preg_modo = 'cuenta';
+    } catch (e) {
+      if (e.message !== 'skip') { paMlInfo.sinFrom = true; r.preg_err = String((e.response && e.response.data && (e.response.data.message || e.response.data.error)) || e.message).slice(0, 120) }
+      try {
+        let n = 0;
+        for (const it of v.items || []) { const q = await mlGet('https://api.mercadolibre.com/questions/search', token, { item: it.id, from: v.buyer_id, api_version: 4, limit: 50 }); n += deComprador(q).length }
+        r.preg = n; r.preg_item = n; r.preg_modo = 'producto';
+      } catch (e2) { r.preg = null; r.preg_err = (r.preg_err || '') + ' | ' + String((e2.response && e2.response.data && (e2.response.data.message || e2.response.data.error)) || e2.message).slice(0, 120) }
+    }
     d.cache[v.key] = r; return r;
   }
   route('POST', '/api/pedauto/clasificar', async (req, res) => {
@@ -19166,7 +19176,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const info = tk ? await paMlInfo(acc, tk, v, d) : { msgs: null, preg: null };
       const mot = [];
       if (info.msgs == null) mot.push('no se pudieron ver los mensajes'); else if (info.msgs > 0) mot.push(info.msgs + ' mensaje(s) del comprador');
-      if (info.preg == null) mot.push('no se pudieron ver las preguntas'); else if (info.preg > 0) mot.push(info.preg + ' pregunta(s) del comprador en el último mes' + (info.preg_item ? ' (' + info.preg_item + ' de este producto)' : ''));
+      if (info.preg == null) mot.push('no se pudieron ver las preguntas' + (info.preg_err ? ' (' + info.preg_err + ')' : '')); else if (info.preg > 0) mot.push(info.preg + ' pregunta(s) del comprador en el último mes' + (info.preg_item ? ' (' + info.preg_item + ' de este producto)' : ''));
       if (mot.length) { r.estado = 'revisar'; r.motivo = mot.join(' · ') }
       else r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo';
       out.push(r);
