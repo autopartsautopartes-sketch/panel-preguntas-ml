@@ -65,7 +65,7 @@
   #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 50; overflow: auto }
   #zoom img { max-width: 100%; max-height: 100%; touch-action: pinch-zoom }
   #toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--tinta); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none; z-index: 60; max-width: 92% }
-  @media (max-width: 720px) { .rev { grid-template-columns: 1fr } .campos { grid-template-columns: 1fr } }
+  @media (max-width: 720px) { .rev { grid-template-columns: 1fr } .campos { grid-template-columns: 1fr 1fr } }
   :focus-visible { outline: 2px solid var(--rojo); outline-offset: 2px }
 </style>
 </head>
@@ -237,7 +237,7 @@ function tarjetaRevision(it) {
         <details ${e.items.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;margin-top:6px">Productos (${e.items.length})</summary>
           <div class="prods">${e.items.map((x, i) => `<div class="prod">
             <div class="cab"><span class="num">${i + 1}</span><input class="cod" data-i="${i}" data-c="codigo" value="${esc(x.codigo)}" aria-label="Código del producto ${i + 1}"></div>
-            <textarea rows="2" data-i="${i}" data-c="descripcion" aria-label="Descripción del producto ${i + 1}">${esc(x.descripcion)}</textarea>
+            <textarea rows="3" data-i="${i}" data-c="descripcion" aria-label="Descripción del producto ${i + 1}">${esc(x.descripcion)}</textarea>
             <div class="nums">
               <label>Cant.<input data-i="${i}" data-c="cantidad" inputmode="decimal" value="${esc(x.cantidad)}"></label>
               <label>Precio unit.<input data-i="${i}" data-c="precio_unitario" inputmode="decimal" value="${esc(x.precio_unitario)}"></label>
