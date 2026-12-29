@@ -19180,6 +19180,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       if (v.shipping_type === 'agreement') { r.estado = 'acordar'; r.motivo = 'Acordar con el vendedor: faltan los datos de retiro/envío'; out.push(r); continue }
       const tk = tokens[v.account_id];
       const info = tk ? await paMlInfo(acc, tk, v, d) : { msgs: null, preg: null };
+      r.preg_modo = info.preg_modo || '';
       const mot = [];
       if (info.msgs == null) mot.push('no se pudieron ver los mensajes'); else if (info.msgs > 0) mot.push(info.msgs + ' mensaje(s) del comprador');
       if (info.preg == null) mot.push('no se pudieron ver las preguntas' + (info.preg_err ? ' (' + info.preg_err + ')' : '')); else if (info.preg > 0) mot.push(info.preg + ' pregunta(s) del comprador en el último mes' + (info.preg_item ? ' (' + info.preg_item + ' de este producto)' : ''));
