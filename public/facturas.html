@@ -40,6 +40,25 @@
   td { padding: 2px }
   td input { padding: 5px 6px; font-size: 13px }
   td.n input { text-align: right }
+  .prods { display: grid; gap: 8px; margin-top: 8px }
+  .prod { border: 1px solid var(--borde); border-radius: 10px; padding: 10px; background: #fafafa }
+  .prod .cab { display: flex; gap: 8px; align-items: center }
+  .prod .num { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--tinta); color: #fff; font-size: 12px; display: grid; place-items: center }
+  .prod .cod { font-weight: 700; font-size: 15px; letter-spacing: .02em }
+  .prod textarea { margin-top: 6px; resize: vertical; min-height: 44px; font-size: 14px; line-height: 1.35 }
+  .prod .nums { display: grid; grid-template-columns: 70px 1fr 1fr; gap: 8px; margin-top: 6px }
+  .prod .nums label { font-size: 11px; color: var(--gris) }
+  .prod .nums input { margin-top: 2px; text-align: right; font-size: 15px }
+  .cuentas { background: #f5f5f7; border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 14px }
+  .cuentas .r { display: flex; justify-content: space-between; padding: 2px 0 }
+  .cuentas .t { border-top: 1px solid var(--borde); margin-top: 4px; padding-top: 6px; font-weight: 700; font-size: 16px }
+  .ok { color: var(--ok); font-weight: 600 } .mal { color: var(--rojo); font-weight: 600 }
+  .resumen { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 10px 0 4px }
+  .resumen .p { font-size: 18px; font-weight: 700 } .resumen .tot { font-size: 20px; font-weight: 800 }
+  .acciones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px }
+  .acciones .btn:first-child { grid-column: 1 / -1; padding: 15px }
+  .cruce { border-radius: 10px; padding: 10px 12px; margin: 10px 0; font-size: 14px; background: #eef6ff; color: #1e3a8a }
+  .cruce ul { margin: 6px 0 0; padding-left: 18px }
   .tabs { display: flex; gap: 6px; margin-bottom: 14px }
   .tabs button { border: 1px solid var(--borde); background: #fff; border-radius: 999px; padding: 7px 14px; font: inherit; cursor: pointer }
   .tabs button.on { background: var(--tinta); color: #fff; border-color: var(--tinta) }
@@ -167,9 +186,26 @@ function tarjetaSimple(it) {
     ${it.nota ? `<p class="gris">Nota: ${esc(it.nota)}</p>` : ''}
     <div class="fotos">${imgs(it).map(u => `<img src="${u}" alt="Foto" data-z>`).join('')}</div>
     <div class="fila" style="justify-content:flex-start;gap:8px">
-      ${DATA.admin && ['error', 'ilegible'].includes(it.estado) ? `<button class="btn sec chico" data-acc="releer" data-id="${it.id}">Volver a leer</button>` : ''}
-      ${it.estado !== 'cargada' && it.estado !== 'descartada' ? `<button class="btn sec chico" data-acc="descartar" data-id="${it.id}">Descartar</button>` : ''}
+      ${DATA.admin && ['error', 'ilegible'].includes(it.estado) ? `<button class="btn sec" data-acc="releer" data-id="${it.id}">Volver a leer</button>` : ''}
+      ${it.estado !== 'cargada' && it.estado !== 'descartada' ? `<button class="btn sec" data-acc="descartar" data-id="${it.id}">Descartar</button>` : ''}
     </div></div>`;
+}
+function cuentasHtml(e, d) {
+  const suma = e.items.reduce((a, x) => a + (Number(String(x.importe).replace(',', '.')) || 0), 0);
+  const iva = Number(d.iva) || 0, otros = Math.max(0, (Number(d.total) || 0) - (Number(d.subtotal) || suma) - iva);
+  const calc = suma + iva + (otros > 1 ? otros : 0), tot = Number(String(e.importe).replace(',', '.')) || 0;
+  const bien = Math.abs(calc - tot) <= Math.max(2, tot * .005);
+  return `<div class="cuentas" data-cuentas>
+    <div class="r"><span>Suma de productos</span><span>${plata(suma)}</span></div>
+    ${iva ? `<div class="r"><span>IVA</span><span>${plata(iva)}</span></div>` : ''}
+    ${otros > 1 ? `<div class="r"><span>Percepciones / otros</span><span>${plata(otros)}</span></div>` : ''}
+    <div class="r t"><span>Total</span><span>${plata(calc)}</span></div>
+    <div class="${bien ? 'ok' : 'mal'}" style="margin-top:4px">${bien ? '✓ Coincide con el total de la factura' : '✗ No coincide con el total (' + plata(tot) + '). Revisá los productos.'}</div></div>`;
+}
+function cruceHtml(c) {
+  const v = c.ventas || [], s = c.sobran || [];
+  return `<div class="cruce">${v.length ? `<b>Al aprobar, estas ventas pasan a "Recibido" en Pedidos:</b><ul>${v.map(x => `<li>${esc(x.cuenta)} · venta ${esc(x.venta)} · ${esc(x.codigo)} ×${esc(x.cantidad)}${x.completa ? '' : ' (parcial)'}</li>`).join('')}</ul>` : '<b>No hay pedidos de ventas esperando estos productos.</b>'}
+    ${s.length ? `<div style="margin-top:6px">${v.length ? 'Además, estos' : 'Estos'} productos se cargan solo en Compras (no estaban pedidos para una venta):<ul>${s.map(x => `<li>${esc(x.codigo)} ×${esc(x.cantidad)}</li>`).join('')}</ul></div>` : ''}</div>`;
 }
 function tarjetaRevision(it) {
   const d = it.datos || {}, m = it.match || {};
@@ -186,6 +222,7 @@ function tarjetaRevision(it) {
     <div class="rev" style="margin-top:12px">
       <div class="ver">${imgs(it).map(u => `<img src="${u}" alt="Foto de la factura" data-z>`).join('')}</div>
       <div>
+        <div class="resumen"><span class="p">${esc(prov ? prov.nombre : (d.proveedor || 'Proveedor'))}${e.numero ? ' · ' + esc(e.numero) : ''}</span><span class="tot" data-tot>${plata(e.importe)}</span></div>
         ${avisos.map(a => `<div class="aviso">${a}</div>`).join('')}
         <div class="campos">
           <label class="f">Proveedor<select data-k="proveedor_id"><option value="">Elegí…</option>${DATA.proveedores.map(p => `<option value="${esc(p.id)}" ${p.id === e.proveedor_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select></label>
@@ -195,17 +232,23 @@ function tarjetaRevision(it) {
           <label class="f">Fecha<input type="date" data-k="fecha" value="${esc(e.fecha)}"></label>
           <label class="f">Total<input inputmode="decimal" data-k="importe" value="${esc(e.importe)}"></label>
         </div>
-        <p class="gris" style="margin:4px 0">Leído: ${esc(d.proveedor || '—')}${d.cuit_proveedor ? ' · CUIT ' + esc(d.cuit_proveedor) : ''} · cliente ${esc(d.numero_cliente || '—')}${d.iva ? ' · IVA ' + plata(d.iva) : ''}</p>
-        <details ${e.items.length ? 'open' : ''}><summary class="gris" style="cursor:pointer">Productos (${e.items.length}) · suma ${plata(sumaItems)}</summary>
-          <table><thead><tr><th>Código</th><th>Descripción</th><th>Cant.</th><th>Precio u.</th><th>Importe</th></tr></thead><tbody>
-          ${e.items.map((x, i) => `<tr><td><input data-i="${i}" data-c="codigo" value="${esc(x.codigo)}"></td><td><input data-i="${i}" data-c="descripcion" value="${esc(x.descripcion)}"></td><td class="n"><input data-i="${i}" data-c="cantidad" inputmode="decimal" value="${esc(x.cantidad)}"></td><td class="n"><input data-i="${i}" data-c="precio_unitario" inputmode="decimal" value="${esc(x.precio_unitario)}"></td><td class="n"><input data-i="${i}" data-c="importe" inputmode="decimal" value="${esc(x.importe)}"></td></tr>`).join('')}
-          </tbody></table></details>
-        ${it.cruce ? `<div class="aviso" style="background:#eef6ff;color:#1e3a8a">${it.cruce.ventas && it.cruce.ventas.length ? `<b>Al aprobar, estas ventas quedan como recibidas</b> (pasan a "Recibido" en Pedidos):<br>${it.cruce.ventas.map(v => esc(v.cuenta + ' · venta ' + v.venta + ' · ' + v.codigo + ' ×' + v.cantidad + (v.completa ? '' : ' (parcial)'))).join('<br>')}` : 'Ningún pedido abierto de este proveedor coincide con estos productos.'}${it.cruce.sobran && it.cruce.sobran.length ? `<br><b>Sin pedido:</b> ${it.cruce.sobran.map(x => esc(x.codigo + ' ×' + x.cantidad)).join(', ')}` : ''}</div>` : ''}
+        <p class="gris" style="margin:4px 0">Leído en la foto: ${esc(d.proveedor || '—')}${d.cuit_proveedor ? ' · CUIT ' + esc(d.cuit_proveedor) : ''} · cliente ${esc(d.numero_cliente || '—')}</p>
+        ${cuentasHtml(e, d)}
+        <details ${e.items.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;margin-top:6px">Productos (${e.items.length})</summary>
+          <div class="prods">${e.items.map((x, i) => `<div class="prod">
+            <div class="cab"><span class="num">${i + 1}</span><input class="cod" data-i="${i}" data-c="codigo" value="${esc(x.codigo)}" aria-label="Código del producto ${i + 1}"></div>
+            <textarea rows="2" data-i="${i}" data-c="descripcion" aria-label="Descripción del producto ${i + 1}">${esc(x.descripcion)}</textarea>
+            <div class="nums">
+              <label>Cant.<input data-i="${i}" data-c="cantidad" inputmode="decimal" value="${esc(x.cantidad)}"></label>
+              <label>Precio unit.<input data-i="${i}" data-c="precio_unitario" inputmode="decimal" value="${esc(x.precio_unitario)}"></label>
+              <label>Importe<input data-i="${i}" data-c="importe" inputmode="decimal" value="${esc(x.importe)}"></label>
+            </div></div>`).join('')}</div></details>
+        ${it.cruce ? cruceHtml(it.cruce) : ''}
         <label class="f" style="margin-top:10px">Notas<input data-k="notas" value="${esc(e.notas)}"></label>
-        <div class="fila" style="justify-content:flex-start;gap:8px;margin-top:6px">
+        <div class="acciones">
           <button class="btn" data-acc="aprobar" data-id="${it.id}">Aprobar y cargar en Compras</button>
-          <button class="btn sec chico" data-acc="releer" data-id="${it.id}">Volver a leer</button>
-          <button class="btn sec chico" data-acc="descartar" data-id="${it.id}">Descartar</button>
+          <button class="btn sec" data-acc="releer" data-id="${it.id}">Volver a leer</button>
+          <button class="btn sec" data-acc="descartar" data-id="${it.id}">Descartar</button>
         </div>
       </div>
     </div></div>`;
@@ -231,6 +274,9 @@ $('#lista').addEventListener('input', e => {
   const card = e.target.closest('[data-card]'); if (!card) return; const x = EDIT[card.dataset.card]; if (!x) return;
   if (e.target.dataset.k) { const k = e.target.dataset.k; if (k === 'tipo') { x.es_remito = e.target.value === 'remito'; x.tipo = e.target.value === 'nc' ? 'nc' : 'factura' } else x[k] = e.target.value; if (k === 'proveedor_id') { x.cuenta_id = ''; const p = DATA.proveedores.find(p => p.id === x.proveedor_id); if (p && p.cuentas.length === 1) x.cuenta_id = p.cuentas[0].id; pintar() } }
   else if (e.target.dataset.i != null) x.items[+e.target.dataset.i][e.target.dataset.c] = e.target.value;
+  const it = DATA.items.find(y => y.id === card.dataset.card), cu = card.querySelector('[data-cuentas]');
+  if (it && cu) cu.outerHTML = cuentasHtml(x, it.datos || {});
+  const t = card.querySelector('[data-tot]'); if (t) t.textContent = plata(x.importe);
 });
 fetch('/api/me').then(r => r.ok ? r.json() : null).then(u => { if (!u) { location.href = '/?next=' + encodeURIComponent('/facturas'); return } $('#cuenta').textContent = u.username || ''; }).catch(() => { });
 cargar();
