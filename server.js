@@ -19224,6 +19224,29 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       if (n) paSave(d);
     } catch (e) { console.error('[PEDAUTO] acordar', e && e.message) }
   }, 30 * 60e3);
+  // Compró 2 o más unidades de UN solo lado (ej. 2 izquierdas): casi siempre quiere una de cada lado → preguntar.
+  function paLadoDoble(v) {
+    for (const it of v.items || []) {
+      const n = Number(it.quantity || 0), t = String(it.title || '');
+      if (n < 2 || /\+/.test(String(it.sku || ''))) continue;
+      if (/ambos|juego|\bpar\b|\bkit\b|\bjgo\b/i.test(t)) continue;
+      const izq = /\b(izq|izqdo|izquierd[oa]s?)\b/i.test(t), der = /\b(der|derech[oa]s?)\b/i.test(t);
+      if (izq === der) continue;
+      return { titulo: t, cantidad: n, lado: izq ? 'izquierdo' : 'derecho', item_id: it.id };
+    }
+    return null;
+  }
+  function paTextoLado(l) {
+    const tit = l.titulo.length > 120 ? l.titulo.slice(0, 117) + '…' : l.titulo;
+    const plural = l.lado === 'izquierdo' ? 'izquierdas' : 'derechas';
+    return `¡Hola! Gracias por tu compra. Vemos que compraste ${l.cantidad} unidades del lado ${l.lado.toUpperCase()} de "${tit}". ¿Las querés así (${l.cantidad} ${plural}) o preferís que te enviemos una de cada lado (izquierda y derecha)? Respondenos por acá, así no cometemos errores. ¡Gracias!`;
+  }
+  async function paEnviarLado(acc, token, v, texto) {
+    if (v.shipping_type === 'agreement') return paEnviar(acc, token, v, texto);
+    // con etiqueta ML no deja escribir libre: va por "Motivos para comunicarse" → Otro motivo (texto libre)
+    const r = await fetch(`https://api.mercadolibre.com/messages/action_guide/packs/${v.key}/option?tag=post_sale`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ option_id: 'OTHER', text: texto.slice(0, 350) }) });
+    if (!r.ok) { const t = await r.text(); throw new Error('ML ' + r.status + ': ' + t.slice(0, 200)) }
+  }
   route('POST', '/api/pedauto/clasificar', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const ventas = (Array.isArray(b.ventas) ? b.ventas : []).slice(0, 600);
@@ -19282,6 +19305,19 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
       for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.hoja = su === 'bsas' ? 'STOCKBUENOSAIRES' : 'STOCKRUFINO'; c.ubicacion = u.ubic; c.filas = u.filas; break } } }
       r.comps = comps;
+      const lado = paLadoDoble(v);
+      if (lado) {
+        d.lado = d.lado || {}; const L = d.lado[v.key] || (d.lado[v.key] = {});
+        const puede = (d.config || {}).mensajes_activo || ((d.config || {}).prueba || []).includes(String(v.key)) || ((d.config || {}).prueba || []).includes(String(v.order_id));
+        const tkL = tokens[v.account_id];
+        if (!L.enviado && puede && tkL && !(L.error_t && Date.now() - L.error_t < 3600e3)) {
+          const texto = paTextoLado(lado);
+          try { await paEnviarLado(acc, tkL, v, texto); L.enviado = new Date().toISOString(); L.texto = texto; L.error = '' } catch (e) { L.error = String(e.message || e).slice(0, 200); L.error_t = Date.now() }
+        }
+        r.estado = 'revisar'; r.lado = { ...lado, enviado: L.enviado || null, error: L.error || '' };
+        r.motivo = `Compró ${lado.cantidad} del lado ${lado.lado}: confirmar si quiere una de cada lado · ` + (L.enviado ? 'ya le preguntamos (' + new Date(L.enviado).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' }) + '), ver su respuesta en Mensajes' : L.error ? 'no se pudo mandar el mensaje: ' + L.error : 'mensaje automático apagado: falta preguntarle');
+        out.push(r); continue;
+      }
       if (v.shipping_type === 'agreement') {
         const tk0 = tokens[v.account_id]; const a = tk0 ? await paAcordar(acc, tk0, v, d, hoja) : { etapa: 'nuevo', error: 'sin token' };
         r.acordar = { etapa: a.etapa, datos: a.datos || null, ultima: a.ultima_respuesta || '', enviados: (a.enviados || []).length, pendiente: a.pendiente || '', error: a.error || '' };

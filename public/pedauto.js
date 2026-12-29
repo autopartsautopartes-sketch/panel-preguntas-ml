@@ -94,7 +94,7 @@
       ${v.acordar && v.acordar.datos ? `<div style="font-size:12px;background:#f5f3ff;border-radius:6px;padding:6px 8px;margin-top:6px">📦 ${esc(['nombre', 'dni', 'telefono', 'direccion', 'localidad', 'provincia', 'cp'].map(k => v.acordar.datos[k]).filter(Boolean).join(' · '))}</div>` : ''}
       ${v.recibido && v.recibido.length ? `<div style="font-size:12px;color:#0f766e;margin-top:4px">Recibido: ${esc(v.recibido.map(i => i.codigo + ' ' + i.recibido + '/' + i.cantidad).join(' · '))}</div>` : ''}
       ${v.acordar && v.acordar.ultima ? `<div style="font-size:12px;color:#475569;margin-top:4px">Última respuesta: “${esc(v.acordar.ultima.slice(0, 200))}”</div>` : ''}
-      ${v.estado === 'acordar' && ADMIN ? `<button class="pa-probar" data-k="${esc(v.key)}" style="margin-top:6px;padding:4px 10px;border-radius:6px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;cursor:pointer;font-size:12px">${CFG.mensajes_activo ? 'Revisar ahora' : 'Probar el mensaje automático en esta venta'}</button>` : ''}</div>`;
+      ${(v.estado === 'acordar' || (v.lado && !v.lado.enviado)) && ADMIN ? `<button class="pa-probar" data-k="${esc(v.key)}" style="margin-top:6px;padding:4px 10px;border-radius:6px;border:1px solid #7c3aed;background:#fff;color:#7c3aed;cursor:pointer;font-size:12px">${CFG.mensajes_activo ? 'Revisar ahora' : 'Probar el mensaje automático en esta venta'}</button>` : ''}</div>`;
   }
   function vistaListo(L) {
     if (!L.length) return '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
