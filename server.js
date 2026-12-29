@@ -3666,16 +3666,28 @@ route('GET', '/api/export-listings', async (req, res) => {
     res.write(JSON.stringify({ type: 'start', total }) + '\n');
     // Helper: exportar todos los ítems de un status usando scroll_id
     const exportByStatus = async (status, statusTotal) => {
-      let scrollId = null;
-      let fetched = 0;
-      while (fetched < statusTotal) {
-        const params = { limit: LIMIT, status, search_type: 'scan' };
-        if (scrollId) params.scroll_id = scrollId;
-        const pageData = await mlGetT(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, params);
-        scrollId = pageData.scroll_id || null;
-        const ids = pageData.results || [];
-        if (!ids.length) break;
-        fetched += ids.length;
+      // primero todos los ids con el scan (si ML lo corta, se vuelve a empezar, hasta 6 veces); después los detalles
+      const vistos = new Set(); let ultimoErr = null;
+      for (let intento = 0; intento < 6; intento++) {
+        let scrollId = null, fetched = 0, ok = true;
+        while (fetched < statusTotal) {
+          const params = { limit: LIMIT, status, search_type: 'scan' };
+          if (scrollId) params.scroll_id = scrollId;
+          let pageData;
+          try { pageData = await mlGetT(`https://api.mercadolibre.com/users/${account.seller_id}/items/search`, params) } catch (e) { ultimoErr = e; ok = false; break }
+          scrollId = pageData.scroll_id || null;
+          const pids = pageData.results || [];
+          if (!pids.length) break;
+          fetched += pids.length; for (const x of pids) vistos.add(x);
+        }
+        if (ok || vistos.size >= statusTotal) break;
+        console.error('[EXPORT] scan cortado', account.name, status, 'intento', intento + 1, vistos.size, '/', statusTotal);
+        await new Promise(r => setTimeout(r, 5000 * (intento + 1)));
+        if (intento === 5 && ultimoErr) throw ultimoErr;
+      }
+      const allIds = [...vistos];
+      for (let p0 = 0; p0 < allIds.length; p0 += LIMIT) {
+        const ids = allIds.slice(p0, p0 + LIMIT);
         const batches = [];
         for (let j = 0; j < ids.length; j += BATCH_SIZE) batches.push(ids.slice(j, j + BATCH_SIZE));
         for (let j = 0; j < batches.length; j += DETAIL_CONCURRENCY) {
