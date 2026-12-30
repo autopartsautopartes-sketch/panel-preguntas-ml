@@ -6026,6 +6026,7 @@ route('POST', '/api/prep/auto-finish', async (req, res) => {
 // PARA CANCELAR: la venta se manda a una lista de espera de cancelación. Requiere un motivo para
 // confirmar. Cuando ML la cancela o devuelve el dinero, pasa sola a Finalizadas.
 route('POST', '/api/prep/para-cancelar', async (req, res) => {
+  if (true) { requireAuth(req); return sendJSON(res, 200, { ok: true, desactivado: true }) }   // pestaña eliminada
   const sess = requireAuth(req);
   if (!canPrepManage(sess)) return sendJSON(res, 403, { error: 'Acceso denegado' });
   const b = await parseBody(req);
@@ -6123,6 +6124,7 @@ route('GET', '/api/prep/cancelar-count', async (req, res) => {
 // Solo se vigilan desde el 21/09/2026 en adelante.
 const PREP_ADVERT_CUTOFF = '2026-09-21';
 route('POST', '/api/prep/mark-advertencia', async (req, res) => {
+  if (true) { requireAuth(req); return sendJSON(res, 200, { ok: true, desactivado: true }) }   // pestaña eliminada
   const sess = requireAuth(req);
   if (!canPrepManage(sess)) return sendJSON(res, 403, { error: 'Acceso denegado' });
   const body = await parseBody(req);
@@ -19549,7 +19551,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // Se eliminaron las pestañas "Advertencia" y "Para cancelar": esas órdenes vuelven a su lugar con un aviso en la tarjeta
   setTimeout(() => { try { const db = loadDB(); let n = 0; for (const p of db.prep_orders || []) {
     if (p.status === 'advertencia') { p.status = p.advertencia_from === 'done' ? 'done' : 'in_prep'; p.alerta = { motivo: p.advertencia_motivo === 'reclamo' ? 'reclamo' : 'cancelado', at: p.advertencia_at || new Date().toISOString() }; n++ }
-    else if (p.status === 'in_prep' && p.shipping_type === 'agreement' && /autom/i.test(String(p.added_by || '')) && !p.acordar_migrado) { p.status = 'acordar_listo'; p.acordar_migrado = true; n++ }
+    else if (p.status === 'in_prep' && p.alerta && p.alerta.nota !== undefined && Date.now() - Date.parse(p.alerta.at || 0) > 7 * 864e5) { p.status = 'done'; p.finish_type = p.finish_type || 'normal'; p.cancelada = true; p.done_at = p.done_at || p.alerta.at; p.done_by = p.done_by || 'sistema (para cancelar viejo)'; n++ }
+    else if (p.status === 'in_prep' && p.shipping_type === 'agreement' && /autom|al cargar la factura/i.test(String(p.added_by || '')) && !p.acordar_migrado) { p.status = 'acordar_listo'; p.acordar_migrado = true; n++ }
     else if (p.status === 'para_cancelar') { p.status = 'in_prep'; p.alerta = { motivo: 'cancelado', at: p.para_cancelar_at || new Date().toISOString(), nota: p.cancel_motivo || '' }; n++ } }
     if (n) { saveDB(db); console.log('[prep] advertencia/para cancelar → aviso en tarjeta', n) } } catch (e) { } }, 30000);
   // Preparación usa el n° de pack como order_id (igual que el botón manual): arreglar las que pasaron solas con el n° de orden
