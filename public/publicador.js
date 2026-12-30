@@ -16,8 +16,22 @@ window.PUBLICADOR = (() => {
     const r = { key, cu: x.cu, cod: x.cod, codigo: x.listado.codigo, proveedor: x.listado.proveedor, tipo: x.tipo === 'P' ? (x.juego ? 'Juego 3 cuotas' : '3 cuotas') : (x.juego ? 'Juego clásica' : 'Clásica'), titulo: x.titulo, sin_stock: x.sin_stock };
     try {
       const item = Object.assign({}, x.item, { pictures: (await fotos(x, n)).map(u => ({ source: u })) });
+      if (!item.category_id) { try { const d = await post('/api/pub/ml', { cuenta: x.cu, paths: ['/sites/MLA/domain_discovery/search?limit=1&q=' + encodeURIComponent(x.titulo)] }); const z = (d.out && d.out[0] && d.out[0].r) || []; item.category_id = z[0] && z[0].category_id; r.categoria = item.category_id } catch (e) { } if (!item.category_id) { r.error = 'sin categoría'; return r } }
       let c;
       for (let k = 0; k < 4; k++) { c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }); if (c.id || !/429|too many|timeout|ECONN|502|503/i.test(String(c.error))) break; await esperar(20000 * (k + 1)) }
+      if (!(c.id || (c.item && c.item.id))) {   // arreglos automáticos según lo que pide ML, y un reintento
+        const er = String(c.error || ''); const faltan = new Set(); let cambio = false;
+        for (const m of er.matchAll(/attributes \[([A-Z_,]+)\] are required/g)) m[1].split(',').forEach(a => faltan.add(a));
+        const NOMB = { 'Modelo': 'MODEL', 'Marca': 'BRAND', 'Tipo de vehículo': 'VEHICLE_TYPE' };
+        for (const m of er.matchAll(/El campo \\?"([^"\\]+)\\?" es obligatorio/g)) if (NOMB[m[1]]) faltan.add(NOMB[m[1]]);
+        const modelo = String((x.info && x.info.marca) || '').split(' ').slice(1).join(' ') || String((x.info && x.info.marca) || '') || x.cod;
+        const pos = /tras/i.test(x.titulo) ? 'Trasero' : /del/i.test(x.titulo) ? 'Delantero' : null;
+        const DEF = { VALUE_ADDED_TAX: '21 %', IMPORT_DUTY: '0 %', IS_COMPLETE_SET: 'No', MODEL: modelo, BRAND: 'Genérica', VEHICLE_TYPE: 'Auto/Camioneta', VEHICLE_PLACEMENT_SITE: pos };
+        for (const a of faltan) if (DEF[a] && !item.attributes.some(z => z.id === a)) { item.attributes.push({ id: a, value_name: DEF[a] }); cambio = true }
+        if (/multi warehouse/i.test(er) && 'available_quantity' in item) { delete item.available_quantity; cambio = true }
+        if (/Oops|internal_error|timeout/i.test(er)) cambio = true;
+        if (cambio) { await esperar(1500); c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }); r.arreglado = [...faltan].join(',') || 'reintento' }
+      }
       if (!(c.id || (c.item && c.item.id)) && /\[BRAND\] are required/.test(String(c.error))) {   // la ficha de Cromosol no trae fabricante: marca genérica
         item.attributes = item.attributes.filter(a => a.id !== 'BRAND').concat([{ id: 'BRAND', value_name: 'Genérica' }]); r.marca_generica = true;
         c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }) }
