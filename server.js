@@ -5886,6 +5886,23 @@ route('GET', '/api/pedidos/info', async (req, res) => {
   for (const o of db.sale_orders || []) if (o.type === 'pedido' && o.status !== 'cancelada' && (o.created_at || 0) > Date.now() - 60 * 864e5) { const k = String(o.order_id); if (!out[k]) out[k] = pedidoInfoDe(db, [k]) }
   sendJSON(res, 200, out);
 });
+// Acordar listos para enviar → En preparación (con los datos de envío editados) o "lo retira"
+route('POST', '/api/prep/acordar-pasar', async (req, res) => {
+  const sess = requireAuth(req); if (!canPrepManage(sess)) return sendJSON(res, 403, { error: 'Acceso denegado' });
+  const b = await parseBody(req); const db = loadDB(); const o = (db.prep_orders || []).find(x => x.order_id === String(b.order_id || '')); if (!o) return sendJSON(res, 404, { error: 'Orden no encontrada' });
+  if (b.shipping_data && typeof b.shipping_data === 'object') o.shipping_data = b.shipping_data;
+  if (b.retira) { o.shipping_data = Object.assign({}, o.shipping_data || {}, { retira: true, transporte: 'Retira en el local', observaciones: 'Lo retira en San Martín' }); o.sucursal = 'San Martin' }
+  if (b.pasar) { o.status = 'in_prep'; o.acordar_pasado_at = new Date().toISOString(); o.acordar_pasado_por = sess.username }
+  saveDB(db); sendJSON(res, 200, { ok: true, status: o.status });
+});
+// Aviso en la tarjeta: venta cancelada o con reclamo mientras está en preparación (no se mueve de pestaña)
+route('POST', '/api/prep/alerta', async (req, res) => {
+  const sess = requireAuth(req); if (!canPrepManage(sess)) return sendJSON(res, 403, { error: 'Acceso denegado' });
+  const b = await parseBody(req); const db = loadDB(); let n = 0; const vivos = new Set();
+  for (const it of (b.items || []).slice(0, 300)) { const o = (db.prep_orders || []).find(x => x.order_id === String(it.order_id)); if (!o) continue; vivos.add(o.order_id); if (!o.alerta || o.alerta.motivo !== it.motivo) { o.alerta = { motivo: it.motivo === 'cancelado' ? 'cancelado' : 'reclamo', at: new Date().toISOString() }; n++ } }
+  if (b.completo) for (const o of db.prep_orders || []) if (o.alerta && !vivos.has(o.order_id)) { delete o.alerta; n++ }
+  if (n) saveDB(db); sendJSON(res, 200, { ok: true, cambios: n });
+});
 route('GET', '/api/prep/list', async (req, res) => {
   const sess = requireAuth(req);
   if (!canPrepOperate(sess)) return sendJSON(res, 403, { error: 'Acceso denegado' });
@@ -5946,7 +5963,7 @@ route('POST', '/api/prep/add', async (req, res) => {
     shipping_type: shipping_type || 'drop_off',
     total_amount: total_amount || 0,
     date_created: date_created || now,
-    status: isDirectDone ? 'done' : 'in_prep',
+    status: isDirectDone ? 'done' : (body.destino === 'acordar_listo' ? 'acordar_listo' : 'in_prep'),
     finish_type: finish_type || 'normal',
     priority: priority || 3,
     notes: notes || '',
@@ -19484,7 +19501,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const now = new Date().toISOString();
       db.prep_orders.push({ order_id: String(sv.pack_id || sv.order_id), order_ids: sv.order_ids || [String(sv.order_id)], pack_id: sv.pack_id || null, account_id: sv.account_id, account_name: sv.account_name, seller_id: sv.seller_id,
         buyer_name: sv.buyer_name || '', buyer_id: String(sv.buyer_id || ''), sucursal: (o.stock || []).some(x => x.sucursal === 'Rufino') ? 'Rufino' : 'San Martin', items: sv.items || [], shipping_id: sv.shipping_id ? String(sv.shipping_id) : null, shipping_type: sv.shipping_type || 'drop_off',
-        total_amount: sv.total_amount || 0, date_created: sv.date_created || now, status: 'in_prep', finish_type: 'normal', priority: paPrio(sv.shipping_type), notes: '', note_id: null, added_at: now, added_by: (user || '') + ' (al cargar la factura)', done_at: null, done_by: null,
+        total_amount: sv.total_amount || 0, date_created: sv.date_created || now, status: sv.shipping_type === 'agreement' ? 'acordar_listo' : 'in_prep', finish_type: 'normal', priority: paPrio(sv.shipping_type), notes: '', note_id: null, added_at: now, added_by: (user || '') + ' (al cargar la factura)', done_at: null, done_by: null,
         shipping_data: e && e.datos ? Object.assign({}, e.datos, { transporte: e.transporte || 'Vía Cargo', observaciones: 'Transporte: ' + (e.transporte || 'Vía Cargo') }) : null, auto_factura: true });
       saveDB(db); out.push({ key, ok: true, cuenta: sv.account_name, venta: sv.order_id });
     }
@@ -19529,6 +19546,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { console.error('[pprov] migrar', e.message) }
   }
   setTimeout(ppMigrar, 15000);
+  // Se eliminaron las pestañas "Advertencia" y "Para cancelar": esas órdenes vuelven a su lugar con un aviso en la tarjeta
+  setTimeout(() => { try { const db = loadDB(); let n = 0; for (const p of db.prep_orders || []) {
+    if (p.status === 'advertencia') { p.status = p.advertencia_from === 'done' ? 'done' : 'in_prep'; p.alerta = { motivo: p.advertencia_motivo === 'reclamo' ? 'reclamo' : 'cancelado', at: p.advertencia_at || new Date().toISOString() }; n++ }
+    else if (p.status === 'in_prep' && p.shipping_type === 'agreement' && /autom/i.test(String(p.added_by || '')) && !p.acordar_migrado) { p.status = 'acordar_listo'; p.acordar_migrado = true; n++ }
+    else if (p.status === 'para_cancelar') { p.status = 'in_prep'; p.alerta = { motivo: 'cancelado', at: p.para_cancelar_at || new Date().toISOString(), nota: p.cancel_motivo || '' }; n++ } }
+    if (n) { saveDB(db); console.log('[prep] advertencia/para cancelar → aviso en tarjeta', n) } } catch (e) { } }, 30000);
   // Preparación usa el n° de pack como order_id (igual que el botón manual): arreglar las que pasaron solas con el n° de orden
   setTimeout(() => { try { const db = loadDB(); let n = 0; const ids = new Set((db.prep_orders || []).map(p => String(p.order_id)));
     for (const p of db.prep_orders || []) if (p.pack_id && String(p.order_id) !== String(p.pack_id) && !ids.has(String(p.pack_id))) { ids.add(String(p.pack_id)); p.order_ids = [...new Set([...(p.order_ids || []), String(p.order_id)])]; p.order_id = String(p.pack_id); n++ }

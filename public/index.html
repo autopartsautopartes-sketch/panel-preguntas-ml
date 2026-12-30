@@ -8225,8 +8225,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         ${can_manage ? `<button class="prep-tab ${currentPrepTab==='sin-preparar'?'active':''}" onclick="switchPrepTab('sin-preparar')">📋 Sin Preparar <span id="prep-count-sinprep" style="display:${prepSinPrepararCount!=null?'inline-block':'none'};min-width:22px;padding:1px 8px;margin-left:6px;border-radius:11px;background:#c0392b;color:#fff;font-weight:800;font-size:13px;vertical-align:middle;box-shadow:0 1px 2px rgba(0,0,0,.2)">${prepSinPrepararCount!=null?prepSinPrepararCount:''}</span></button>` : ''}
         ${can_operate ? `<button class="prep-tab ${currentPrepTab==='en-preparacion'?'active':''}" onclick="switchPrepTab('en-preparacion')">🔄 En Preparación</button>` : ''}
         <button class="prep-tab ${currentPrepTab==='finalizadas'?'active':''}" onclick="switchPrepTab('finalizadas')">✅ Finalizadas</button>
-        ${can_manage ? `<button class="prep-tab ${currentPrepTab==='para-cancelar'?'active':''}" onclick="switchPrepTab('para-cancelar')" style="${prepCancelarCount>0?'color:#b91c1c;border-color:#e74c3c':''}">🚫 Para Cancelar${prepCancelarCount>0?` (${prepCancelarCount})`:''}</button>` : ''}
-        ${currentUser?.role === 'admin' ? `<button class="prep-tab ${currentPrepTab==='advertencia'?'active':''}" onclick="switchPrepTab('advertencia')" style="${prepAdvertCount>0?'color:#b45309;border-color:#f59e0b':''}">⚠️ Advertencia${prepAdvertCount>0?` (${prepAdvertCount})`:''}</button>` : ''}
+        ${can_manage ? `<button class="prep-tab ${currentPrepTab==='acordar-listos'?'active':''}" onclick="switchPrepTab('acordar-listos')">🚚 Acordar: listos para enviar <span id="prep-count-acordar" style="display:none;background:#e67e22;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>` : ''}
         ${currentUser?.role === 'admin' ? `<button class="prep-tab ${currentPrepTab==='estadisticas'?'active':''}" onclick="switchPrepTab('estadisticas')">📊 Estadísticas</button>` : ''}
       </div>
       <div id="prep-tab-content"></div>
@@ -8243,13 +8242,63 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     if (currentPrepTab === 'sin-preparar') loadSinPreparar();
     else if (currentPrepTab === 'en-preparacion') loadEnPreparacion();
     else if (currentPrepTab === 'estadisticas') loadEstadisticas();
-    else if (currentPrepTab === 'advertencia') loadAdvertencia();
-    else if (currentPrepTab === 'para-cancelar') loadParaCancelar();
+    else if (currentPrepTab === 'acordar-listos') loadAcordarListos();
     else loadFinalizadas();
   }
   // ===== PARA CANCELAR =====
   async function refreshPrepCancelarCount() {
     try { const r = await fetch('/api/prep/cancelar-count', { credentials: 'same-origin' }); const d = await r.json(); prepCancelarCount = Number(d.count) || 0; } catch (e) {}
+  }
+  // ---- Acordar con el vendedor: productos listos y datos de envío completos. Se revisan acá y se pasan a mano ----
+  async function loadAcordarListos() {
+    const container = document.getElementById('prep-tab-content');
+    container.innerHTML = '<div class="loading"><div class="spinner"></div><p>Cargando…</p></div>';
+    try {
+      const [L, info, cfg] = await Promise.all([fetch('/api/prep/list?status=acordar_listo').then(r => r.json()), fetch('/api/pedidos/info').then(r => r.ok ? r.json() : {}).catch(() => ({})), enviosFetchConfig().catch(() => ({}))]);
+      PEDINFO = info || {}; const TR = (cfg && cfg.transportes) || [];
+      const b = document.getElementById('prep-count-acordar'); if (b) { b.textContent = L.length; b.style.display = L.length ? '' : 'none' }
+      if (!L.length) { container.innerHTML = '<div class="empty"><p>No hay ventas "acordar" listas para enviar.</p></div>'; return }
+      L.sort((a, b) => String(a.added_at || '').localeCompare(String(b.added_at || '')));
+      const campo = (oid, k, lab, v, w) => `<label style="font-size:11px;color:#64748b;display:block;${w ? 'grid-column:span ' + w : ''}">${lab}<input data-ac="${oid}" data-k="${k}" value="${escapeHtml(v || '')}" style="display:block;width:100%;box-sizing:border-box;margin-top:2px;padding:7px 8px;border:1px solid #d7dee8;border-radius:7px;font-size:13px"></label>`;
+      container.innerHTML = `<p style="color:#64748b;font-size:13px;margin:0 0 12px">${L.length} venta${L.length !== 1 ? 's' : ''} "acordar" con el producto listo y los datos de envío completos. Revisá los datos y el transporte, y pasalas a En preparación.</p>` + L.map(o => {
+        const sd = o.shipping_data || {}; const oid = escapeHtml(o.order_id);
+        const pi = [o.pack_id, o.order_id, ...(o.order_ids || [])].filter(Boolean).map(String).map(k => PEDINFO[k]).find(Boolean);
+        return `<div class="sale-card" data-acard="${oid}" style="border-left:4px solid #e67e22">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:15px">${escapeHtml(o.account_name || '')} · Venta ${escapeHtml((o.order_ids || [])[0] || o.order_id)}</b><span style="font-size:12px;color:#64748b">${escapeHtml(o.buyer_name || '')} · ${o.date_created ? formatDateTime(o.date_created) : ''}</span></div>
+          ${o.alerta ? `<div style="margin:6px 0;padding:8px 12px;border-radius:8px;background:#fee2e2;border:2px solid #dc2626;color:#991b1b;font-weight:800">${o.alerta.motivo === 'reclamo' ? '⚠️ RECLAMO ABIERTO' : '🚫 VENTA CANCELADA: no enviar'}</div>` : ''}
+          ${(o.items || []).map(i => `<div style="font-size:13px;margin-top:4px">${escapeHtml(i.title || '')} · ${i.quantity} u.${i.sku ? ' · SKU ' + escapeHtml(i.sku) : ''}</div>`).join('')}
+          ${pedidoHtml(pi)}
+          <div style="margin-top:10px;font-weight:700;font-size:13px;color:#2d3277">Datos de envío</div>
+          <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:4px">
+            ${campo(oid, 'nombre', 'Nombre y apellido', sd.nombre, 2)}${campo(oid, 'dni', 'DNI', sd.dni)}${campo(oid, 'telefono', 'Teléfono', sd.telefono)}
+            ${campo(oid, 'direccion', 'Calle y número', sd.direccion, 2)}${campo(oid, 'localidad', 'Localidad', sd.localidad)}${campo(oid, 'provincia', 'Provincia', sd.provincia)}
+            ${campo(oid, 'cp', 'Código postal', sd.cp)}${campo(oid, 'observaciones', 'Observaciones', sd.observaciones, 2)}
+            <label style="font-size:11px;color:#64748b;display:block">Transporte<select data-ac="${oid}" data-k="transporte_id" style="display:block;width:100%;box-sizing:border-box;margin-top:2px;padding:7px 8px;border:1px solid #d7dee8;border-radius:7px;font-size:13px">${TR.map(t => `<option value="${escapeHtml(t.id)}" ${(sd.transporte_id === t.id || (!sd.transporte_id && /v[ií]a\s*cargo/i.test(t.nombre))) ? 'selected' : ''}>${escapeHtml(t.nombre)}</option>`).join('')}</select></label>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="btn-preparar" style="background:#1a7f37" onclick="acordarPasar('${oid}', this, 'pasar')">📦 Pasar a En preparación</button>
+            <button class="btn-preparar" style="background:#475569" onclick="acordarPasar('${oid}', this, 'guardar')">💾 Guardar datos</button>
+            <button class="btn-preparar" style="background:#8e44ad" onclick="acordarPasar('${oid}', this, 'retira')">🏪 Lo retira (pasar a En preparación)</button>
+            <button class="btn-preparar" style="background:#fff;color:#2d3277;border:1px solid #cbd5e1" onclick="openPrepDialog('messages','${escapeHtml((o.order_ids || [])[0] || o.order_id)}','${escapeHtml(o.account_id)}','${escapeHtml(o.buyer_id || '')}')">💬 Mensajes</button>
+          </div></div>`;
+      }).join('');
+      window._ACORDAR_TR = TR;
+    } catch (e) { container.innerHTML = '<div class="empty"><p>No se pudo cargar: ' + escapeHtml(e.message || '') + '</p></div>' }
+  }
+  async function acordarPasar(oid, btn, modo) {
+    const card = document.querySelector(`[data-acard="${CSS.escape(oid)}"]`); const sd = {};
+    card.querySelectorAll('[data-ac]').forEach(el => { sd[el.dataset.k] = el.value.trim() });
+    const t = (window._ACORDAR_TR || []).find(x => x.id === sd.transporte_id);
+    if (t) { sd.transporte = t.nombre; sd.transporte_costo = t.costo_estimado || 0; sd.transporte_demora = t.demora || '' }
+    if (modo === 'pasar') { const falta = ['nombre', 'dni', 'telefono', 'localidad', 'provincia'].filter(k => !sd[k]); if (falta.length) return showToast('Faltan datos: ' + falta.join(', '), 'error') }
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/prep/acordar-pasar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_id: oid, shipping_data: modo === 'retira' ? null : sd, retira: modo === 'retira', pasar: modo !== 'guardar' }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      showToast(modo === 'guardar' ? 'Datos guardados' : 'Pasada a En preparación', 'success');
+      if (modo !== 'guardar') { card.remove(); const b = document.getElementById('prep-count-acordar'); if (b) { const n = document.querySelectorAll('[data-acard]').length; b.textContent = n; b.style.display = n ? '' : 'none' } }
+      else btn.disabled = false;
+    } catch (e) { btn.disabled = false; showToast(e.message || 'Error', 'error') }
   }
   async function loadParaCancelar() {
     const container = document.getElementById('prep-tab-content');
@@ -8342,8 +8391,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       const [salesRes, prepRes, claimsRes] = await Promise.all([
         fetch('/api/sales?date_from=' + PREP_ADVERT_CUTOFF + '&limit=200'),
         fetch('/api/prep/list'),
-        fetch('/api/prep/claims'),
-        fetch('/api/pedidos/info').then(r => r.ok ? r.json() : {}).then(j => { PEDINFO = j || {} }).catch(() => { PEDINFO = {} })
+        fetch('/api/prep/claims')
       ]);
       const sales = salesRes.ok ? await salesRes.json() : [];
       const preps = prepRes.ok ? await prepRes.json() : [];
@@ -8357,8 +8405,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       }
       const candidates = [];
       for (const o of preps) {
-        if (o.auto_finalizado || o.advertencia_resuelta) continue;
-        if (o.status !== 'in_prep' && o.status !== 'done') continue;   // ya en advertencia u otro
+        if (o.status !== 'in_prep' && o.status !== 'acordar_listo') continue;   // solo lo que todavía se está preparando
         if (String(o.date_created || '').slice(0, 10) < PREP_ADVERT_CUTOFF) continue;
         const ids = [o.order_id, ...(o.order_ids || [])].filter(v => v != null).map(String);
         let mlStatus = null;
@@ -8369,29 +8416,16 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         if (!cancelada && !reclamo) continue;
         candidates.push({ order_id: o.order_id, motivo: cancelada ? 'cancelado' : 'reclamo', ml_status: mlStatus || '' });
       }
-      if (candidates.length) {
-        try { await fetch('/api/prep/mark-advertencia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ items: candidates }) }); } catch (e) {}
-      }
-      // PARA CANCELAR: las que ML ya canceló/devolvió → Finalizadas automático.
-      const cancFin = [];
-      for (const o of preps) {
-        if (o.status !== 'para_cancelar') continue;
-        const ids = [o.order_id, ...(o.order_ids || [])].filter(v => v != null).map(String);
-        let mlStatus = null, refund = false;
-        for (const id of ids) { if (statusById[id] && !mlStatus) mlStatus = statusById[id]; if (refundedById[id]) refund = true; }
-        if (mlStatus === 'cancelled' || refund) cancFin.push(o.order_id); // cancelada O con el dinero devuelto
-      }
-      if (cancFin.length) {
-        try { await fetch('/api/prep/cancelar-finalizar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ order_ids: cancFin }) }); } catch (e) {}
-      }
+      // aviso en la tarjeta (no se mueve de pestaña); completo:true saca el aviso de las que ya no están canceladas
+      try { await fetch('/api/prep/alerta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ items: candidates, completo: true }) }); } catch (e) {}
     } catch (e) { /* silencioso */ }
     prepAdvertScanning = false;
     // Solo actualizamos el badge/aviso global. NO re-renderizamos solapas (eso interrumpía impresión y causaba bucle).
-    await refreshPrepAdvert();
-    await refreshPrepCancelarCount();
+    try { const r = await fetch('/api/prep/list?status=acordar_listo', { credentials: 'same-origin' }); const L = r.ok ? await r.json() : []; const b = document.getElementById('prep-count-acordar'); if (b) { b.textContent = L.length; b.style.display = L.length ? '' : 'none' } } catch (e) {}
   }
   let _prepAdvertPrev = 0;
   async function refreshPrepAdvert() {
+    { const b = document.getElementById('badge-prep-advert'); if (b) b.style.display = 'none'; const el = document.getElementById('prep-advert-banner'); if (el) el.remove(); return; }   // pestaña Advertencia eliminada
     // La Advertencia (badge + aviso) es SOLO para el admin. Los gestores no la ven.
     if (currentUser?.role !== 'admin') { const b = document.getElementById('badge-prep-advert'); if (b) b.style.display = 'none'; return; }
     try {
@@ -8740,7 +8774,6 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
               <button class="btn-preparar" onclick="finalizarDirecto('${saleKey}','dropshipping',this)" data-sale-json="${saleDataJson}" style="background:#8e44ad">🚚 Dropshipping</button>
               <button class="btn-preparar" onclick="finalizarDirecto('${saleKey}','puerta',this)" data-sale-json="${saleDataJson}" style="background:#16a085">🏠 Puerta</button>
               <button class="btn-preparar" onclick="finalizarDirecto('${saleKey}','finalizado',this)" data-sale-json="${saleDataJson}" style="background:#27ae60">✅ Finalizado</button>
-              <button class="btn-preparar" onclick="paraCancelar('${saleKey}', this)" data-sale-json="${saleDataJson}" style="background:#c0392b">🚫 Para cancelar</button>
             </div>
             <div class="sale-notes" style="margin-top:8px" id="prep-note-display-${firstOrderId}">
               <div style="font-size:13px;color:#bbb;padding:8px 10px;background:#f8f9fa;border-radius:6px">Cargando nota...</div>
@@ -9117,6 +9150,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
           <span title="Sucursal que prepara" style="font-size:11px;font-weight:700;color:#2d6a4f;background:#e7f6ee;border:1px solid #c3e8d4;border-radius:20px;padding:2px 9px">🏪 ${escapeHtml(order.sucursal || 'San Martin')}</span>
           <span id="prep-toggle-icon-${oid}" style="margin-left:auto;font-size:12px;color:#3483fa;font-weight:600">${expanded ? '▲ Contraer' : '▼ Ver detalle'}</span>
         </div>
+        ${order.alerta ? `<div style="margin:6px 0;padding:8px 12px;border-radius:8px;background:#fee2e2;border:2px solid #dc2626;color:#991b1b;font-weight:800;font-size:14px">${order.alerta.motivo === 'reclamo' ? '⚠️ RECLAMO ABIERTO: revisar antes de preparar' : '🚫 VENTA CANCELADA: no preparar'}${order.alerta.nota ? ' · ' + escapeHtml(order.alerta.nota) : ''}</div>` : ''}
         <div id="prep-body-${oid}" style="display:${expanded?'block':'none'}">
           ${can_manage ? `
             <div style="display:flex;gap:4px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
