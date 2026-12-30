@@ -19178,6 +19178,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!r.ok) { const t = await r.text(); throw new Error('ML ' + r.status + ': ' + t.slice(0, 200)) }
   }
   // Avanza el diálogo de una venta "acordar". Devuelve el estado para la clasificación.
+  function ppEnvioAPrep(key, datos, oid) {
+    try { const db = loadDB(); let n = 0; for (const p of db.prep_orders || []) if (!p.shipping_data && (prepKeys(p).includes(String(key)) || (oid && prepKeys(p).includes(String(oid))))) { p.shipping_data = Object.assign({}, datos, { transporte: 'Vía Cargo', observaciones: 'Transporte: Vía Cargo' }); n++ } if (n) saveDB(db) } catch (e) { }
+  }
   async function paAcordar(acc, token, v, d, hoja) {
     d.acordar = d.acordar || {}; d.config = d.config || {};
     const a = d.acordar[v.key] || (d.acordar[v.key] = { etapa: 'nuevo', enviados: [], recordatorios: 0 });
@@ -19212,7 +19215,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         if (a.etapa === 'esperando_datos') {
           const dd = Object.assign({}, a.datos || {}, paDatos(txt)); a.datos = dd;
           const faltan = PA_CAMPOS.map(x => x[0]).filter(k => !dd[k]);
-          if (!faltan.length) { a.etapa = 'envio_ok'; d.envio = d.envio || {}; d.envio[v.key] = { datos: dd, transporte: 'Vía Cargo', at: new Date().toISOString() }; await manda('gracias'); return a }
+          if (!faltan.length) { a.etapa = 'envio_ok'; d.envio = d.envio || {}; d.envio[v.key] = { datos: dd, transporte: 'Vía Cargo', at: new Date().toISOString() }; ppEnvioAPrep(v.key, dd, v.order_id); await manda('gracias'); return a }
           a.faltan = faltan; a.etapa = 'revisar'; a.motivo = 'Faltan datos de envío: ' + faltan.map(k => PA_NOMCAMPO[k]).join(', '); return a;
         }
       }
@@ -19311,7 +19314,19 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         } else { r.estado = 'cancelada'; r.motivo = v.status === 'cancelled' ? 'Cancelada' : 'Reclamo abierto' }
         out.push(r); continue;
       }
-      if (enPrep.has(v.key) || enPrep.has(String(v.order_id))) { r.estado = 'en_preparacion'; out.push(r); continue }
+      if (enPrep.has(v.key) || enPrep.has(String(v.order_id))) {
+        r.estado = 'en_preparacion';
+        // "acordar" que ya está en Preparación sin datos de envío: se le pregunta igual y los datos se cargan en la orden de preparación
+        if (v.shipping_type === 'agreement') {
+          const dbp = loadDB(); const po = (dbp.prep_orders || []).find(p => prepKeys(p).includes(String(v.key)) || prepKeys(p).includes(String(v.order_id)));
+          if (po && !po.shipping_data && po.status === 'in_prep') {
+            const tk0 = tokens[v.account_id]; const a = tk0 ? await paAcordar(acc, tk0, v, d, hoja) : { etapa: 'nuevo' };
+            if (a.etapa === 'envio_ok' && a.datos) ppEnvioAPrep(v.key, a.datos, v.order_id);
+            r.motivo = 'En preparación: ' + ({ esperando_opcion: 'esperando si retira o se envía', esperando_datos: 'esperando los datos de envío', retiro: 'retira en San Martín', envio_ok: 'datos de envío cargados', revisar: 'revisar los mensajes' }[a.etapa] || 'faltan datos de envío');
+          }
+        }
+        out.push(r); continue
+      }
       if (ord) {
         r.suc_auto = (ord.stock || []).some(x => x.sucursal === 'Rufino') ? 'Rufino' : 'San Martin';   // todo va a San Martín, salvo que algo salga del stock de Rufino (JORGE)
         r.comps = ord.items || []; const provs = [...new Set(r.comps.map(i => i.proveedor).filter(Boolean))];
