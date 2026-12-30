@@ -19422,6 +19422,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       items: ords.flatMap(x => (x.order_items || []).map(i => ({ id: i.item && i.item.id, title: i.item && i.item.title, sku: i.item && (i.item.seller_sku || i.item.seller_custom_field) || '', quantity: i.quantity, unit_price: i.unit_price }))),
       shipping_id: f.shipping && f.shipping.id ? String(f.shipping.id) : null, shipping_type: f.shipping && f.shipping.id ? 'drop_off' : 'agreement', total_amount: ords.reduce((a, x) => a + (x.total_amount || 0), 0), date_created: f.date_created };
   }
+  // prioridad en Preparación: Flex 1 · correo con etiqueta 2 · transporte/acordar (sin etiqueta) 3
+  const paPrio = t => /flex|self_service/i.test(String(t || '')) ? 1 : (!t || /agreement|acordar|custom|not_specified/i.test(String(t))) ? 3 : 2;
   async function paAPrep(keys, user) {
     const out = [];
     for (const key of keys || []) {
@@ -19435,7 +19437,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const now = new Date().toISOString();
       db.prep_orders.push({ order_id: String(sv.order_id), order_ids: sv.order_ids || [String(sv.order_id)], pack_id: sv.pack_id || null, account_id: sv.account_id, account_name: sv.account_name, seller_id: sv.seller_id,
         buyer_name: sv.buyer_name || '', buyer_id: String(sv.buyer_id || ''), sucursal: (o.stock || []).some(x => x.sucursal === 'Rufino') ? 'Rufino' : 'San Martin', items: sv.items || [], shipping_id: sv.shipping_id ? String(sv.shipping_id) : null, shipping_type: sv.shipping_type || 'drop_off',
-        total_amount: sv.total_amount || 0, date_created: sv.date_created || now, status: 'in_prep', finish_type: 'normal', priority: 3, notes: '', note_id: null, added_at: now, added_by: (user || '') + ' (al cargar la factura)', done_at: null, done_by: null,
+        total_amount: sv.total_amount || 0, date_created: sv.date_created || now, status: 'in_prep', finish_type: 'normal', priority: paPrio(sv.shipping_type), notes: '', note_id: null, added_at: now, added_by: (user || '') + ' (al cargar la factura)', done_at: null, done_by: null,
         shipping_data: e && e.datos ? Object.assign({}, e.datos, { transporte: e.transporte || 'Vía Cargo', observaciones: 'Transporte: ' + (e.transporte || 'Vía Cargo') }) : null, auto_factura: true });
       saveDB(db); out.push({ key, ok: true, cuenta: sv.account_name, venta: sv.order_id });
     }

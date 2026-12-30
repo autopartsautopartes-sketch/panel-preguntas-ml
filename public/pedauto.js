@@ -72,7 +72,7 @@
         for (const k of ks) {
           const s = SALES[k]; if (!s) { mal++; continue }
           let extra = {}; try { const e = await fetch('/api/pedauto/envio?key=' + encodeURIComponent(k)).then(r => r.json()); if (e && e.datos) extra.shipping_data = Object.assign({}, e.datos, { transporte: e.transporte || 'Vía Cargo', observaciones: 'Transporte: ' + (e.transporte || 'Vía Cargo') }) } catch (x) { }
-          const r = await fetch('/api/prep/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, s, { priority: 3, sucursal: suc === 'auto' ? (((DATA.ventas || []).find(x => x.key === k) || {}).suc_auto || 'San Martin') : suc, notes: '' }, extra)) });
+          const r = await fetch('/api/prep/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, s, { priority: /flex|self_service/i.test(String(s.shipping_type || '')) ? 1 : (!s.shipping_type || /agreement|acordar|custom|not_specified/i.test(String(s.shipping_type))) ? 3 : 2, sucursal: suc === 'auto' ? (((DATA.ventas || []).find(x => x.key === k) || {}).suc_auto || 'San Martin') : suc, notes: '' }, extra)) });
           r.ok ? ok++ : mal++;
         }
         toast(`${ok} venta(s) pasadas a Preparación` + (mal ? ` · ${mal} con error` : ''), mal ? 'error' : 'success'); cargar(box);
