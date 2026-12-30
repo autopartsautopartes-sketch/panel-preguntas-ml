@@ -18919,6 +18919,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const h = {}; for (const r of lotesLeer()) if (r.id) h[r.key] = r.id; sendJSON(res, 200, h);
   });
+  route('GET', '/api/pub/lote/errores', async (req, res) => {   // claves que dieron error y nunca se crearon (con el último error)
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const pref = String(new URL(req.url, 'http://x').searchParams.get('pref') || '');
+    const ok = new Set(), err = {}; for (const r of lotesLeer()) { if (!r.key || (pref && !String(r.key).startsWith(pref + '_'))) continue; if (r.id) ok.add(r.key); else err[r.key] = { cu: r.cu, cod: r.cod, error: String(r.error || '').slice(0, 700) } }
+    for (const k of ok) delete err[k]; sendJSON(res, 200, err);
+  });
   route('GET', '/api/pub/lote/resumen', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const L = lotesLeer(), o = {}; for (const r of L) { const k = (r.cu || '?') + (r.id ? ' ok' : ' error'); o[k] = (o[k] || 0) + 1 }

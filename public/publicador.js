@@ -35,7 +35,7 @@ window.PUBLICADOR = (() => {
       const nombre = (pref ? pref + '_' : '') + cu + '_' + String(l).padStart(3, '0'); let lote;
       try { lote = await (await fetch('/api/pub/lote?n=' + nombre)).json() } catch (e) { E.ultimo[cu] = 'no pude leer ' + nombre; continue }
       for (let i = 0; i < lote.length && !E.parar; i++) {
-        const key = nombre + '|' + i; if (E.hechos[key]) continue;
+        const key = nombre + '|' + i; if (E.hechos[key] || (E.errados[key] && !E.reintentar)) continue;
         const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);   // tope de Mercado Libre: 9.500 por cuenta por día (hora Argentina)
         if (E.diaTope !== hoy) { E.diaTope = hoy; E.hoy = await contarHoy(hoy) }
         while ((E.hoy[cu] || 0) >= TOPE && !E.parar) { E.ultimo[cu] = 'tope diario alcanzado (' + TOPE + '), espero al día siguiente'; await esperar(10 * 60e3);
@@ -52,6 +52,7 @@ window.PUBLICADOR = (() => {
     if (E.corriendo) return 'ya está corriendo';
     E.corriendo = true; E.parar = false; E.motivo = null; E.seguidos = 0; E.inicio = Date.now(); E.ok = {}; E.err = {};
     E.hechos = Object.assign(await (await fetch('/api/pub/lote/hechos')).json(), window.HECHOS_EXTRA || {});
+    E.errados = pref ? await (await fetch('/api/pub/lote/errores?pref=' + pref)).json() : {}; E.reintentar = !!window.PUB_REINTENTAR;
     const res = await (await fetch('/api/atributos/archivo?n=lotes_resumen' + (pref ? '_' + pref : ''))).json();
     const limpiar = setInterval(() => post('/api/pub/img/limpiar', { minutos: 12 }).then(j => E.disco = j).catch(() => { }), 2 * 60e3);
     await Promise.all((cuentas || Object.keys(res)).map(cu => cuenta(cu, res[cu], pref)));
