@@ -19523,6 +19523,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { console.error('[pprov] migrar', e.message) }
   }
   setTimeout(ppMigrar, 15000);
+  // códigos mal leídos del SKU ("12115/10I X1 CROMOSOL") en pedidos abiertos
+  setTimeout(() => { try {
+    const fx = c => { const m = String(c || '').match(/^(.*?)\s+X(\d+)(?:\s+[A-Za-z]+)*$/i); return m ? m[1].trim() : c };
+    const db = loadDB(); let n = 0; for (const o of db.sale_orders || []) if (o.type === 'pedido' && o.status === 'open') for (const i of o.items || []) { const c2 = fx(i.codigo); if (c2 !== i.codigo) { i.codigo = c2; n++ } }
+    if (n) saveDB(db); const d = paLoad(); let m = 0; for (const pp of d.pprov || []) for (const i of pp.items) { const c2 = fx(i.codigo); if (c2 !== i.codigo) { i.codigo = c2; m++ } } if (m) paSave(d);
+    if (n || m) console.log('[pedidos] códigos corregidos', n, m);
+  } catch (e) { } }, 20000);
   // "Volver a pedir" lo que el proveedor no entregó: arma un pedido nuevo solo con lo faltante
   route('POST', '/api/pedauto/repedir', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
