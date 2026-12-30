@@ -189,9 +189,13 @@ const esSinPrecio = nombre => /CROMOSOL|\bBBA\b/i.test(String(nombre || ''));
 async function pintarPedidos() {
   $('#lista').innerHTML = '<p class="gris">Cargando pedidos…</p>';
   try {
-    const j = await (await fetch('/api/pprov?estado=pendiente')).json(); const L = j.pedidos || [];
-    if (!L.length) { $('#lista').innerHTML = '<p class="gris" style="text-align:center;margin:30px 0">No hay pedidos esperando que el proveedor los entregue.</p>'; return }
-    $('#lista').innerHTML = L.map(p => `<div class="card" data-pp="${esc(p.id)}">
+    const [j, jf] = await Promise.all([fetch('/api/pprov?estado=pendiente').then(r => r.json()), fetch('/api/pedauto/faltantes').then(r => r.ok ? r.json() : { ventas: [] }).catch(() => ({ ventas: [] }))]); const L = j.pedidos || [], F = jf.ventas || [];
+    const falt = F.length ? `<div class="card" style="border-left:5px solid var(--rojo)"><h3 style="margin:0 0 6px">Faltantes: el proveedor no los entregó (${F.length})</h3><p class="gris" style="margin:0 0 8px">Volvé a pedirlos al mismo proveedor o reemplazalos por otro.</p>
+      ${F.map(v => `<div class="prod no" style="margin-bottom:8px"><div class="fila"><b>${esc(v.cuenta || '')} · venta ${esc(v.key)}</b><span class="gris">${esc((v.pedidos || []).join(', '))}</span></div>${v.titulo ? `<div class="gris">${esc(v.titulo)}</div>` : ''}
+        <div style="margin:4px 0">${v.faltan.map(f => `<b>${esc(f.codigo)}</b> ×${f.cantidad} · ${esc(f.proveedor)}`).join('<br>')}</div>
+        ${DATA.admin ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec" style="padding:7px 12px;font-size:13px" data-repedir="${esc(v.key)}">Volver a pedir al mismo proveedor</button><button class="btn sec" style="padding:7px 12px;font-size:13px" data-rz="${esc(v.key)}" data-rzc="${esc(v.faltan[0].codigo)}">Reemplazar por otro</button></div>` : ''}</div>`).join('')}</div>` : '';
+    if (!L.length) { $('#lista').innerHTML = falt + '<p class="gris" style="text-align:center;margin:30px 0">No hay pedidos esperando que el proveedor los entregue.</p>'; return }
+    $('#lista').innerHTML = falt + L.map(p => `<div class="card" data-pp="${esc(p.id)}">
       <div class="resumen"><span class="p">${esc(p.proveedor)} · ${esc(p.num)}</span><span class="gris">${fh(p.at)}</span></div>
       <div style="background:#eee;border-radius:99px;height:8px;margin:6px 0"><div style="width:${p.pct}%;background:${p.pct >= 100 ? 'var(--ok)' : 'var(--alerta)'};height:8px;border-radius:99px"></div></div>
       <p class="gris" style="margin:0 0 8px">Entregado ${p.entregado} de ${p.total} unidades (${p.pct}%) · ${p.docs.length} comprobante(s) cargado(s)${p.docs.length ? ': ' + esc(p.docs.map(x => (x.tipo === 'remito' ? 'remito ' : '') + (x.numero || 's/n')).join(', ')) : ''}</p>
@@ -355,6 +359,7 @@ async function reverificar(card, i) {
 }
 $('#lista').addEventListener('change', e => { if (e.target.dataset.c === 'codigo') { const card = e.target.closest('[data-card]'); if (card) reverificar(card, +e.target.dataset.i) } });
 document.addEventListener('click', e => {
+  const rp = e.target.closest('[data-repedir]'); if (rp) { rp.disabled = true; fetch('/api/pedauto/repedir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: [rp.dataset.repedir] }) }).then(r => r.json()).then(j => { toast(j.error || ('Pedido nuevo: ' + (j.pedidos || []).map(p => p.num).join(', ')), 6000); pintarPedidos() }); return }
   const rz = e.target.closest('[data-rz]'); if (rz) return REEMPLAZO.abrir(rz.dataset.rz, rz.dataset.rzc, () => { if (TAB === 'ped') pintarPedidos() });
   const c = e.target.closest('[data-cerrar]'); if (c) return cerrarPedido(c.dataset.cerrar, c);
   if (e.target.closest('[data-mas]')) { $('#pregunta').style.display = 'none'; toast('Cuando subas el otro comprobante, se suma a este pedido.', 6000) }

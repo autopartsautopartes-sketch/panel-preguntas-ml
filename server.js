@@ -19543,6 +19543,16 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const tit = ((o.sale || {}).items || []).map(i => i.title).filter(Boolean).join(' + ');
     sendJSON(res, 200, { key, cuenta: o.account_name, titulo: tit, items: o.items || [], stock: o.stock || [], historial: o.historial || [] });
   });
+  route('GET', '/api/pedauto/faltantes', async (req, res) => {   // ventas con productos que el proveedor no entregó (pedido cerrado con faltantes)
+    if (!paUser(req) && !(ffUser(req) || {}).puede) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const db = loadDB(); const d = paLoad();
+    const L = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && (o.items || []).some(i => i.faltante > 0)).map(o => {
+      const nums = Object.values(o.hechos || {}).map(h => h.num).filter(Boolean);
+      return { key: o.order_id, cuenta: o.account_name, titulo: ((o.sale || {}).items || []).map(i => i.title).join(' + '), pedidos: nums,
+        faltan: (o.items || []).filter(i => i.faltante > 0).map(i => ({ codigo: i.codigo, proveedor: i.proveedor, cantidad: i.faltante })), at: o.updated_at };
+    }).sort((a, b) => (b.at || 0) - (a.at || 0));
+    sendJSON(res, 200, { ventas: L });
+  });
   route('POST', '/api/pedauto/reemplazar', async (req, res) => {
     const sess = paUser(req) || ((ffUser(req) || {}).admin ? ffUser(req).s : null); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const key = String(b.key || ''); const db = loadDB(); const d = paLoad(); d.pprov = d.pprov || []; d.rojo = d.rojo || []; d.devol = d.devol || [];
@@ -19590,7 +19600,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   });
   // "Volver a pedir" lo que el proveedor no entregó: arma un pedido nuevo solo con lo faltante
   route('POST', '/api/pedauto/repedir', async (req, res) => {
-    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const sess = paUser(req) || ((ffUser(req) || {}).admin ? ffUser(req).s : null); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const keys = new Set((b.keys || []).map(String)); const db = loadDB(); const lineas = [];
     for (const o of db.sale_orders || []) if (o.type === 'pedido' && o.status === 'open' && keys.has(String(o.order_id))) for (const i of o.items || []) if (i.faltante > 0) { lineas.push({ o, codigo: i.codigo, cantidad: i.faltante, proveedor: i.proveedor }); i.repedido = (i.repedido || 0) + i.faltante; i.faltante = 0; o.updated_at = Date.now() }
     if (!lineas.length) return sendJSON(res, 400, { error: 'No hay faltantes para volver a pedir' });
