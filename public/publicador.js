@@ -29,10 +29,10 @@ window.PUBLICADOR = (() => {
     } catch (e) { r.error = String(e && e.message || e).slice(0, 300) }
     return r;
   }
-  async function cuenta(cu, nLotes) {
+  async function cuenta(cu, nLotes, pref) {
     E.ok[cu] = E.ok[cu] || 0; E.err[cu] = E.err[cu] || 0;
     for (let l = 0; l < nLotes && !E.parar; l++) {
-      const nombre = cu + '_' + String(l).padStart(3, '0'); let lote;
+      const nombre = (pref ? pref + '_' : '') + cu + '_' + String(l).padStart(3, '0'); let lote;
       try { lote = await (await fetch('/api/pub/lote?n=' + nombre)).json() } catch (e) { E.ultimo[cu] = 'no pude leer ' + nombre; continue }
       for (let i = 0; i < lote.length && !E.parar; i++) {
         const key = nombre + '|' + i; if (E.hechos[key]) continue;
@@ -48,13 +48,13 @@ window.PUBLICADOR = (() => {
     }
     E.ultimo[cu] = (E.ultimo[cu] || '') + ' | FIN';
   }
-  async function iniciar(cuentas) {
+  async function iniciar(cuentas, pref) {
     if (E.corriendo) return 'ya está corriendo';
     E.corriendo = true; E.parar = false; E.motivo = null; E.seguidos = 0; E.inicio = Date.now(); E.ok = {}; E.err = {};
     E.hechos = Object.assign(await (await fetch('/api/pub/lote/hechos')).json(), window.HECHOS_EXTRA || {});
-    const res = await (await fetch('/api/atributos/archivo?n=lotes_resumen')).json();
+    const res = await (await fetch('/api/atributos/archivo?n=lotes_resumen' + (pref ? '_' + pref : ''))).json();
     const limpiar = setInterval(() => post('/api/pub/img/limpiar', { minutos: 12 }).then(j => E.disco = j).catch(() => { }), 2 * 60e3);
-    await Promise.all((cuentas || Object.keys(res)).map(cu => cuenta(cu, res[cu])));
+    await Promise.all((cuentas || Object.keys(res)).map(cu => cuenta(cu, res[cu], pref)));
     clearInterval(limpiar); E.corriendo = false; return 'terminado';
   }
   function estado() { const min = E.inicio ? (Date.now() - E.inicio) / 60e3 : 0, tot = Object.values(E.ok).reduce((a, b) => a + b, 0);
