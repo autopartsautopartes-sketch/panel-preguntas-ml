@@ -19548,7 +19548,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const db = loadDB(); const d = paLoad();
     const L = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && (o.items || []).some(i => i.faltante > 0)).map(o => {
       const nums = Object.values(o.hechos || {}).map(h => h.num).filter(Boolean);
-      return { key: o.order_id, cuenta: o.account_name, titulo: ((o.sale || {}).items || []).map(i => i.title).join(' + '), pedidos: nums,
+      return { key: o.order_id, venta: String(((o.sale || {}).order_ids || [])[0] || (o.sale || {}).order_id || o.order_id), cuenta: o.account_name, titulo: ((o.sale || {}).items || []).map(i => i.title).join(' + '), pedidos: nums,
         faltan: (o.items || []).filter(i => i.faltante > 0).map(i => ({ codigo: i.codigo, proveedor: i.proveedor, cantidad: i.faltante })), at: o.updated_at };
     }).sort((a, b) => (b.at || 0) - (a.at || 0));
     sendJSON(res, 200, { ventas: L });
