@@ -195,7 +195,7 @@ async function pintarPedidos() {
       <div class="resumen"><span class="p">${esc(p.proveedor)} · ${esc(p.num)}</span><span class="gris">${fh(p.at)}</span></div>
       <div style="background:#eee;border-radius:99px;height:8px;margin:6px 0"><div style="width:${p.pct}%;background:${p.pct >= 100 ? 'var(--ok)' : 'var(--alerta)'};height:8px;border-radius:99px"></div></div>
       <p class="gris" style="margin:0 0 8px">Entregado ${p.entregado} de ${p.total} unidades (${p.pct}%) · ${p.docs.length} comprobante(s) cargado(s)${p.docs.length ? ': ' + esc(p.docs.map(x => (x.tipo === 'remito' ? 'remito ' : '') + (x.numero || 's/n')).join(', ')) : ''}</p>
-      <div class="prods">${p.items.map(i => { const ok = (i.entregado || 0) >= i.cantidad; return `<div class="prod ${ok ? '' : (i.entregado ? 'cor' : '')}" style="padding:8px 10px"><div class="fila"><b>${esc(i.codigo)}</b><span class="${ok ? 'ok' : 'gris'}">${ok ? '✓ ' : ''}${i.entregado || 0} / ${i.cantidad}</span></div><div class="gris">${esc(i.ventas.map(v => (v.cuenta || '') + ' ' + v.key).join(' · '))}</div></div>` }).join('')}</div>
+      <div class="prods">${p.items.map(i => { const ok = (i.entregado || 0) >= i.cantidad; return `<div class="prod ${ok ? '' : (i.entregado ? 'cor' : '')}" style="padding:8px 10px"><div class="fila"><b>${esc(i.codigo)}</b><span class="${ok ? 'ok' : 'gris'}">${ok ? '✓ ' : ''}${i.entregado || 0} / ${i.cantidad}</span></div><div class="gris">${esc(i.ventas.map(v => (v.cuenta || '') + ' ' + v.key).join(' · '))}</div>${!ok ? `<div style="margin-top:6px">${i.ventas.map(v => `<button class="btn sec" style="padding:6px 10px;font-size:13px;margin:2px 4px 0 0" data-rz="${esc(v.key)}" data-rzc="${esc(i.codigo)}">No vino: reemplazar${i.ventas.length > 1 ? ' (' + esc(v.cuenta || '') + ' ' + esc(v.key) + ')' : ''}</button>`).join('')}</div>` : ''}</div>` }).join('')}</div>
       ${DATA.admin ? `<div class="acciones"><button class="btn" data-cerrar="${esc(p.id)}">No falta ningún comprobante: cerrar y avisar lo que faltó</button></div>` : ''}</div>`).join('');
   } catch (e) { $('#lista').innerHTML = '<div class="card aviso mal">No se pudieron cargar los pedidos</div>' }
 }
@@ -355,6 +355,7 @@ async function reverificar(card, i) {
 }
 $('#lista').addEventListener('change', e => { if (e.target.dataset.c === 'codigo') { const card = e.target.closest('[data-card]'); if (card) reverificar(card, +e.target.dataset.i) } });
 document.addEventListener('click', e => {
+  const rz = e.target.closest('[data-rz]'); if (rz) return REEMPLAZO.abrir(rz.dataset.rz, rz.dataset.rzc, () => { if (TAB === 'ped') pintarPedidos() });
   const c = e.target.closest('[data-cerrar]'); if (c) return cerrarPedido(c.dataset.cerrar, c);
   if (e.target.closest('[data-mas]')) { $('#pregunta').style.display = 'none'; toast('Cuando subas el otro comprobante, se suma a este pedido.', 6000) }
 });
@@ -370,5 +371,6 @@ $('#lista').addEventListener('input', e => {
 fetch('/api/me').then(r => r.ok ? r.json() : null).then(u => { if (!u) { location.href = '/?next=' + encodeURIComponent('/facturas'); return } $('#cuenta').textContent = u.username || ''; }).catch(() => { });
 cargar();
 </script>
+<script src="/reemplazo.js?v=1"></script>
 </body>
 </html>

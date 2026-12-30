@@ -19534,6 +19534,60 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (n) saveDB(db); const d = paLoad(); let m = 0; for (const pp of d.pprov || []) for (const i of pp.items) { const c2 = fx(i.codigo); if (c2 !== i.codigo) { i.codigo = c2; m++ } } if (m) paSave(d);
     if (n || m) console.log('[pedidos] códigos corregidos', n, m);
   } catch (e) { } }, 20000);
+  // Reemplazar un producto que no vino: se saca del pedido, se decide qué hacer con lo que lo acompañaba y se piden los reemplazos.
+  // body: { key, quitar:[{codigo, proveedor}], acomp:[{codigo, proveedor, fuente:'stock'|'prov', accion:'usar'|'stock'|'devolucion', ubicacion}], nuevos:[{codigo, proveedor, cantidad}] }
+  route('GET', '/api/pedauto/venta', async (req, res) => {
+    if (!paUser(req) && !(ffUser(req) || {}).puede) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const key = String(new URL(req.url, 'http://x').searchParams.get('key') || ''); const db = loadDB();
+    const o = (db.sale_orders || []).find(x => x.type === 'pedido' && x.status === 'open' && String(x.order_id) === key); if (!o) return sendJSON(res, 404, { error: 'No hay pedido abierto para esa venta' });
+    const tit = ((o.sale || {}).items || []).map(i => i.title).filter(Boolean).join(' + ');
+    sendJSON(res, 200, { key, cuenta: o.account_name, titulo: tit, items: o.items || [], stock: o.stock || [], historial: o.historial || [] });
+  });
+  route('POST', '/api/pedauto/reemplazar', async (req, res) => {
+    const sess = paUser(req) || ((ffUser(req) || {}).admin ? ffUser(req).s : null); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const key = String(b.key || ''); const db = loadDB(); const d = paLoad(); d.pprov = d.pprov || []; d.rojo = d.rojo || []; d.devol = d.devol || [];
+    const o = (db.sale_orders || []).find(x => x.type === 'pedido' && x.status === 'open' && String(x.order_id) === key); if (!o) return sendJSON(res, 404, { error: 'No hay pedido abierto para esa venta' });
+    const N = c => ppNorm(c); const hist = { at: new Date().toISOString(), por: sess.username, quitados: [], acomp: [], nuevos: [] };
+    const sacarDePprov = (it) => {   // descuenta del pedido al proveedor lo que todavía no vino
+      const P = String(it.proveedor || '').toUpperCase(); const pid = ((o.hechos || {})[P] || {}).pprov; const pp = d.pprov.find(x => x.id === pid); if (!pp) return;
+      const pi = pp.items.find(x => N(x.codigo) === N(it.codigo)); if (!pi) return;
+      const falta = Math.max(0, Number(it.cantidad || 0) - Number(it.recibido || 0)); pi.cantidad = Math.max(pi.entregado || 0, pi.cantidad - falta);
+      pi.ventas = pi.ventas.filter(v => String(v.key) !== key || (v.cantidad -= falta) > 0); pp.historial = pp.historial || []; pp.historial.push({ at: hist.at, por: sess.username, venta: key, quitado: it.codigo, cantidad: falta });
+      pp.items = pp.items.filter(x => x.cantidad > 0);
+      if (pp.estado === 'pendiente' && pp.items.every(x => (x.entregado || 0) >= x.cantidad)) { pp.estado = 'completo'; pp.cerrado = hist.at }
+    };
+    for (const q of b.quitar || []) {
+      const i = (o.items || []).findIndex(x => N(x.codigo) === N(q.codigo) && String(x.proveedor || '').toUpperCase() === String(q.proveedor || '').toUpperCase()); if (i < 0) continue;
+      const it = o.items[i]; sacarDePprov(it); o.items.splice(i, 1); hist.quitados.push({ codigo: it.codigo, proveedor: it.proveedor, cantidad: it.cantidad });
+    }
+    for (const a of b.acomp || []) {
+      if (a.accion === 'usar') { hist.acomp.push({ codigo: a.codigo, accion: 'usar' }); continue }
+      if (a.fuente === 'stock') {
+        const i = (o.stock || []).findIndex(x => N(x.codigo) === N(a.codigo)); if (i < 0) continue; const st = o.stock.splice(i, 1)[0];
+        const r = d.rojo.find(x => x.venta === key && N(x.codigo) === N(st.codigo) && x.estado !== 'liberado');
+        if (r && r.estado === 'pendiente') d.rojo.splice(d.rojo.indexOf(r), 1);   // todavía no se había pintado: queda libre
+        else if (r) { r.estado = 'despintar'; r.motivo = 'Reemplazo en venta ' + key }   // ya estaba en rojo: hay que sacarle el rojo en el Excel
+        hist.acomp.push({ codigo: st.codigo, accion: 'vuelve a stock', despintar: !!(r && r.estado === 'despintar') });
+      } else {
+        const i = (o.items || []).findIndex(x => N(x.codigo) === N(a.codigo)); if (i < 0) continue; const it = o.items.splice(i, 1)[0];
+        const vino = Number(it.recibido || 0); if (vino < Number(it.cantidad || 0)) sacarDePprov(it);
+        if (vino > 0) d.devol.push({ id: key, reemplazo: true, cuenta: o.account_name, order_id: key, titulo: 'Reemplazo: sobra ' + it.codigo, items: [{ codigo: it.codigo, cantidad: vino, proveedor: it.proveedor }], motivo: 'Se reemplazó el producto de la venta ' + key, creado: hist.at,
+          estado: a.accion === 'stock' ? 'a_stock' : 'a_devolver', ubicacion: a.accion === 'stock' ? String(a.ubicacion || '').slice(0, 120) : '', por: sess.username });
+        hist.acomp.push({ codigo: it.codigo, accion: vino ? (a.accion === 'stock' ? 'a stock' : 'a devolución') : 'se cancela (no había venido)' });
+      }
+    }
+    const lineas = [];
+    for (const n of b.nuevos || []) {
+      const codigo = String(n.codigo || '').trim().toUpperCase(), proveedor = PA_PROV[String(n.proveedor || '').trim().toUpperCase()] || String(n.proveedor || '').trim().toUpperCase(), cantidad = Math.max(1, parseInt(n.cantidad) || 1);
+      if (!codigo || !proveedor) continue; o.items.push({ codigo, cantidad, proveedor, recibido: 0, reemplazo: true }); lineas.push({ o, codigo, cantidad, proveedor }); hist.nuevos.push({ codigo, proveedor, cantidad });
+    }
+    if (!hist.quitados.length && !hist.nuevos.length && !hist.acomp.length) return sendJSON(res, 400, { error: 'No hay cambios' });
+    paSave(d);
+    const creados = lineas.length ? ppCrear(lineas, sess.username) : [];
+    o.historial = o.historial || []; o.historial.push(hist); o.updated_at = Date.now();
+    if (!o.items.length && !(o.stock || []).length) { o.status = 'closed'; o.cierre = 'reemplazo sin productos'; o.closed_at = Date.now() }
+    saveDB(db); sendJSON(res, 200, { ok: true, pedidos: creados, cambios: hist });
+  });
   // "Volver a pedir" lo que el proveedor no entregó: arma un pedido nuevo solo con lo faltante
   route('POST', '/api/pedauto/repedir', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
@@ -19618,7 +19672,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pedauto/rojo', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const d = paLoad(); const it = (d.rojo || []).find(x => x.id === String(b.id)); if (!it) return sendJSON(res, 404, { error: 'No está' });
-    it.estado = b.deshacer ? 'pendiente' : 'marcado'; it.marcado_por = sess.username; it.marcado = new Date().toISOString(); paSave(d); sendJSON(res, 200, { ok: true });
+    if (b.despintado) { it.estado = 'liberado'; it.liberado_por = sess.username; it.liberado = new Date().toISOString() } else { it.estado = b.deshacer ? 'pendiente' : 'marcado'; it.marcado_por = sess.username; it.marcado = new Date().toISOString() }
+    paSave(d); sendJSON(res, 200, { ok: true });
   });
   route('GET', '/api/pedauto/debug', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
@@ -19671,7 +19726,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (acc === 'devolver') it.estado = 'a_devolver'; else if (acc === 'devuelto') it.estado = 'devuelto'; else if (acc === 'stock') { it.estado = 'a_stock'; it.ubicacion = String(b.ubicacion || '').slice(0, 120) } else return sendJSON(res, 400, { error: 'Acción inválida' });
     it.nota = String(b.nota || it.nota || '').slice(0, 300); it.por = sess.username; it.at = new Date().toISOString();
     // la venta deja de figurar en pedidos abiertos
-    try { const db = loadDB(); for (const o of db.sale_orders || []) if (o.type === 'pedido' && String(o.order_id) === it.id && o.status === 'open') { o.status = 'closed'; o.closed_at = Date.now(); o.cierre = 'devolucion:' + it.estado } saveDB(db) } catch (e) { }
+    if (!it.reemplazo) try { const db = loadDB(); for (const o of db.sale_orders || []) if (o.type === 'pedido' && String(o.order_id) === it.id && o.status === 'open') { o.status = 'closed'; o.closed_at = Date.now(); o.cierre = 'devolucion:' + it.estado } saveDB(db) } catch (e) { }
     paSave(d); sendJSON(res, 200, { ok: true });
   });
   // ==================== FACTURAS POR FOTO ====================
