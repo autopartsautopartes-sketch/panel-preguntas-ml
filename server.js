@@ -19830,7 +19830,7 @@ ${provs}` });
     const c = ffUser(req); if (!c || !c.puede) return sendJSON(res, 403, { error: 'Sin permiso' });
     const f = String(new URL(req.url, 'http://x').searchParams.get('f') || '').replace(/[^A-Za-z0-9_.]/g, '');
     const it = ffLoad().items.find(x => (x.fotos || []).includes(f));
-    if (!it || (!c.admin && it.usuario !== c.s.username)) return sendJSON(res, 404, { error: 'No está' });
+    if (!it) return sendJSON(res, 404, { error: 'No está' });
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' }); res.end(fs.readFileSync(path.join(FF_DIR, f)));
   });
   route('POST', '/api/ffoto/releer', async (req, res) => {
