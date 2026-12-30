@@ -19332,6 +19332,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const ord = ordDe(v.key);
       const cancel = v.status === 'cancelled' || reclamos.has(String(v.order_id)) || (v.order_ids || []).some(x => reclamos.has(String(x)));
       if (cancel) {
+        d.cancel = d.cancel || {}; if (!d.cancel[v.key]) d.cancel[v.key] = Date.now();
+        if (ord && v.status === 'cancelled' && !(ord.items || []).some(i => Number(i.recibido || 0) > 0) && !(ord.stock || []).length) {
+          // cancelada y no llegó nada: se cancela el pedido de esa venta (sale de faltantes y de lo que se espera del proveedor)
+          try { ppCancelarVenta(ord, d, 'venta cancelada') } catch (e) { }
+          r.estado = 'cancelada'; r.motivo = 'Cancelada: se sacó del pedido al proveedor (no había llegado nada)'; out.push(r); continue;
+        }
         if (ord) {
           r.estado = 'devolver'; r.motivo = v.status === 'cancelled' ? 'Venta cancelada con pedido ya armado/hecho' : 'Reclamo abierto con pedido ya armado/hecho';
           if (!d.avisados[v.key]) {
@@ -19546,7 +19552,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('GET', '/api/pedauto/faltantes', async (req, res) => {   // ventas con productos que el proveedor no entregó (pedido cerrado con faltantes)
     if (!paUser(req) && !(ffUser(req) || {}).puede) return sendJSON(res, 403, { error: 'Sin permiso' });
     const db = loadDB(); const d = paLoad();
-    const L = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && (o.items || []).some(i => i.faltante > 0)).map(o => {
+    const L = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && !(d.cancel || {})[o.order_id] && (o.items || []).some(i => i.faltante > 0)).map(o => {
       const nums = Object.values(o.hechos || {}).map(h => h.num).filter(Boolean);
       return { key: o.order_id, venta: String(((o.sale || {}).order_ids || [])[0] || (o.sale || {}).order_id || o.order_id), cuenta: o.account_name, titulo: ((o.sale || {}).items || []).map(i => i.title).join(' + '), pedidos: nums,
         faltan: (o.items || []).filter(i => i.faltante > 0).map(i => ({ codigo: i.codigo, proveedor: i.proveedor, cantidad: i.faltante })), at: o.updated_at };
@@ -19606,8 +19612,19 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!lineas.length) return sendJSON(res, 400, { error: 'No hay faltantes para volver a pedir' });
     const creados = ppCrear(lineas, sess.username); saveDB(db); sendJSON(res, 200, { ok: true, pedidos: creados });
   });
+  function ppCancelarVenta(ord, d, motivo) {   // saca la venta de los pedidos a proveedores pendientes y cierra su pedido
+    d.pprov = d.pprov || [];
+    for (const i of ord.items || []) {
+      const P = String(i.proveedor || '').toUpperCase(); const pp = d.pprov.find(x => x.id === ((ord.hechos || {})[P] || {}).pprov); if (!pp) continue;
+      const pi = pp.items.find(x => ppNorm(x.codigo) === ppNorm(i.codigo)); if (!pi) continue;
+      const q = Math.max(0, Number(i.cantidad || 0) - Number(i.recibido || 0)); pi.cantidad = Math.max(pi.entregado || 0, pi.cantidad - q); pi.ventas = (pi.ventas || []).filter(v => String(v.key) !== String(ord.order_id));
+      pp.items = pp.items.filter(x => x.cantidad > 0); if (pp.faltan) pp.faltan = pp.faltan.filter(f => ppNorm(f.codigo) !== ppNorm(i.codigo) || (pp.items.find(x => ppNorm(x.codigo) === ppNorm(f.codigo)) || {}).cantidad > (pp.items.find(x => ppNorm(x.codigo) === ppNorm(f.codigo)) || {}).entregado);
+      if (pp.estado === 'pendiente' && pp.items.every(x => (x.entregado || 0) >= x.cantidad)) { pp.estado = 'completo'; pp.cerrado = new Date().toISOString() }
+    }
+    const db = loadDB(); const o = (db.sale_orders || []).find(x => x.id === ord.id); if (o) { o.status = 'closed'; o.cierre = motivo; o.closed_at = Date.now(); saveDB(db) }
+  }
   // ---- Pedidos a proveedores (uno por proveedor y por armado) ----
-  const ppNorm = c => String(c || '').toUpperCase().replace(/[\s.\-\/]/g, '');
+  const ppNorm = c => String(c || '').toUpperCase().replace(/^OFF_/, '').replace(/[\s.\-\/]/g, '');
   function ppResumen(pp) { const tot = pp.items.reduce((a, i) => a + i.cantidad, 0), ent = pp.items.reduce((a, i) => a + Math.min(i.cantidad, i.entregado || 0), 0); return { ...pp, total: tot, entregado: ent, pct: tot ? Math.round(ent / tot * 100) : 0 } }
   route('GET', '/api/pprov', async (req, res) => {
     if (!paUser(req) && !(ffUser(req) || {}).puede) return sendJSON(res, 403, { error: 'Sin permiso' });
@@ -19766,7 +19783,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // aplicar=false: solo muestra qué ventas quedarían recibidas.
   function ffCruzarPedidos(provNombre, items, facturaId, aplicar) {
     const db = loadDB(); const P = String(provNombre || '').toUpperCase().replace(/\s+/g, '');
-    const norm = c => String(c || '').toUpperCase().replace(/\s+/g, '');
+    const norm = c => String(c || '').toUpperCase().replace(/^OFF_/, '').replace(/\s+/g, '');
     const ords = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && (o.items || []).some(i => String(i.proveedor || '').toUpperCase().replace(/\s+/g, '') === P)).sort((a, b) => (a.created_at || 0) - (b.created_at || 0));
     const quedan = {}; for (const it of items || []) { const k = norm(it.codigo); if (k) quedan[k] = (quedan[k] || 0) + (Number(it.cantidad) || 0) }
     const ventas = [], sobran = [];
