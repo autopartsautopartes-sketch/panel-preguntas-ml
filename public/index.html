@@ -8488,6 +8488,12 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   // Diálogo (modal) para Mensajes/Preguntas: abre el panel embebido en un iframe, sin nueva pestaña.
   // Bloque "Qué preparar": lo que armó el pedido automático (pedido al proveedor / factura / estante de stock)
   let PEDINFO = {};
+  // Completa los recuadros "Qué preparar" aunque la info llegue después de dibujar las tarjetas
+  async function llenarPedSlots() {
+    const slots = document.querySelectorAll('.pedinfo-slot'); if (!slots.length) return;
+    try { const r = await fetch('/api/pedidos/info', { cache: 'no-store' }); if (r.ok) PEDINFO = await r.json() || {} } catch (e) { }
+    document.querySelectorAll('.pedinfo-slot').forEach(el => { const k = String(el.dataset.k || '').split(',').find(x => PEDINFO[x]); el.innerHTML = k ? pedidoHtml(PEDINFO[k]) : '' });
+  }
   function pedidoHtml(pi) {
     if (!pi) return '';
     const f = t => t ? new Date(t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
@@ -8713,7 +8719,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
                 </div>
               </div>
             `).join('')}
-            ${pedidoHtml(PEDINFO[String(sale.pack_id || '')] || PEDINFO[String(sale.order_id)] || PEDINFO[String((sale.order_ids || [])[0] || '')])}
+            <div class="pedinfo-slot" data-k="${escapeHtml([sale.pack_id, sale.order_id, (sale.order_ids || [])[0]].filter(Boolean).join(','))}">${pedidoHtml(PEDINFO[String(sale.pack_id || '')] || PEDINFO[String(sale.order_id)] || PEDINFO[String((sale.order_ids || [])[0] || '')])}</div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:12px;flex-wrap:wrap">
               <div class="sale-actions" style="margin-top:0">
                 ${sale.shipping_id ? `<button class="btn-print" onclick="printLabel(${sale.shipping_id}, ${sale.account_id})">🖨️ Etiqueta</button>` : ''}
@@ -8742,7 +8748,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
           </div>
         `;
       }
-      listEl.innerHTML = salesHtml;
+      listEl.innerHTML = salesHtml; llenarPedSlots();
       fetchPrepNotes(pendingSales);
     } catch(e) {
       const listEl = document.getElementById('sinPreparar-list');

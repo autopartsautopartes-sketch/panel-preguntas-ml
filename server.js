@@ -19432,6 +19432,33 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     paSave(d); return creados;
   }
+  // Pedidos viejos (armados antes de que existieran los pedidos por proveedor): se agrupan por proveedor y por hora en que se marcó/armó
+  function ppMigrar() {
+    try {
+      const db = loadDB(); const d = paLoad(); d.pprov = d.pprov || []; const grupos = {};
+      for (const o of db.sale_orders || []) {
+        if (o.type !== 'pedido' || o.status !== 'open' || (o.created_at || 0) < Date.now() - 30 * 864e5) continue;
+        for (const i of o.items || []) {
+          const P = String(i.proveedor || '').toUpperCase(); if (!P) continue; o.hechos = o.hechos || {};
+          if (o.hechos[P] && o.hechos[P].pprov) continue;
+          const t = (o.hechos[P] && o.hechos[P].at) || new Date(o.created_at || Date.now()).toISOString();
+          const g = P + '|' + t.slice(0, 16); (grupos[g] = grupos[g] || { P, at: t, por: (o.hechos[P] && o.hechos[P].por) || o.armado_por || '', l: [] }).l.push({ o, i });
+        }
+      }
+      let n = 0;
+      for (const g of Object.values(grupos)) {
+        const items = {};
+        for (const { o, i } of g.l) { const k = String(i.codigo).trim().toUpperCase(); const it = items[k] || (items[k] = { codigo: i.codigo, cantidad: 0, entregado: 0, ventas: [] }); it.cantidad += Number(i.cantidad || 0); it.entregado += Math.min(Number(i.cantidad || 0), Number(i.recibido || 0)); it.ventas.push({ key: o.order_id, cuenta: o.account_name, cantidad: Number(i.cantidad || 0) }) }
+        const num = g.P + '-' + new Date(Date.parse(g.at) - 3 * 3600e3).toISOString().slice(2, 16).replace(/[-:]/g, '').replace('T', '-');
+        const L = Object.values(items); const completo = L.every(i => i.entregado >= i.cantidad);
+        const pp = { id: crypto.randomUUID(), num, proveedor: g.P, at: g.at, por: g.por, estado: completo ? 'completo' : 'pendiente', items: L, docs: [], migrado: true };
+        d.pprov.push(pp); n++;
+        for (const { o } of g.l) { o.hechos[g.P] = Object.assign({}, o.hechos[g.P] || { at: g.at, por: g.por }, { pprov: pp.id, num }) }
+      }
+      if (n) { paSave(d); saveDB(db); console.log('[pprov] migrados', n, 'pedidos viejos') }
+    } catch (e) { console.error('[pprov] migrar', e.message) }
+  }
+  setTimeout(ppMigrar, 15000);
   // "Volver a pedir" lo que el proveedor no entregó: arma un pedido nuevo solo con lo faltante
   route('POST', '/api/pedauto/repedir', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
