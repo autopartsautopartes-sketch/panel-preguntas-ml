@@ -19553,8 +19553,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!paUser(req) && !(ffUser(req) || {}).puede) return sendJSON(res, 403, { error: 'Sin permiso' });
     const db = loadDB(); const d = paLoad();
     const L = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && !(d.cancel || {})[o.order_id] && (o.items || []).some(i => i.faltante > 0)).map(o => {
-      const nums = Object.values(o.hechos || {}).map(h => h.num).filter(Boolean);
-      return { key: o.order_id, venta: String(((o.sale || {}).order_ids || [])[0] || (o.sale || {}).order_id || o.order_id), cuenta: o.account_name, titulo: ((o.sale || {}).items || []).map(i => i.title).join(' + '), pedidos: nums,
+      const nums = Object.values(o.hechos || {}).map(h => h.num).filter(Boolean); const pids = Object.values(o.hechos || {}).map(h => h.pprov).filter(Boolean);
+      return { key: o.order_id, venta: String(((o.sale || {}).order_ids || [])[0] || (o.sale || {}).order_id || o.order_id), cuenta: o.account_name, titulo: ((o.sale || {}).items || []).map(i => i.title).join(' + '), pedidos: nums, pprov: pids,
         faltan: (o.items || []).filter(i => i.faltante > 0).map(i => ({ codigo: i.codigo, proveedor: i.proveedor, cantidad: i.faltante })), at: o.updated_at };
     }).sort((a, b) => (b.at || 0) - (a.at || 0));
     sendJSON(res, 200, { ventas: L });
@@ -19649,7 +19649,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const t = Math.min(falta, quedan[k]); quedan[k] -= t; const u = usados[pp.id] || (usados[pp.id] = { id: pp.id, num: pp.num, at: pp.at, unidades: 0, codigos: [] }); u.unidades += t; u.codigos.push({ codigo: i.codigo, cantidad: t });
       if (aplicar) i.entregado = (i.entregado || 0) + t;
     }
-    const pedidos = Object.values(usados).map(u => { const pp = L.find(p => p.id === u.id); const tot = pp.items.reduce((a, i) => a + i.cantidad, 0); const ent = pp.items.reduce((a, i) => a + Math.min(i.cantidad, (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)), 0); return { ...u, pct_doc: totDoc ? Math.round(u.unidades / totDoc * 100) : 0, pct_pedido: tot ? Math.round(ent / tot * 100) : 0, faltan: pp.items.filter(i => i.cantidad > (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)).map(i => ({ codigo: i.codigo, cantidad: i.cantidad - (i.entregado || 0) - (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0) })) } });
+    const pedidos = Object.values(usados).map(u => { const pp = L.find(p => p.id === u.id); const tot = pp.items.reduce((a, i) => a + i.cantidad, 0); const ent = pp.items.reduce((a, i) => a + Math.min(i.cantidad, (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)), 0); return { ...u, parte: tot ? Math.round(u.unidades / tot * 100) : 0, pct_doc: totDoc ? Math.round(u.unidades / totDoc * 100) : 0, pct_pedido: tot ? Math.round(ent / tot * 100) : 0, faltan: pp.items.filter(i => i.cantidad > (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)).map(i => ({ codigo: i.codigo, cantidad: i.cantidad - (i.entregado || 0) - (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0) })) } });
     const sobran = Object.entries(quedan).filter(([, n]) => n > 0).map(([k, cantidad]) => ({ codigo: orig[k] || k, cantidad }));
     const pct = totDoc ? Math.round((totDoc - sobran.reduce((a, x) => a + x.cantidad, 0)) / totDoc * 100) : 0;
     if (aplicar && pedidos.length) { for (const u of pedidos) { const pp = L.find(p => p.id === u.id); pp.docs.push({ ...doc, codigos: u.codigos }); if (pp.items.every(i => (i.entregado || 0) >= i.cantidad)) { pp.estado = 'completo'; pp.cerrado = new Date().toISOString(); u.completo = true } } paSave(d) }
@@ -19677,6 +19677,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     return { faltan: [] };
   }
+  route('POST', '/api/pprov/reabrir', async (req, res) => {   // se cerró por error: vuelve a "pendiente" y sus ventas salen de Faltantes
+    const c = ffUser(req); const sess = paUser(req); if (!(c && c.admin) && !sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const d = paLoad(); const pp = (d.pprov || []).find(p => p.id === String(b.id || '') || p.num === String(b.num || '')); if (!pp) return sendJSON(res, 404, { error: 'No está el pedido' });
+    pp.estado = 'pendiente'; pp.reabierto = new Date().toISOString(); pp.reabierto_por = (sess || c.s).username; delete pp.cerrado; delete pp.faltan; paSave(d);
+    const db = loadDB(); let n = 0;
+    for (const o of db.sale_orders || []) if (o.type === 'pedido' && o.status === 'open' && ((o.hechos || {})[pp.proveedor] || {}).pprov === pp.id) for (const i of o.items || []) if (i.faltante > 0 && String(i.proveedor || '').toUpperCase() === pp.proveedor) { i.faltante = 0; n++ }
+    saveDB(db); sendJSON(res, 200, { ok: true, ventas: n });
+  });
   route('POST', '/api/pprov/cerrar', async (req, res) => {
     const c = ffUser(req); const sess = paUser(req); if (!(c && c.admin) && !sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req);

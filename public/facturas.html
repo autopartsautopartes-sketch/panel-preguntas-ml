@@ -193,7 +193,7 @@ async function pintarPedidos() {
     const falt = F.length ? `<div class="card" style="border-left:5px solid var(--rojo)"><h3 style="margin:0 0 6px">Faltantes: el proveedor no los entregó (${F.length})</h3><p class="gris" style="margin:0 0 8px">Volvé a pedirlos al mismo proveedor o reemplazalos por otro.</p>
       ${F.map(v => `<div class="prod no" style="margin-bottom:8px"><div class="fila"><b>${esc(v.cuenta || '')} · venta ${esc(v.venta || v.key)}</b><span class="gris">${esc((v.pedidos || []).join(', '))}</span></div>${v.titulo ? `<div class="gris">${esc(v.titulo)}</div>` : ''}
         <div style="margin:4px 0">${v.faltan.map(f => `<b>${esc(f.codigo)}</b> ×${f.cantidad} · ${esc(f.proveedor)}`).join('<br>')}</div>
-        ${DATA.admin ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec" style="padding:7px 12px;font-size:13px" data-repedir="${esc(v.key)}">Volver a pedir al mismo proveedor</button><button class="btn sec" style="padding:7px 12px;font-size:13px" data-rz="${esc(v.key)}" data-rzc="${esc(v.faltan[0].codigo)}">Reemplazar por otro</button></div>` : ''}</div>`).join('')}</div>` : '';
+        ${DATA.admin ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sec" style="padding:7px 12px;font-size:13px" data-repedir="${esc(v.key)}">Volver a pedir al mismo proveedor</button><button class="btn sec" style="padding:7px 12px;font-size:13px" data-rz="${esc(v.key)}" data-rzc="${esc(v.faltan[0].codigo)}">Reemplazar por otro</button>${(v.pprov || []).map((id, n) => `<button class="btn sec" style="padding:7px 12px;font-size:13px" data-reabrir="${esc(id)}">Reabrir ${esc((v.pedidos || [])[n] || 'pedido')} (todavía no se retiró)</button>`).join('')}</div>` : ''}</div>`).join('')}</div>` : '';
     if (!L.length) { $('#lista').innerHTML = falt + '<p class="gris" style="text-align:center;margin:30px 0">No hay pedidos esperando que el proveedor los entregue.</p>'; return }
     $('#lista').innerHTML = falt + L.map(p => `<div class="card" data-pp="${esc(p.id)}">
       <div class="resumen"><span class="p">${esc(p.proveedor)} · ${esc(p.num)}</span><span class="gris">${fh(p.at)}</span></div>
@@ -218,7 +218,7 @@ function pprovHtml(pv, prov) {
   return `<div class="cruce" style="background:#f0fdf4;color:#14532d"><b>Pedido detectado (${pv.pct}% de este comprobante coincide):</b><ul>${pv.pedidos.map(p => `<li><b>${esc(p.num)}</b> del ${fh(p.at)} · ${p.unidades} unidad(es) · con esto queda al ${p.pct_pedido}%${p.faltan.length ? `<br><span style="color:#92400e">Todavía faltan: ${esc(p.faltan.map(f => f.codigo + ' ×' + f.cantidad).join(', '))}</span>` : ' · <b>completo</b>'}</li>`).join('')}</ul>${pv.sobran.length ? `<div style="margin-top:4px">No estaban en ningún pedido: ${esc(pv.sobran.map(x => x.codigo + ' ×' + x.cantidad).join(', '))}</div>` : ''}</div>`;
 }
 function preguntarFaltantes(pv) {
-  const L = (pv && pv.pedidos || []).filter(p => !p.completo && p.faltan.length); if (!L.length) return;
+  const L = (pv && pv.pedidos || []).filter(p => !p.completo && p.faltan.length && p.pct_doc >= 60 && (p.parte == null || p.parte >= 50)); if (!L.length) return;   // solo si el comprobante es claramente de ese pedido
   const q = $('#pregunta');
   q.innerHTML = `<div class="card" style="max-width:520px;margin:auto"><h3 style="margin:0 0 8px">¿Falta cargar otro comprobante?</h3>${L.map(p => `<p style="margin:8px 0"><b>${esc(p.num)}</b> (${fh(p.at)}): todavía faltan <b>${esc(p.faltan.map(f => f.codigo + ' ×' + f.cantidad).join(', '))}</b>.</p>
     <div class="acciones"><button class="btn sec" data-mas="1">Sí, falta cargar otra factura o remito</button><button class="btn sec" data-cerrar="${esc(p.id)}">No, es todo: avisar lo que faltó</button></div>`).join('')}</div>`;
@@ -359,6 +359,7 @@ async function reverificar(card, i) {
 }
 $('#lista').addEventListener('change', e => { if (e.target.dataset.c === 'codigo') { const card = e.target.closest('[data-card]'); if (card) reverificar(card, +e.target.dataset.i) } });
 document.addEventListener('click', e => {
+  const ra = e.target.closest('[data-reabrir]'); if (ra) { ra.disabled = true; fetch('/api/pprov/reabrir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ra.dataset.reabrir }) }).then(r => r.json()).then(j => { toast(j.error || ('Pedido reabierto: ' + j.ventas + ' producto(s) salen de faltantes'), 6000); pintarPedidos() }); return }
   const rp = e.target.closest('[data-repedir]'); if (rp) { rp.disabled = true; fetch('/api/pedauto/repedir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys: [rp.dataset.repedir] }) }).then(r => r.json()).then(j => { toast(j.error || ('Pedido nuevo: ' + (j.pedidos || []).map(p => p.num).join(', ')), 6000); pintarPedidos() }); return }
   const rz = e.target.closest('[data-rz]'); if (rz) return REEMPLAZO.abrir(rz.dataset.rz, rz.dataset.rzc, () => { if (TAB === 'ped') pintarPedidos() });
   const c = e.target.closest('[data-cerrar]'); if (c) return cerrarPedido(c.dataset.cerrar, c);
