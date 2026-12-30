@@ -19373,7 +19373,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         // "acordar" que ya está en Preparación sin datos de envío: se le pregunta igual y los datos se cargan en la orden de preparación
         if (v.shipping_type === 'agreement') {
           const dbp = loadDB(); const po = (dbp.prep_orders || []).find(p => prepKeys(p).includes(String(v.key)) || prepKeys(p).includes(String(v.order_id)));
-          if (po && !po.shipping_data && po.status === 'in_prep') {
+          if (po && !po.shipping_data && (po.status === 'in_prep' || po.status === 'acordar_listo')) {
             const tk0 = tokens[v.account_id]; const a = tk0 ? await paAcordar(acc, tk0, v, d, hoja) : { etapa: 'nuevo' };
             if (a.etapa === 'envio_ok' && a.datos) ppEnvioAPrep(v.key, a.datos, v.order_id);
             r.motivo = 'En preparación: ' + ({ esperando_opcion: 'esperando si retira o se envía', esperando_datos: 'esperando los datos de envío', retiro: 'retira en San Martín', envio_ok: 'datos de envío cargados', revisar: 'revisar los mensajes' }[a.etapa] || 'faltan datos de envío');
