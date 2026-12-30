@@ -5668,7 +5668,6 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
                 </div>
               </div>
             `).join('')}
-            ${pedidoHtml(PEDINFO[String(sale.pack_id || '')] || PEDINFO[String(sale.order_id)] || PEDINFO[String((sale.order_ids || [])[0] || '')])}
             ${hasPedido && order ? `
               <div style="margin-top:8px;padding:6px 12px;background:#f0fff4;border:1px solid #86efac;border-radius:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <span style="color:#16a34a;font-weight:700;font-size:13px">✅ Pedido realizado</span>
@@ -8499,7 +8498,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       const est = rec ? `<span style="color:#15803d;font-weight:700">✓ Recibido${i.factura ? ' · factura ' + escapeHtml(i.factura) : ''}${i.factura_at ? ' (' + f(i.factura_at) + ')' : ''}</span>`
         : i.recibido ? `<span style="color:#b45309;font-weight:700">Recibido ${i.recibido}/${i.cantidad}${i.factura ? ' · factura ' + escapeHtml(i.factura) : ''}</span>`
         : h ? `<span style="color:#1d4ed8;font-weight:700">Pedido hecho ${f(h.at)}${h.cuenta_cliente ? ' · cliente ' + escapeHtml(h.cuenta_cliente) : ''}${h.por ? ' · ' + escapeHtml(h.por) : ''}</span>`
-        : `<span style="color:#b45309;font-weight:700">Pedido armado ${f(pi.armado_at)}, falta cargarlo en ${escapeHtml(i.proveedor)}</span>`;
+        : pi.auto ? `<span style="color:#b45309;font-weight:700">Pedido armado ${f(pi.armado_at)}, falta cargarlo en ${escapeHtml(i.proveedor)}</span>`
+        : `<span style="color:#1d4ed8;font-weight:700">Pedido cargado ${f(pi.armado_at)}</span>`;
       filas.push(`<div style="padding:3px 0"><b>${escapeHtml(i.codigo)}</b> ×${escapeHtml(i.cantidad)} · ${escapeHtml(i.proveedor)} — ${est}</div>`);
     }
     for (const x of pi.stock || []) filas.push(`<div style="padding:3px 0"><b>${escapeHtml(x.codigo)}</b> ×${escapeHtml(x.cantidad)} · ${escapeHtml(x.proveedor)} — <span style="color:#0e7490;font-weight:700">Stock ${escapeHtml(x.sucursal)} · Ubicación: ${escapeHtml(x.ubicacion || 'sin cargar')}${(x.filas || []).length ? ' · fila ' + x.filas.map(r => r.fila).join(', ') : ''}</span></div>`);
@@ -8713,6 +8713,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
                 </div>
               </div>
             `).join('')}
+            ${pedidoHtml(PEDINFO[String(sale.pack_id || '')] || PEDINFO[String(sale.order_id)] || PEDINFO[String((sale.order_ids || [])[0] || '')])}
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:12px;flex-wrap:wrap">
               <div class="sale-actions" style="margin-top:0">
                 ${sale.shipping_id ? `<button class="btn-print" onclick="printLabel(${sale.shipping_id}, ${sale.account_id})">🖨️ Etiqueta</button>` : ''}

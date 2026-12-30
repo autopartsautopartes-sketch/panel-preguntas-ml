@@ -5875,7 +5875,7 @@ function pedidoInfoDe(db, keys) {
   const K = new Set((keys || []).filter(Boolean).map(String));
   const o = (db.sale_orders || []).filter(x => x.type === 'pedido' && K.has(String(x.order_id)) && x.status !== 'cancelada').sort((a, b) => (b.created_at || 0) - (a.created_at || 0))[0];
   if (!o) return null;
-  return { armado_at: o.created_at ? new Date(o.created_at).toISOString() : null, armado_por: o.armado_por || '', hechos: o.hechos || {},
+  return { auto: !!o.auto, armado_at: o.created_at ? new Date(o.created_at).toISOString() : null, armado_por: o.armado_por || '', hechos: o.hechos || {},
     items: (o.items || []).map(i => ({ codigo: i.codigo, cantidad: i.cantidad, proveedor: i.proveedor, recibido: i.recibido || 0, factura: i.factura_num || '', factura_at: i.factura_at || '' })),
     stock: (o.stock || []).map(x => ({ codigo: x.codigo, cantidad: x.cantidad, proveedor: x.proveedor, sucursal: x.sucursal || '', ubicacion: x.ubicacion || '', filas: x.filas || [] })) };
 }
