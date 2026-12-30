@@ -19,7 +19,7 @@
   const COL = Object.fromEntries(ESTADOS.map(e => [e[0], e[2]]));
   const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let DATA = null, FILTRO = 'listo', SEL = new Set(), CFG = {}, TXT = {}, ADMIN = false, SALES = {};
-  let DESDE = '', HASTA = '';   // datetime-local (hora de Argentina)
+  let DESDE = '', HASTA = '', BUSCA = '';   // datetime-local (hora de Argentina)
   try { DESDE = localStorage.getItem('pa_desde') || ''; HASTA = localStorage.getItem('pa_hasta') || '' } catch (e) { }
   const enRango = v => { const t = Date.parse(v.fecha); if (DESDE && t < Date.parse(DESDE + ':00-03:00')) return false; if (HASTA && t > Date.parse(HASTA + ':59-03:00')) return false; return true };
   const toast = (t, k) => { if (typeof showToast === 'function') showToast(t, k || 'success'); else alert(t) };
@@ -55,12 +55,23 @@
     else if (FILTRO === 'faltante') cuerpo = L.length ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><label style="font-size:13px"><input type="checkbox" id="pa-todas" checked> Todas</label><button id="pa-repedir" style="padding:8px 16px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-weight:600;cursor:pointer">Volver a pedir lo que faltó</button><span style="font-size:12px;color:#64748b">Arma un pedido nuevo por proveedor solo con lo que no vino.</span></div>` + porDia(L, v => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="pa-sel" data-k="${esc(v.key)}" checked style="margin-top:14px"><div style="flex:1">${fila(v)}</div></label>`) : '<p style="color:#94a3b8">No hay faltantes.</p>';
     else if (FILTRO === 'devolver') cuerpo = '<div id="pa-devol"></div>';
     else cuerpo = L.length ? porDia(L, fila) : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
+    if (BUSCA) {   // búsqueda por número de venta: ignora el estado y las fechas, y muestra en qué estado está
+      const q = BUSCA.replace(/\D/g, ''); const M = (DATA.ventas || []).filter(v => [v.key, v.order_id, v.pack_id, ...(v.order_ids || [])].filter(Boolean).some(x => String(x).includes(q)));
+      const nom = e => (ESTADOS.find(x => x[0] === e) || [e, e, '#475569']);
+      cuerpo = M.length ? M.map(v => { const e = nom(v.estado); return `<div style="margin-bottom:10px"><div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;flex-wrap:wrap"><span style="padding:4px 12px;border-radius:999px;background:${e[2]};color:#fff;font-size:13px;font-weight:700">Estado: ${esc(e[1])}</span>${v.motivo ? `<span style="font-size:12px;color:#475569">${esc(v.motivo)}</span>` : ''}<button class="pa-ir" data-f="${esc(v.estado)}" style="margin-left:auto;padding:4px 10px;border-radius:6px;border:1px solid ${e[2]};background:#fff;color:${e[2]};cursor:pointer;font-size:12px">Ir a "${esc(e[1])}"</button></div>${fila(v)}</div>` }).join('')
+        : `<p style="color:#94a3b8">No encontré la venta ${esc(BUSCA)} entre las ventas activas de las últimas semanas (puede estar entregada o ser más vieja).</p>`;
+    }
     const fechas = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px;color:#475569">Fecha y hora de compra: desde <input type="datetime-local" id="pa-desde" value="${esc(DESDE)}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px"> hasta <input type="datetime-local" id="pa-hasta" value="${esc(HASTA)}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px"> <button id="pa-limpiar" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Todas las fechas</button></div>`;
-    box.innerHTML = fechas + `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">${chips}<button id="pa-recargar" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:13px">Volver a clasificar</button></div>
+    const buscar = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><input id="pa-buscar" value="${esc(BUSCA)}" placeholder="🔍 Buscar por N° de venta" inputmode="numeric" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;width:260px"><button id="pa-buscar-ir" style="padding:7px 12px;border-radius:8px;border:1px solid #2d3277;background:#2d3277;color:#fff;cursor:pointer">Buscar</button>${BUSCA ? '<button id="pa-buscar-x" style="padding:7px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">✕ Limpiar búsqueda</button>' : ''}</div>`;
+    box.innerHTML = buscar + fechas + `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">${chips}<button id="pa-recargar" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:13px">Volver a clasificar</button></div>
       <p style="color:#94a3b8;font-size:12px;margin:0 0 12px">Stock leído del Excel: ${DATA.stock_at ? new Date(DATA.stock_at).toLocaleString('es-AR') : 'todavía no (se carga con la actualización de Stock)'} · MARA/EXPRESS/MARCOS/DARIO/ANTO usan solo stock de San Martín; JORGE, todas las sucursales.</p>${cuerpo}`;
     box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { FILTRO = b.dataset.f; pintar(box) });
     box.querySelector('#pa-recargar').onclick = () => cargar(box);
     const guardarF = () => { DESDE = box.querySelector('#pa-desde').value; HASTA = box.querySelector('#pa-hasta').value; try { localStorage.setItem('pa_desde', DESDE); localStorage.setItem('pa_hasta', HASTA) } catch (e) { } pintar(box) };
+    const bi = box.querySelector('#pa-buscar'); const hacer = () => { BUSCA = bi.value.trim(); pintar(box); const n = box.querySelector('#pa-buscar'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length) } };
+    bi.onkeydown = e => { if (e.key === 'Enter') hacer() }; box.querySelector('#pa-buscar-ir').onclick = hacer;
+    const bx = box.querySelector('#pa-buscar-x'); if (bx) bx.onclick = () => { BUSCA = ''; pintar(box) };
+    box.querySelectorAll('.pa-ir').forEach(b => b.onclick = () => { BUSCA = ''; FILTRO = b.dataset.f; DESDE = ''; HASTA = ''; pintar(box) });
     box.querySelector('#pa-desde').onchange = guardarF; box.querySelector('#pa-hasta').onchange = guardarF;
     box.querySelector('#pa-limpiar').onclick = () => { box.querySelector('#pa-desde').value = ''; box.querySelector('#pa-hasta').value = ''; guardarF() };
     if (FILTRO === 'listo' || FILTRO === 'stock') engancharListo(box, L);
