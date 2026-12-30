@@ -91,7 +91,7 @@
     </div>
   </section>
   <div class="tabs" id="tabs" style="display:none">
-    <button data-t="pend" class="on">Para revisar</button><button data-t="ped">Pedidos para entregar</button><button data-t="todas">Todas</button>
+    <button data-t="pend" class="on">Para revisar</button><button data-t="mias" style="display:none">Mis cargas</button><button data-t="ped">Pedidos para entregar</button><button data-t="todas">Todas</button>
   </div>
   <div id="lista"></div>
 </main>
@@ -168,16 +168,17 @@ async function cargar() {
   try {
     const r = await fetch('/api/ffoto/lista'); if (r.status === 401) { location.href = '/?next=' + encodeURIComponent('/facturas'); return }
     const j = await r.json(); if (!r.ok) throw new Error(j.error);
-    DATA = j; $('#tabs').style.display = j.admin ? '' : 'none'; if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#lista [data-card]'))) pintar();
+    DATA = j; $('#tabs').style.display = ''; if (!j.admin && !cargar._tab) { cargar._tab = 1; TAB = 'mias'; const T = $('#tabs'); T.querySelector('[data-t="pend"]').style.display = 'none'; const m = T.querySelector('[data-t="mias"]'); m.style.display = ''; [...T.children].forEach(b => b.classList.toggle('on', b.dataset.t === 'mias')) } if (!(document.activeElement && document.activeElement.closest && document.activeElement.closest('#lista [data-card]'))) pintar();
     if (j.items.some(x => x.estado === 'leyendo')) { clearTimeout(cargar._t); cargar._t = setTimeout(cargar, 5000) }
   } catch (x) { $('#lista').innerHTML = `<div class="card aviso mal">${esc(x.message || 'No se pudo cargar la lista')}</div>` }
 }
 $('#tabs').onclick = e => { const t = e.target.dataset.t; if (!t) return; TAB = t; [...$('#tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); pintar() };
 const imgs = it => (it.fotos || []).map(f => '/api/ffoto/img?f=' + encodeURIComponent(f));
 function pintar() {
-  if (DATA.admin && TAB === 'ped') return pintarPedidos();
+  if (TAB === 'ped') return pintarPedidos();
   let L = DATA.items;
   if (DATA.admin && TAB === 'pend') L = L.filter(x => ['leyendo', 'pendiente', 'ilegible', 'error'].includes(x.estado));
+  if (TAB === 'mias') L = L.filter(x => x.usuario === DATA.yo);
   const sinClave = DATA.admin && !DATA.clave ? '<div class="card aviso mal">Falta cargar la clave <b>ANTHROPIC_API_KEY</b> en Render (variables de entorno del panel). Sin eso las fotos se guardan pero no se leen.</div>' : '';
   if (!L.length) { $('#lista').innerHTML = sinClave + `<p class="gris" style="text-align:center;margin:30px 0">${DATA.admin && TAB === 'pend' ? 'No hay facturas para revisar.' : 'Todavía no enviaste ninguna factura.'}</p>`; return }
   $('#lista').innerHTML = sinClave + L.map(it => DATA.admin && it.estado === 'pendiente' ? tarjetaRevision(it) : tarjetaSimple(it)).join('');
@@ -195,7 +196,7 @@ async function pintarPedidos() {
       <div style="background:#eee;border-radius:99px;height:8px;margin:6px 0"><div style="width:${p.pct}%;background:${p.pct >= 100 ? 'var(--ok)' : 'var(--alerta)'};height:8px;border-radius:99px"></div></div>
       <p class="gris" style="margin:0 0 8px">Entregado ${p.entregado} de ${p.total} unidades (${p.pct}%) · ${p.docs.length} comprobante(s) cargado(s)${p.docs.length ? ': ' + esc(p.docs.map(x => (x.tipo === 'remito' ? 'remito ' : '') + (x.numero || 's/n')).join(', ')) : ''}</p>
       <div class="prods">${p.items.map(i => { const ok = (i.entregado || 0) >= i.cantidad; return `<div class="prod ${ok ? '' : (i.entregado ? 'cor' : '')}" style="padding:8px 10px"><div class="fila"><b>${esc(i.codigo)}</b><span class="${ok ? 'ok' : 'gris'}">${ok ? '✓ ' : ''}${i.entregado || 0} / ${i.cantidad}</span></div><div class="gris">${esc(i.ventas.map(v => (v.cuenta || '') + ' ' + v.key).join(' · '))}</div></div>` }).join('')}</div>
-      <div class="acciones"><button class="btn" data-cerrar="${esc(p.id)}">No falta ningún comprobante: cerrar y avisar lo que faltó</button></div></div>`).join('');
+      ${DATA.admin ? `<div class="acciones"><button class="btn" data-cerrar="${esc(p.id)}">No falta ningún comprobante: cerrar y avisar lo que faltó</button></div>` : ''}</div>`).join('');
   } catch (e) { $('#lista').innerHTML = '<div class="card aviso mal">No se pudieron cargar los pedidos</div>' }
 }
 async function cerrarPedido(id, b) {
@@ -222,7 +223,7 @@ function preguntarFaltantes(pv) {
 function tarjetaSimple(it) {
   const d = it.datos || {}, fin = it.final || {};
   const linea = d.proveedor || d.numero ? `${esc(d.proveedor || '')} ${d.numero ? '· N° ' + esc(d.numero) : ''} ${d.total ? '· ' + plata(fin.importe || d.total) : ''}` : '';
-  return `<div class="card"><div class="fila"><span class="estado e-${it.estado}">${ESTADO[it.estado] || it.estado}</span><span class="gris">${new Date(it.creada).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}${DATA.admin ? ' · ' + esc(it.usuario) : ''}</span></div>
+  return `<div class="card"><div class="fila"><span class="estado e-${it.estado}">${ESTADO[it.estado] || it.estado}</span><span class="gris">${new Date(it.creada).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}${' · ' + esc(it.usuario || '')}</span></div>
     ${linea ? `<p style="margin:8px 0 0">${linea}</p>` : ''}
     ${it.estado === 'ilegible' ? `<div class="aviso mal">${esc((d.problema) || 'No se pudo leer bien la foto.')} Sacala de nuevo.</div>` : ''}
     ${it.estado === 'error' ? `<div class="aviso mal">${esc(it.error || 'Error al leer')}</div>` : ''}

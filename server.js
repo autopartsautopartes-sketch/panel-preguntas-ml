@@ -19546,7 +19546,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   const ppNorm = c => String(c || '').toUpperCase().replace(/[\s.\-\/]/g, '');
   function ppResumen(pp) { const tot = pp.items.reduce((a, i) => a + i.cantidad, 0), ent = pp.items.reduce((a, i) => a + Math.min(i.cantidad, i.entregado || 0), 0); return { ...pp, total: tot, entregado: ent, pct: tot ? Math.round(ent / tot * 100) : 0 } }
   route('GET', '/api/pprov', async (req, res) => {
-    if (!paUser(req) && !(ffUser(req) || {}).admin) return sendJSON(res, 403, { error: 'Sin permiso' });
+    if (!paUser(req) && !(ffUser(req) || {}).puede) return sendJSON(res, 403, { error: 'Sin permiso' });
     const u = new URL(req.url, 'http://x'); const est = u.searchParams.get('estado') || 'pendiente';
     const L = (paLoad().pprov || []).filter(p => est === 'todos' || p.estado === est).slice().reverse().slice(0, 200).map(ppResumen);
     sendJSON(res, 200, { pedidos: L });
@@ -19811,7 +19811,6 @@ ${provs}` });
   route('GET', '/api/ffoto/lista', async (req, res) => {
     const c = ffUser(req); if (!c || !c.puede) return sendJSON(res, 403, { error: 'Sin permiso' });
     const d = ffLoad(); let L = d.items.slice().reverse();
-    if (!c.admin) L = L.filter(x => x.usuario === c.s.username).slice(0, 40);
     const prov = c.admin ? (loadCompras().proveedores || []) : [];
     if (c.admin) for (const it of L) if (it.estado === 'pendiente' && it.datos) {
       const pp = (prov.find(p => p.id === (it.match || {}).proveedor_id) || {}).nombre || it.datos.proveedor;
@@ -19820,7 +19819,7 @@ ${provs}` });
       try { it.cruce = ffCruzarPedidos(pp, its, it.id, false) } catch (e) { }
       try { it.pprov = ppCruzar(pp || it.datos.proveedor, its, false) } catch (e) { it.pprov = null }
     }
-    sendJSON(res, 200, { admin: c.admin, items: L.slice(0, 300), proveedores: prov.map(p => ({ id: p.id, nombre: p.nombre, cuentas: (p.cuentas || []).map(x => ({ id: x.id, numero_cliente: x.numero_cliente, alias: x.alias })) })), clave: !!process.env.ANTHROPIC_API_KEY });
+    sendJSON(res, 200, { admin: c.admin, yo: c.s.username, items: L.slice(0, 300), proveedores: prov.map(p => ({ id: p.id, nombre: p.nombre, cuentas: (p.cuentas || []).map(x => ({ id: x.id, numero_cliente: x.numero_cliente, alias: x.alias })) })), clave: !!process.env.ANTHROPIC_API_KEY });
   });
   route('POST', '/api/ffoto/verificar', async (req, res) => {
     const c = ffUser(req); if (!c || !c.admin) return sendJSON(res, 403, { error: 'Sin permiso' });
