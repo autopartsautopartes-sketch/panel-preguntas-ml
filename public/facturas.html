@@ -181,6 +181,7 @@ function pintar() {
   const sinClave = DATA.admin && !DATA.clave ? '<div class="card aviso mal">Falta cargar la clave <b>ANTHROPIC_API_KEY</b> en Render (variables de entorno del panel). Sin eso las fotos se guardan pero no se leen.</div>' : '';
   if (!L.length) { $('#lista').innerHTML = sinClave + `<p class="gris" style="text-align:center;margin:30px 0">${DATA.admin && TAB === 'pend' ? 'No hay facturas para revisar.' : 'Todavía no enviaste ninguna factura.'}</p>`; return }
   $('#lista').innerHTML = sinClave + L.map(it => DATA.admin && it.estado === 'pendiente' ? tarjetaRevision(it) : tarjetaSimple(it)).join('');
+  document.querySelectorAll('#lista [data-card]').forEach(actualizarAprobar);
 }
 const fh = t => t ? new Date(t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
 const esSinPrecio = nombre => /CROMOSOL|\bBBA\b/i.test(String(nombre || ''));
@@ -252,15 +253,18 @@ function cruceHtml(c) {
 function provTxt(e, d) { const p = DATA.proveedores.find(p => p.id === e.proveedor_id); return p ? p.nombre : (d.proveedor || 'el proveedor') }
 function chkHtml(v, prov) {
   if (!v) return '';
+  if (v.confirmado) return `<div class="chk ok">✓ Código confirmado a mano${v.desc_lista ? ` · en la lista de ${esc(prov)} figura: ${esc(v.desc_lista)}` : ''}</div>`;
+  const okBtn = `<br><button data-okcod="1">✓ El código es correcto</button>`;
   const pc = v.sim != null ? ` <b>(${Math.round(v.sim * 100)}% de coincidencia en el nombre)</b>` : '';
   if (v.estado === 'ok') return `<div class="chk ok">✓ El código está en la lista de ${esc(prov)}${pc}: ${esc(v.desc_lista)}</div>`;
   if (v.estado === 'corregido') return `<div class="chk cor"><b>Corregido automáticamente.</b> La foto decía <b>${esc(v.leido)}</b>, que no existe en la lista de ${esc(prov)}. Por la descripción es <b>${esc(v.codigo)}</b>${pc}: ${esc(v.desc_lista)}</div>`;
-  if (v.estado === 'desc_distinta') return `<div class="chk cor"><b>Revisar:</b> el código existe, pero el nombre se parece poco${pc}. En la lista de ${esc(prov)} es: ${esc(v.desc_lista)}</div>`;
-  return `<div class="chk no"><b>No está en la lista de ${esc(prov)}.</b>${v.sugerido ? ` ¿Será <b>${esc(v.sugerido)}</b>? ${esc(v.desc_lista)}<br><button data-usar="${esc(v.sugerido)}">Usar ${esc(v.sugerido)}</button>` : ' Revisá el código en la foto.'}</div>`;
+  if (v.estado === 'desc_distinta') return `<div class="chk cor"><b>Revisar:</b> el código existe, pero el nombre se parece poco${pc}. En la lista de ${esc(prov)} es: ${esc(v.desc_lista)}. Corregí el código o confirmalo.${okBtn}</div>`;
+  return `<div class="chk no"><b>No está en la lista de ${esc(prov)}.</b>${v.sugerido ? ` ¿Será <b>${esc(v.sugerido)}</b>? ${esc(v.desc_lista)}<br><button data-usar="${esc(v.sugerido)}">Usar ${esc(v.sugerido)}</button> <button data-okcod="1">✓ Dejar el código como está</button>` : ' Corregí el código mirando la foto o confirmalo.' + okBtn}</div>`;
 }
+const pendChk = e => e.items.filter(x => x._v && !x._v.confirmado && (x._v.estado === 'desc_distinta' || x._v.estado === 'no_esta')).length;
 function resumenChk(e, prov) {
   const V = e.items.map(x => x._v).filter(Boolean); if (!V.length) return '';
-  const ok = V.filter(v => v.estado === 'ok').length, cor = V.filter(v => v.estado === 'corregido').length, mal = V.length - ok - cor;
+  const ok = V.filter(v => v.estado === 'ok' || v.confirmado).length, cor = V.filter(v => v.estado === 'corregido').length, mal = V.length - ok - cor;
   return `<span class="gris" style="font-weight:400"> · ${ok + cor} de ${e.items.length} en la lista de ${esc(prov)}${cor ? ` (${cor} corregido${cor > 1 ? 's' : ''})` : ''}${mal ? ` · <span class="mal">${mal} para revisar</span>` : ''}</span>`;
 }
 function tarjetaRevision(it) {
@@ -313,10 +317,12 @@ function tarjetaRevision(it) {
 }
 $('#lista').addEventListener('click', async e => {
   if (e.target.matches('img[data-z]')) return zoom(e.target.src);
+  if (e.target.dataset.okcod) { const card = e.target.closest('[data-card]'), pr = e.target.closest('[data-prod]'); const x = EDIT[card.dataset.card], i = +pr.dataset.prod; const it = DATA.items.find(y => y.id === card.dataset.card) || {}; if (x.items[i]._v) x.items[i]._v.confirmado = true; pr.className = 'prod'; pr.querySelector('[data-chk]').innerHTML = chkHtml(x.items[i]._v, provTxt(x, it.datos || {})); return actualizarAprobar(card) }
   if (e.target.dataset.usar) { const card = e.target.closest('[data-card]'), pr = e.target.closest('[data-prod]'); const inp = pr.querySelector('[data-c="codigo"]'); inp.value = e.target.dataset.usar; EDIT[card.dataset.card].items[+pr.dataset.prod].codigo = inp.value; return reverificar(card, +pr.dataset.prod) }
   const b = e.target.closest('[data-acc]'); if (!b) return;
   const id = b.dataset.id, acc = b.dataset.acc;
   if (acc === 'descartar' && !confirmarInline(b)) return;
+  if (acc === 'aprobar' && EDIT[id] && pendChk(EDIT[id])) { const n = pendChk(EDIT[id]); return toast(`Hay ${n} producto(s) con poca coincidencia o fuera de la lista. Corregí el código o tocá "✓ El código es correcto" en cada uno.`, 7000) }
   b.disabled = true;
   try {
     let body = { id };
@@ -329,6 +335,12 @@ $('#lista').addEventListener('click', async e => {
     toast(acc === 'aprobar' ? (j.sin_compras ? 'Entrega registrada (sin Compras)' : 'Cargada en Compras') + (j.cruce && j.cruce.ventas && j.cruce.ventas.length ? ' · ' + j.cruce.ventas.length + ' renglón(es) de pedidos recibidos' : '') + (j.cruce && j.cruce.a_prep && j.cruce.a_prep.filter(x => x.ok).length ? ' · ' + j.cruce.a_prep.filter(x => x.ok).length + ' venta(s) pasadas a Preparación' : '') : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada', 6000); delete EDIT[id]; cargar();
   } catch (x) { toast(x.message, 6000); b.disabled = false }
 });
+function actualizarAprobar(card) {
+  const x = EDIT[card.dataset.card]; const b = card.querySelector('[data-acc="aprobar"]'); if (!x || !b) return; const n = pendChk(x);
+  b.style.opacity = n ? .5 : 1; b.title = n ? n + ' producto(s) para corregir o confirmar' : '';
+  let a = card.querySelector('[data-pendchk]'); if (!a) { a = document.createElement('div'); a.dataset.pendchk = 1; a.className = 'aviso mal'; a.style.gridColumn = '1/-1'; b.parentNode.insertBefore(a, b) }
+  a.style.display = n ? '' : 'none'; a.textContent = n ? `Para aprobar: corregí o confirmá ${n} código(s) marcados en rojo/amarillo.` : '';
+}
 async function reverificar(card, i) {
   const x = EDIT[card.dataset.card]; if (!x) return; const it = DATA.items.find(y => y.id === card.dataset.card) || {};
   try {
@@ -338,6 +350,7 @@ async function reverificar(card, i) {
     const pr = card.querySelector(`[data-prod="${i}"]`); pr.className = 'prod ' + (v ? ({ desc_distinta: 'cor', no_esta: 'no' }[v.estado] || '') : '');
     pr.querySelector('[data-chk]').innerHTML = chkHtml(v, provTxt(x, it.datos || {}));
   } catch (e) { }
+  actualizarAprobar(card);
 }
 $('#lista').addEventListener('change', e => { if (e.target.dataset.c === 'codigo') { const card = e.target.closest('[data-card]'); if (card) reverificar(card, +e.target.dataset.i) } });
 document.addEventListener('click', e => {
