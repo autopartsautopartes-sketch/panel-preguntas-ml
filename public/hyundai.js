@@ -8,6 +8,10 @@ window.HYUNDAI = (() => {
   function nuevoTitulo(t) {
     let n = String(t || '').replace(/\bHyundai\b\s*/i, 'Adaptable A ').replace(/ {2,}/g, ' ').trim();
     if (!/adaptable a/i.test(n)) return null;
+    const pasos = [x => x.replace(/\b(\d{4}) (?:\d{4} )*(?:Al|A) (\d{4})\b/gi, '$1/$2'), x => x.replace(/\b(\d{2}) (?:\d{2} )*(?:Al|A) (\d{2,4})\b/gi, '$1/$2'),
+      x => x.replace(/\bDelantero\b/i, 'Del').replace(/\bDelantera\b/i, 'Del'), x => x.replace(/\bTrasero\b/i, 'Tras').replace(/\bTrasera\b/i, 'Tras'),
+      x => x.replace(/\bIzquierdo\b/i, 'Izq').replace(/\bDerecho\b/i, 'Der')];
+    for (const f of pasos) { if (n.length <= 60) break; n = f(n).replace(/ {2,}/g, ' ').trim() }
     return n.length <= 60 ? n : null;
   }
   async function una([cu, id]) {
