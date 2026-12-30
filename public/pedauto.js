@@ -127,15 +127,16 @@
     const rev = v.estado === 'revisar' || v.estado === 'sin_codigo';
     let h = '';
     if (rev || v.estado === 'acordar' || v.estado === 'faltan_datos') h += `<button style="${BTN}" onclick="openPrepDialog('messages','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">💬 Mensajes</button><button style="${BTN}" onclick="openPrepDialog('questions','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">❓ Preguntas</button>`;
-    if (rev) h += `<button style="${BTN}" class="pa-edit" data-k="${esc(v.key)}">✏️ Editar códigos</button><button style="${BTN};border-color:#1a7f37;color:#1a7f37;font-weight:600" class="pa-listo" data-k="${esc(v.key)}">✓ Pasar a Listo para pedir</button>
+    const lst = v.estado === 'listo' || v.estado === 'stock';
+    if (rev || lst) h += `<button style="${BTN}" class="pa-edit" data-k="${esc(v.key)}">${lst ? '✏️ Cambiar códigos / pedir en vez de stock' : '✏️ Editar códigos'}</button>${lst ? '' : `<button style="${BTN};border-color:#1a7f37;color:#1a7f37;font-weight:600" class="pa-listo" data-k="${esc(v.key)}">✓ Pasar a Listo para pedir</button>`}
       <div class="pa-ed" data-k="${esc(v.key)}" style="display:none;margin-top:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px">
         <div class="pa-filas">${(v.comps && v.comps.length ? v.comps : [{ codigo: '', cantidad: 1, proveedor: 'DM' }]).map(filaCod).join('')}</div>
-        <button style="${BTN}" class="pa-mas">+ Agregar código</button><span style="font-size:11px;color:#64748b;margin-left:4px">Lo que cargues acá reemplaza lo que dice la publicación, solo para esta venta.</span></div>`;
+        <button style="${BTN}" class="pa-mas">+ Agregar código</button><span style="font-size:11px;color:#64748b;margin-left:4px">Lo que cargues acá reemplaza lo que dice la publicación, solo para esta venta. Marcá "Pedirlo" si el de stock está roto o no sirve.</span>${lst ? `<div><button style="${BTN};border-color:#1a7f37;color:#1a7f37;font-weight:600" class="pa-listo" data-k="${esc(v.key)}">Guardar cambios</button></div>` : ''}</div>`;
     if (v.manual) h += `<button style="${BTN}" class="pa-volver" data-k="${esc(v.key)}">↩ Volver a revisar</button>`;
     return h ? `<div>${h}</div>` : '';
   }
   function filaCod(c) {
-    return `<div class="pa-cf" style="display:flex;gap:6px;margin-bottom:6px;align-items:center"><input class="pa-c" value="${esc(c.codigo || '')}" placeholder="Código" style="flex:1;min-width:0;padding:6px;border:1px solid #cbd5e1;border-radius:6px"><input class="pa-n" type="number" min="1" value="${esc(c.cantidad || 1)}" style="width:60px;padding:6px;border:1px solid #cbd5e1;border-radius:6px"><select class="pa-p" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px">${PROVS.map(p => `<option ${String(c.proveedor || '').toUpperCase() === p ? 'selected' : ''}>${p}</option>`).join('')}</select><button class="pa-x" aria-label="Quitar código" style="border:none;background:none;color:#b91c1c;font-size:18px;cursor:pointer">×</button></div>`;
+    return `<div class="pa-cf" style="display:flex;gap:6px;margin-bottom:6px;align-items:center"><input class="pa-c" value="${esc(c.codigo || '')}" placeholder="Código" style="flex:1;min-width:0;padding:6px;border:1px solid #cbd5e1;border-radius:6px"><input class="pa-n" type="number" min="1" value="${esc(c.cantidad || 1)}" style="width:60px;padding:6px;border:1px solid #cbd5e1;border-radius:6px"><select class="pa-p" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px">${PROVS.map(p => `<option ${String(c.proveedor || '').toUpperCase() === p ? 'selected' : ''}>${p}</option>`).join('')}</select><span style="font-size:12px;white-space:nowrap;display:flex;align-items:center;gap:4px" title="No sacarlo de stock: pedirlo al proveedor"><input type="checkbox" class="pa-pedir" ${c.pedir || (c.fuente && c.fuente !== 'stock' && false) ? 'checked' : ''}> Pedirlo${c.fuente === 'stock' ? ' (hoy sale de stock)' : ''}</span><button class="pa-x" aria-label="Quitar código" style="border:none;background:none;color:#b91c1c;font-size:18px;cursor:pointer">×</button></div>`;
   }
   function engancharRevisar(box) {
     box.querySelectorAll('.pa-edit').forEach(b => b.onclick = () => { const ed = box.querySelector(`.pa-ed[data-k="${CSS.escape(b.dataset.k)}"]`); ed.style.display = ed.style.display === 'none' ? '' : 'none' });
@@ -145,13 +146,13 @@
     });
     box.querySelectorAll('.pa-listo').forEach(b => b.onclick = async () => {
       const k = b.dataset.k, v = (DATA.ventas || []).find(x => x.key === k) || {}; const ed = box.querySelector(`.pa-ed[data-k="${CSS.escape(k)}"]`);
-      let cs = [...ed.querySelectorAll('.pa-cf')].map(f => ({ codigo: f.querySelector('.pa-c').value.trim(), cantidad: f.querySelector('.pa-n').value, proveedor: f.querySelector('.pa-p').value })).filter(c => c.codigo);
+      let cs = [...ed.querySelectorAll('.pa-cf')].map(f => ({ codigo: f.querySelector('.pa-c').value.trim(), cantidad: f.querySelector('.pa-n').value, proveedor: f.querySelector('.pa-p').value, pedir: f.querySelector('.pa-pedir').checked })).filter(c => c.codigo);
       if (!cs.length && ed.style.display === 'none') cs = (v.comps || []).map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
       if (!cs.length) { ed.style.display = ''; return toast('Cargá al menos un código', 'error') }
       b.disabled = true;
       const r = await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: k, comps: cs }) }); const j = await r.json();
       if (!r.ok) { b.disabled = false; return toast(j.error || 'No se pudo', 'error') }
-      toast('Pasada a Listo para pedir'); cargar(box.closest('#orders-tab-content') || box);
+      toast(v.estado === 'listo' || v.estado === 'stock' ? 'Cambios guardados' : 'Pasada a Listo para pedir'); cargar(box.closest('#orders-tab-content') || box);
     });
     box.querySelectorAll('.pa-volver').forEach(b => b.onclick = async () => { b.disabled = true; await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: b.dataset.k, quitar: true }) }); toast('Vuelve a revisar'); cargar(box.closest('#orders-tab-content') || box) });
   }
