@@ -19459,7 +19459,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   function ppCruzar(provNombre, items, aplicar, doc) {
     const P = ffProvKey(provNombre); const d = paLoad();
     const L = (d.pprov || []).filter(p => p.estado === 'pendiente' && p.proveedor === P).sort((a, b) => a.at.localeCompare(b.at));
-    const quedan = {}; let totDoc = 0; for (const it of items || []) { const k = ppNorm(it.codigo); const n = Number(it.cantidad) || 0; if (k && n > 0) { quedan[k] = (quedan[k] || 0) + n; totDoc += n } }
+    const quedan = {}, orig = {}; let totDoc = 0; for (const it of items || []) { const k = ppNorm(it.codigo); const n = Number(it.cantidad) || 0; if (k && n > 0) { quedan[k] = (quedan[k] || 0) + n; orig[k] = it.codigo; totDoc += n } }
     const usados = {};
     for (const pp of L) for (const i of pp.items) {
       const k = ppNorm(i.codigo); const falta = i.cantidad - (i.entregado || 0); if (!(falta > 0) || !(quedan[k] > 0)) continue;
@@ -19467,7 +19467,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       if (aplicar) i.entregado = (i.entregado || 0) + t;
     }
     const pedidos = Object.values(usados).map(u => { const pp = L.find(p => p.id === u.id); const tot = pp.items.reduce((a, i) => a + i.cantidad, 0); const ent = pp.items.reduce((a, i) => a + Math.min(i.cantidad, (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)), 0); return { ...u, pct_doc: totDoc ? Math.round(u.unidades / totDoc * 100) : 0, pct_pedido: tot ? Math.round(ent / tot * 100) : 0, faltan: pp.items.filter(i => i.cantidad > (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)).map(i => ({ codigo: i.codigo, cantidad: i.cantidad - (i.entregado || 0) - (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0) })) } });
-    const sobran = Object.entries(quedan).filter(([, n]) => n > 0).map(([codigo, cantidad]) => ({ codigo, cantidad }));
+    const sobran = Object.entries(quedan).filter(([, n]) => n > 0).map(([k, cantidad]) => ({ codigo: orig[k] || k, cantidad }));
     const pct = totDoc ? Math.round((totDoc - sobran.reduce((a, x) => a + x.cantidad, 0)) / totDoc * 100) : 0;
     if (aplicar && pedidos.length) { for (const u of pedidos) { const pp = L.find(p => p.id === u.id); pp.docs.push({ ...doc, codigos: u.codigos }); if (pp.items.every(i => (i.entregado || 0) >= i.cantidad)) { pp.estado = 'completo'; pp.cerrado = new Date().toISOString(); u.completo = true } } paSave(d) }
     return { proveedor: P, pedidos, sobran, pct, pendientes: L.length };
