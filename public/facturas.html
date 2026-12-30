@@ -271,8 +271,9 @@ function tarjetaRevision(it) {
   const avisos = [];
   if (m.duplicada) avisos.push('Ya hay un comprobante con ese número para ese proveedor en Compras.');
   if (!e.proveedor_id) avisos.push(`No reconocí el proveedor ("${esc(d.proveedor || '')}"). Elegilo de la lista.`);
-  else if (!e.cuenta_id) avisos.push(`No reconocí el número de cliente ("${esc(d.numero_cliente || '')}"). Elegilo.`);
-  if (e.items.length && d.subtotal && Math.abs(sumaItems - d.subtotal) > Math.max(1, d.subtotal * .01)) avisos.push(`La suma de los productos (${plata(sumaItems)}) no coincide con el subtotal leído (${plata(d.subtotal)}). Revisá los renglones.`);
+  const sp = esSinPrecio(prov ? prov.nombre : d.proveedor) && (e.es_remito || d.tipo === 'remito' || !(Number(e.importe) > 0));
+  if (!sp && e.proveedor_id && !e.cuenta_id) avisos.push(`No reconocí el número de cliente ("${esc(d.numero_cliente || '')}"). Elegilo.`);
+  if (!sp && e.items.length && d.subtotal && Math.abs(sumaItems - d.subtotal) > Math.max(1, d.subtotal * .01)) avisos.push(`La suma de los productos (${plata(sumaItems)}) no coincide con el subtotal leído (${plata(d.subtotal)}). Revisá los renglones.`);
   return `<div class="card" data-card="${it.id}"><div class="fila"><span class="estado e-pendiente">Para revisar</span><span class="gris">${new Date(it.creada).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })} · ${esc(it.usuario)}</span></div>
     ${it.nota ? `<p class="gris">Nota: ${esc(it.nota)}</p>` : ''}
     <div class="rev" style="margin-top:12px">
@@ -289,7 +290,7 @@ function tarjetaRevision(it) {
           <label class="f">Total<input inputmode="decimal" data-k="importe" value="${esc(e.importe)}"></label>
         </div>
         <p class="gris" style="margin:4px 0">Leído en la foto: ${esc(d.proveedor || '—')}${d.cuit_proveedor ? ' · CUIT ' + esc(d.cuit_proveedor) : ''} · cliente ${esc(d.numero_cliente || '—')}</p>
-        ${cuentasHtml(e, d)}
+        ${sp ? `<div class="cuentas"><b>Remito sin precios</b> · ${e.items.length} código(s), ${e.items.reduce((a, x) => a + (Number(x.cantidad) || 0), 0)} unidad(es)</div>` : cuentasHtml(e, d)}
         <details ${e.items.length ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;margin-top:6px">Productos (${e.items.length})${resumenChk(e, provTxt(e, d))}</summary>
           <div class="prods">${e.items.map((x, i) => `<div class="prod ${x._v ? ({ corregido: 'cor', desc_distinta: 'cor', no_esta: 'no' }[x._v.estado] || '') : ''}" data-prod="${i}">
             <div class="cab"><span class="num">${i + 1}</span><input class="cod" data-i="${i}" data-c="codigo" value="${esc(x.codigo)}" aria-label="Código del producto ${i + 1}"></div>
@@ -303,7 +304,7 @@ function tarjetaRevision(it) {
         ${it.cruce ? cruceHtml(it.cruce) : ''}
         <label class="f" style="margin-top:10px">Notas<input data-k="notas" value="${esc(e.notas)}"></label>
         <div class="acciones">
-          ${esSinPrecio(provTxt(e, d)) && (e.es_remito || !(Number(e.importe) > 0)) ? `<div class="aviso" style="grid-column:1/-1">Remito de ${esc(provTxt(e, d))}: solo se toman los códigos para el pedido. No se carga en Compras (la factura que llega por mail la cargás vos).</div><button class="btn" data-acc="aprobar" data-id="${it.id}">Registrar entrega</button>` : `<button class="btn" data-acc="aprobar" data-id="${it.id}">Aprobar y cargar en Compras</button>`}
+          ${esSinPrecio(provTxt(e, d)) && (e.es_remito || d.tipo === 'remito' || !(Number(e.importe) > 0)) ? `<div class="aviso" style="grid-column:1/-1">Remito de ${esc(provTxt(e, d))}: solo se toman los códigos para el pedido. No se carga en Compras (la factura que llega por mail la cargás vos).</div><button class="btn" data-acc="aprobar" data-id="${it.id}">Registrar entrega</button>` : `<button class="btn" data-acc="aprobar" data-id="${it.id}">Aprobar y cargar en Compras</button>`}
           <button class="btn sec" data-acc="releer" data-id="${it.id}">Volver a leer</button>
           <button class="btn sec" data-acc="descartar" data-id="${it.id}">Descartar</button>
         </div>
