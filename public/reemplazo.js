@@ -22,8 +22,14 @@ window.REEMPLAZO = (() => {
         </div>
         <input class="rz-ubic" placeholder="Ubicación en el stock (opcional)" style="${inp};margin-top:6px;width:100%;display:none"></div>`;
     };
-    const nuevo = (c = {}) => `<div class="rz-n" style="display:flex;gap:6px;margin-bottom:6px;align-items:center"><input class="rz-c" placeholder="Código nuevo" value="${esc(c.codigo || '')}" style="${inp};flex:1;min-width:0"><select class="rz-p" style="${inp}">${PROVS.map(p => `<option ${p === c.proveedor ? 'selected' : ''}>${p}</option>`).join('')}</select><input class="rz-q" type="number" min="1" value="${esc(c.cantidad || 1)}" style="${inp};width:64px"><button class="rz-x" aria-label="Quitar" style="border:none;background:none;color:#b91c1c;font-size:20px;cursor:pointer">×</button></div>`;
-    ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;padding:18px 18px 14px;box-shadow:0 20px 60px rgba(0,0,0,.35);font:15px system-ui,sans-serif;color:#0f172a">
+    const nuevo = (c = {}) => `<div class="rz-n" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:8px;background:#f8fafc">
+      <div style="display:grid;grid-template-columns:minmax(0,1fr) 150px 80px 32px;gap:8px;align-items:end">
+        <label style="font-size:12px;color:#64748b;display:block">Código<input class="rz-c" placeholder="Ej: 05/081/040" value="${esc(c.codigo || '')}" style="${inp};display:block;width:100%;box-sizing:border-box;margin-top:3px;font-size:15px;font-weight:600;letter-spacing:.02em"></label>
+        <label style="font-size:12px;color:#64748b;display:block">Proveedor<select class="rz-p" style="${inp};display:block;width:100%;box-sizing:border-box;margin-top:3px">${PROVS.map(p => `<option ${p === c.proveedor ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
+        <label style="font-size:12px;color:#64748b;display:block">Cantidad<input class="rz-q" type="number" min="1" value="${esc(c.cantidad || 1)}" style="${inp};display:block;width:100%;box-sizing:border-box;margin-top:3px;text-align:right"></label>
+        <button class="rz-x" aria-label="Quitar este producto" style="border:none;background:none;color:#b91c1c;font-size:22px;cursor:pointer;height:38px">×</button>
+      </div><div class="rz-chk" style="font-size:12.5px;margin-top:6px;color:#64748b">Escribí el código y se comprueba en la lista del proveedor.</div></div>`;
+    ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:720px;width:100%;padding:18px 18px 14px;box-shadow:0 20px 60px rgba(0,0,0,.35);font:15px system-ui,sans-serif;color:#0f172a">
       <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">Reemplazar producto · venta ${esc(key)}</b><button class="rz-cerrar" aria-label="Cerrar" style="border:none;background:#f1f5f9;border-radius:8px;width:32px;height:32px;cursor:pointer">✕</button></div>
       <p style="color:#64748b;margin:4px 0 12px;font-size:13px">${esc(v.cuenta || '')} · ${esc(v.titulo || '')}</p>
       <div style="font-weight:600;margin-bottom:6px">1. Qué pasa con cada producto de la venta</div>${lineas.map(fila).join('')}
@@ -38,6 +44,17 @@ window.REEMPLAZO = (() => {
       if (e.target.closest('.rz-mas')) ov.querySelector('.rz-nuevos').insertAdjacentHTML('beforeend', nuevo({ proveedor: 'DM' }));
       if (e.target.closest('.rz-x')) e.target.closest('.rz-n').remove();
     });
+    const chequear = async n => {
+      const c = n.querySelector('.rz-c').value.trim(), p = n.querySelector('.rz-p').value, el = n.querySelector('.rz-chk'); if (!c) { el.textContent = ''; return }
+      el.style.color = '#64748b'; el.textContent = 'Buscando en la lista de ' + p + '…';
+      try { const r = await fetch('/api/ffoto/verificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proveedor: p, items: [{ codigo: c, descripcion: '' }] }) }); const j = await r.json(); const v = (j.verif || [])[0];
+        if (!r.ok || !j.verif) { el.textContent = ''; return }
+        if (v && v.estado !== 'no_esta') { el.style.color = '#15803d'; el.textContent = '✓ ' + (v.codigo !== c ? v.codigo + ' · ' : '') + (v.desc_lista || 'está en la lista de ' + p); if (v.codigo && v.codigo !== c) n.querySelector('.rz-c').value = v.codigo }
+        else { el.style.color = '#b91c1c'; el.textContent = '✗ No está en la lista de ' + p + (v && v.sugerido ? '. ¿Será ' + v.sugerido + '? ' + (v.desc_lista || '') : '') }
+      } catch (e) { el.textContent = '' }
+    };
+    ov.addEventListener('focusout', e => { const n = e.target.closest('.rz-n'); if (n && e.target.classList.contains('rz-c')) chequear(n) });
+    ov.addEventListener('change', e => { const n = e.target.closest('.rz-n'); if (n && e.target.classList.contains('rz-p')) chequear(n) });
     ov.addEventListener('change', e => { const d = e.target.closest('[data-l]'); if (d && e.target.type === 'radio') d.querySelector('.rz-ubic').style.display = e.target.value === 'stock' && lineas[+d.dataset.l].fuente === 'prov' ? '' : 'none' });
     ov.querySelector('.rz-ok').onclick = async ev => {
       const quitar = [], acomp = [];
