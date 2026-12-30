@@ -19184,7 +19184,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   async function paIADatos(ms, sellerId, a) {
     const key = process.env.ANTHROPIC_API_KEY; if (!key || !ms.length) return null;
     const firma = ms.length + '|' + ((ms[ms.length - 1] || {}).id || '');
-    if (a.ia && a.ia.firma === firma) return a.ia.res;
+    if (a.ia && a.ia.firma === firma) { const r0 = a.ia.res; if (r0) r0.faltan = PA_REQ.filter(k => !(r0.datos || {})[k]); return r0 }
     const conv = ms.map(x => (String((x.from || {}).user_id) === String(sellerId) ? 'VENDEDOR: ' : 'COMPRADOR: ') + String(x.text || '').replace(/\s+/g, ' ').slice(0, 600)).join('\n').slice(-6000);
     const prompt = 'Conversación de una venta de autopartes en Mercado Libre (de la más vieja a la más nueva):\n' + conv + '\n\nDevolvé SOLO un JSON con los datos de envío que dio el COMPRADOR (nunca inventes ni completes con suposiciones; si un dato no está, dejalo ""):\n{"retira": true si dijo que lo retira en persona, false si quiere envío, null si no está claro, "nombre":"", "dni":"", "telefono":"", "direccion":"calle y número", "localidad":"", "provincia":"", "cp":"", "email":"", "transporte":"si pidió un transporte o correo en particular", "nota":"aclaración corta si hay algo raro"}';
     try {
