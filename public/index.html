@@ -8223,9 +8223,9 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       <h2 style="margin-bottom:16px;color:#2d3277">📦 Preparación de Órdenes</h2>
       <div class="prep-tabs">
         ${can_manage ? `<button class="prep-tab ${currentPrepTab==='sin-preparar'?'active':''}" onclick="switchPrepTab('sin-preparar')">📋 Sin Preparar <span id="prep-count-sinprep" style="display:${prepSinPrepararCount!=null?'inline-block':'none'};min-width:22px;padding:1px 8px;margin-left:6px;border-radius:11px;background:#c0392b;color:#fff;font-weight:800;font-size:13px;vertical-align:middle;box-shadow:0 1px 2px rgba(0,0,0,.2)">${prepSinPrepararCount!=null?prepSinPrepararCount:''}</span></button>` : ''}
+        ${can_manage ? `<button class="prep-tab ${currentPrepTab==='acordar-listos'?'active':''}" onclick="switchPrepTab('acordar-listos')">🚚 Acordar: listos para enviar <span id="prep-count-acordar" style="display:none;background:#e67e22;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>` : ''}
         ${can_operate ? `<button class="prep-tab ${currentPrepTab==='en-preparacion'?'active':''}" onclick="switchPrepTab('en-preparacion')">🔄 En Preparación</button>` : ''}
         <button class="prep-tab ${currentPrepTab==='finalizadas'?'active':''}" onclick="switchPrepTab('finalizadas')">✅ Finalizadas</button>
-        ${can_manage ? `<button class="prep-tab ${currentPrepTab==='acordar-listos'?'active':''}" onclick="switchPrepTab('acordar-listos')">🚚 Acordar: listos para enviar <span id="prep-count-acordar" style="display:none;background:#e67e22;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>` : ''}
         ${currentUser?.role === 'admin' ? `<button class="prep-tab ${currentPrepTab==='estadisticas'?'active':''}" onclick="switchPrepTab('estadisticas')">📊 Estadísticas</button>` : ''}
       </div>
       <div id="prep-tab-content"></div>
