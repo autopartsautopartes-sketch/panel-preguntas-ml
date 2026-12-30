@@ -68,7 +68,15 @@
     box.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { BUSCA = ''; FILTRO = b.dataset.f; pintar(box) });
     box.querySelector('#pa-recargar').onclick = () => cargar(box);
     const guardarF = () => { DESDE = box.querySelector('#pa-desde').value; HASTA = box.querySelector('#pa-hasta').value; try { localStorage.setItem('pa_desde', DESDE); localStorage.setItem('pa_hasta', HASTA) } catch (e) { } pintar(box) };
-    const bi = box.querySelector('#pa-buscar'); const hacer = () => { BUSCA = bi.value.trim(); pintar(box); const n = box.querySelector('#pa-buscar'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length) } };
+    const bi = box.querySelector('#pa-buscar'); const hacer = () => {
+      const txt = bi.value.trim(); const q = txt.replace(/\D/g, '');
+      const M = q.length >= 6 ? (DATA.ventas || []).filter(v => [v.key, v.order_id, v.pack_id, ...(v.order_ids || [])].filter(Boolean).some(x => String(x).includes(q))) : [];
+      if (M.length === 1 && ESTADOS.some(x => x[0] === M[0].estado)) {   // una sola venta: abre directo la solapa de su estado y la marca
+        BUSCA = ''; FILTRO = M[0].estado; DESDE = ''; HASTA = ''; pintar(box);
+        const n = box.querySelector('#pa-buscar'); if (n) n.value = txt;
+        resaltar(box, M[0]); return;
+      }
+      BUSCA = txt; pintar(box); const n = box.querySelector('#pa-buscar'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length) } };
     bi.onkeydown = e => { if (e.key === 'Enter') hacer() }; box.querySelector('#pa-buscar-ir').onclick = hacer;
     const bx = box.querySelector('#pa-buscar-x'); if (bx) bx.onclick = () => { BUSCA = ''; pintar(box) };
     box.querySelectorAll('.pa-ir').forEach(b => b.onclick = () => { BUSCA = ''; FILTRO = b.dataset.f; DESDE = ''; HASTA = ''; pintar(box) });
@@ -108,6 +116,18 @@
     let dia = '', h = '';
     for (const v of L) { const d = new Date(v.fecha).toLocaleDateString('es-AR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }); if (d !== dia) { dia = d; h += `<h4 style="margin:14px 0 6px;color:#2d3277;text-transform:capitalize">${esc(d)}</h4>` } h += f(v) }
     return h;
+  }
+  function resaltar(box, v) {
+    const ids = [v.order_id, v.pack_id, v.key, ...(v.order_ids || [])].filter(Boolean).map(String);
+    const e = ESTADOS.find(x => x[0] === v.estado) || [v.estado, v.estado, '#475569'];
+    const aviso = document.createElement('div'); aviso.style.cssText = 'margin:0 0 10px;padding:8px 12px;border-radius:8px;background:' + e[2] + ';color:#fff;font-weight:700;font-size:14px';
+    aviso.textContent = 'Venta ' + v.order_id + ' · Estado: ' + e[1];
+    const bx = box.querySelector('#pa-buscar'); const ref = bx && bx.parentElement; if (ref) ref.after(aviso);
+    let t = 0; const buscar = () => {
+      const c = [...box.querySelectorAll('.sale-card, [class*="card"]')].find(el => ids.some(id => el.textContent.includes(id)));
+      if (c) { c.style.outline = '3px solid #f59e0b'; c.style.outlineOffset = '2px'; c.scrollIntoView({ behavior: 'smooth', block: 'center' }); return }
+      if (++t < 20) setTimeout(buscar, 300);   // algunas solapas cargan después
+    }; buscar();
   }
   function fila(v) {
     return `<div class="sale-card" style="border-left:4px solid ${COL[v.estado] || '#ccc'};margin-bottom:8px">

@@ -5895,12 +5895,21 @@ route('POST', '/api/prep/acordar-pasar', async (req, res) => {
   if (b.pasar) { o.status = 'in_prep'; o.acordar_pasado_at = new Date().toISOString(); o.acordar_pasado_por = sess.username }
   saveDB(db); sendJSON(res, 200, { ok: true, status: o.status });
 });
+// Pestaña Cancelaciones: finalizar (no se envía) o volver a donde estaba
+route('POST', '/api/prep/cancelacion', async (req, res) => {
+  const sess = requireAuth(req); if (!canPrepManage(sess)) return sendJSON(res, 403, { error: 'Acceso denegado' });
+  const b = await parseBody(req); const db = loadDB(); const o = (db.prep_orders || []).find(x => x.order_id === String(b.order_id || '') && x.status === 'cancelacion'); if (!o) return sendJSON(res, 404, { error: 'No está en Cancelaciones' });
+  const now = new Date().toISOString();
+  if (b.accion === 'volver') { o.status = o.cancel_from === 'acordar_listo' ? 'acordar_listo' : 'in_prep'; delete o.alerta; o.cancelacion_volvio = { at: now, por: sess.username } }
+  else { o.status = 'done'; o.cancelada = true; o.finish_type = o.finish_type || 'normal'; o.done_at = now; o.done_by = sess.username + ' (cancelada)' }
+  saveDB(db); sendJSON(res, 200, { ok: true, status: o.status });
+});
 // Aviso en la tarjeta: venta cancelada o con reclamo mientras está en preparación (no se mueve de pestaña)
 route('POST', '/api/prep/alerta', async (req, res) => {
   const sess = requireAuth(req); if (!canPrepManage(sess)) return sendJSON(res, 403, { error: 'Acceso denegado' });
   const b = await parseBody(req); const db = loadDB(); let n = 0; const vivos = new Set();
-  for (const it of (b.items || []).slice(0, 300)) { const o = (db.prep_orders || []).find(x => x.order_id === String(it.order_id)); if (!o) continue; vivos.add(o.order_id); if (!o.alerta || o.alerta.motivo !== it.motivo) { o.alerta = { motivo: it.motivo === 'cancelado' ? 'cancelado' : 'reclamo', at: new Date().toISOString() }; n++ } }
-  if (b.completo) for (const o of db.prep_orders || []) if (o.alerta && !vivos.has(o.order_id)) { delete o.alerta; n++ }
+  for (const it of (b.items || []).slice(0, 300)) { const o = (db.prep_orders || []).find(x => x.order_id === String(it.order_id)); if (!o) continue; vivos.add(o.order_id); if (!o.alerta || o.alerta.motivo !== it.motivo) { o.alerta = { motivo: it.motivo === 'cancelado' ? 'cancelado' : 'reclamo', at: new Date().toISOString() }; n++ } if (o.alerta.motivo === 'cancelado' && o.status !== 'cancelacion' && o.status !== 'done') { o.cancel_from = o.status; o.status = 'cancelacion'; o.cancelacion_at = new Date().toISOString(); n++ } }
+  if (b.completo) for (const o of db.prep_orders || []) if (o.alerta && o.status !== 'cancelacion' && !vivos.has(o.order_id)) { delete o.alerta; n++ }
   if (n) saveDB(db); sendJSON(res, 200, { ok: true, cambios: n });
 });
 route('GET', '/api/prep/list', async (req, res) => {
@@ -19548,6 +19557,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { console.error('[pprov] migrar', e.message) }
   }
   setTimeout(ppMigrar, 15000);
+  setTimeout(() => { try { const db = loadDB(); let n = 0; for (const p of db.prep_orders || []) if ((p.status === 'in_prep' || p.status === 'acordar_listo') && p.alerta && p.alerta.motivo === 'cancelado') { p.cancel_from = p.status; p.status = 'cancelacion'; p.cancelacion_at = new Date().toISOString(); n++ } if (n) { saveDB(db); console.log('[prep] a Cancelaciones', n) } } catch (e) { } }, 40000);
   // Se eliminaron las pestañas "Advertencia" y "Para cancelar": esas órdenes vuelven a su lugar con un aviso en la tarjeta
   setTimeout(() => { try { const db = loadDB(); let n = 0; for (const p of db.prep_orders || []) {
     if (p.status === 'advertencia') { p.status = p.advertencia_from === 'done' ? 'done' : 'in_prep'; p.alerta = { motivo: p.advertencia_motivo === 'reclamo' ? 'reclamo' : 'cancelado', at: p.advertencia_at || new Date().toISOString() }; n++ }

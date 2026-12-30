@@ -8226,6 +8226,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         ${can_manage ? `<button class="prep-tab ${currentPrepTab==='acordar-listos'?'active':''}" onclick="switchPrepTab('acordar-listos')">🚚 Acordar: listos para enviar <span id="prep-count-acordar" style="display:none;background:#e67e22;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>` : ''}
         ${can_operate ? `<button class="prep-tab ${currentPrepTab==='en-preparacion'?'active':''}" onclick="switchPrepTab('en-preparacion')">🔄 En Preparación</button>` : ''}
         <button class="prep-tab ${currentPrepTab==='finalizadas'?'active':''}" onclick="switchPrepTab('finalizadas')">✅ Finalizadas</button>
+        ${can_manage ? `<button class="prep-tab ${currentPrepTab==='cancelaciones'?'active':''}" onclick="switchPrepTab('cancelaciones')">🚫 Cancelaciones <span id="prep-count-canc" style="display:none;background:#dc2626;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px;margin-left:4px"></span></button>` : ''}
         ${currentUser?.role === 'admin' ? `<button class="prep-tab ${currentPrepTab==='estadisticas'?'active':''}" onclick="switchPrepTab('estadisticas')">📊 Estadísticas</button>` : ''}
       </div>
       <div id="prep-tab-content"></div>
@@ -8243,6 +8244,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     else if (currentPrepTab === 'en-preparacion') loadEnPreparacion();
     else if (currentPrepTab === 'estadisticas') loadEstadisticas();
     else if (currentPrepTab === 'acordar-listos') loadAcordarListos();
+    else if (currentPrepTab === 'cancelaciones') loadCancelaciones();
     else loadFinalizadas();
   }
   // ===== PARA CANCELAR =====
@@ -8284,6 +8286,40 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       }).join('');
       window._ACORDAR_TR = TR;
     } catch (e) { container.innerHTML = '<div class="empty"><p>No se pudo cargar: ' + escapeHtml(e.message || '') + '</p></div>' }
+  }
+  async function loadCancelaciones() {
+    const container = document.getElementById('prep-tab-content');
+    container.innerHTML = '<div class="loading"><div class="spinner"></div><p>Cargando…</p></div>';
+    try {
+      const [L, info] = await Promise.all([fetch('/api/prep/list?status=cancelacion').then(r => r.json()), fetch('/api/pedidos/info').then(r => r.ok ? r.json() : {}).catch(() => ({}))]);
+      PEDINFO = info || {};
+      const b = document.getElementById('prep-count-canc'); if (b) { b.textContent = L.length; b.style.display = L.length ? '' : 'none' }
+      if (!L.length) { container.innerHTML = '<div class="empty"><p>No hay ventas canceladas para revisar.</p></div>'; return }
+      L.sort((a, b) => String(b.cancelacion_at || '').localeCompare(String(a.cancelacion_at || '')));
+      container.innerHTML = `<p style="color:#64748b;font-size:13px;margin:0 0 12px">${L.length} venta${L.length !== 1 ? 's' : ''} cancelada${L.length !== 1 ? 's' : ''} que estaban por prepararse. No las prepares: guardá el producto y finalizala, o devolvela si la cancelación no corresponde.</p>` + L.map(o => {
+        const oid = escapeHtml(o.order_id);
+        const pi = [o.pack_id, o.order_id, ...(o.order_ids || [])].filter(Boolean).map(String).map(k => PEDINFO[k]).find(Boolean);
+        return `<div class="sale-card" data-ccard="${oid}" style="border-left:4px solid #dc2626">
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:15px">${escapeHtml(o.account_name || '')} · Venta ${escapeHtml((o.order_ids || [])[0] || o.order_id)}</b><span style="font-size:12px;color:#64748b">${escapeHtml(o.buyer_name || '')} · vendida ${o.date_created ? formatDateTime(o.date_created) : ''}</span></div>
+          <div style="font-size:12px;color:#991b1b;margin-top:4px">Cancelada · detectada ${o.cancelacion_at ? formatDateTime(o.cancelacion_at) : ''} · estaba en ${o.cancel_from === 'acordar_listo' ? 'Acordar listos' : 'En preparación'} · sucursal ${escapeHtml(o.sucursal || '')}${o.alerta && o.alerta.nota ? ' · ' + escapeHtml(o.alerta.nota) : ''}</div>
+          ${(o.items || []).map(i => `<div style="font-size:13px;margin-top:4px">${escapeHtml(i.title || '')} · ${i.quantity} u.${i.sku ? ' · SKU ' + escapeHtml(i.sku) : ''}</div>`).join('')}
+          ${pedidoHtml(pi)}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <button class="btn-preparar" style="background:#dc2626" onclick="cancelacionAccion('${oid}', this, 'finalizar')">✔ Finalizar (no se envía)</button>
+            <button class="btn-preparar" style="background:#fff;color:#2d3277;border:1px solid #cbd5e1" onclick="cancelacionAccion('${oid}', this, 'volver')">↩ Volver a ${o.cancel_from === 'acordar_listo' ? 'Acordar listos' : 'En preparación'}</button>
+          </div></div>`;
+      }).join('');
+    } catch (e) { container.innerHTML = '<div class="empty"><p>No se pudo cargar: ' + escapeHtml(e.message || '') + '</p></div>' }
+  }
+  async function cancelacionAccion(oid, btn, accion) {
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/prep/cancelacion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_id: oid, accion }) });
+      const j = await r.json(); if (!r.ok) throw new Error(j.error);
+      showToast(accion === 'volver' ? 'Devuelta' : 'Finalizada como cancelada', 'success');
+      document.querySelector(`[data-ccard="${CSS.escape(oid)}"]`)?.remove();
+      const b = document.getElementById('prep-count-canc'); if (b) { const n = document.querySelectorAll('[data-ccard]').length; b.textContent = n; b.style.display = n ? '' : 'none' }
+    } catch (e) { btn.disabled = false; showToast(e.message || 'Error', 'error') }
   }
   async function acordarPasar(oid, btn, modo) {
     const card = document.querySelector(`[data-acard="${CSS.escape(oid)}"]`); const sd = {};
@@ -8405,7 +8441,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       }
       const candidates = [];
       for (const o of preps) {
-        if (o.status !== 'in_prep' && o.status !== 'acordar_listo') continue;   // solo lo que todavía se está preparando
+        if (o.status !== 'in_prep' && o.status !== 'acordar_listo' && o.status !== 'cancelacion') continue;   // solo lo que todavía no salió
         if (String(o.date_created || '').slice(0, 10) < PREP_ADVERT_CUTOFF) continue;
         const ids = [o.order_id, ...(o.order_ids || [])].filter(v => v != null).map(String);
         let mlStatus = null;
@@ -8421,6 +8457,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
     } catch (e) { /* silencioso */ }
     prepAdvertScanning = false;
     // Solo actualizamos el badge/aviso global. NO re-renderizamos solapas (eso interrumpía impresión y causaba bucle).
+    try { const r = await fetch('/api/prep/list?status=cancelacion', { credentials: 'same-origin' }); const L = r.ok ? await r.json() : []; const b = document.getElementById('prep-count-canc'); if (b) { b.textContent = L.length; b.style.display = L.length ? '' : 'none' } } catch (e) {}
     try { const r = await fetch('/api/prep/list?status=acordar_listo', { credentials: 'same-origin' }); const L = r.ok ? await r.json() : []; const b = document.getElementById('prep-count-acordar'); if (b) { b.textContent = L.length; b.style.display = L.length ? '' : 'none' } } catch (e) {}
   }
   let _prepAdvertPrev = 0;
@@ -16077,7 +16114,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="BBA">
   <option value="CROMOSOL">
 </datalist>
-<script src="/pedauto.js?v=19"></script>
+<script src="/pedauto.js?v=20"></script>
 <script src="/reemplazo.js?v=2"></script>
 </body>
 </html>
