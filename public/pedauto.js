@@ -115,7 +115,7 @@
     const s = SALES[v.key] || {}; const oid = (s.order_ids && s.order_ids[0]) || v.order_id;
     const rev = v.estado === 'revisar' || v.estado === 'sin_codigo';
     let h = '';
-    if (rev || v.estado === 'acordar') h += `<button style="${BTN}" onclick="openPrepDialog('messages','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">💬 Mensajes</button><button style="${BTN}" onclick="openPrepDialog('questions','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">❓ Preguntas</button>`;
+    if (rev || v.estado === 'acordar' || v.estado === 'faltan_datos') h += `<button style="${BTN}" onclick="openPrepDialog('messages','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">💬 Mensajes</button><button style="${BTN}" onclick="openPrepDialog('questions','${esc(oid)}','${esc(v.account_id)}','${esc(s.buyer_id || '')}')">❓ Preguntas</button>`;
     if (rev) h += `<button style="${BTN}" class="pa-edit" data-k="${esc(v.key)}">✏️ Editar códigos</button><button style="${BTN};border-color:#1a7f37;color:#1a7f37;font-weight:600" class="pa-listo" data-k="${esc(v.key)}">✓ Pasar a Listo para pedir</button>
       <div class="pa-ed" data-k="${esc(v.key)}" style="display:none;margin-top:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:8px">
         <div class="pa-filas">${(v.comps && v.comps.length ? v.comps : [{ codigo: '', cantidad: 1, proveedor: 'DM' }]).map(filaCod).join('')}</div>
