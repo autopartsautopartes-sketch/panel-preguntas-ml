@@ -12,7 +12,7 @@ window.HYUNDAI = (() => {
   }
   async function una([cu, id]) {
     const it = await ml(cu, '/items/' + id);
-    if (!it || ['closed', 'inactive'].includes(it.status) || it.deleted) { E.saltadas.push([cu, id, 'ya no está activa: ' + (it && it.status)]); return }
+    if (!it || it.status === 'closed' || it.deleted) { E.saltadas.push([cu, id, 'ya no está activa: ' + (it && it.status)]); return }
     if ((it.variations || []).length) { E.saltadas.push([cu, id, 'tiene variantes']); return }
     const fam = nuevoTitulo(it.family_name || it.title); if (!fam) { E.saltadas.push([cu, id, 'no entra "Adaptable A" en 60 letras: ' + (it.family_name || it.title)]); return }
     let desc = ''; try { desc = (await ml(cu, '/items/' + id + '/description')).plain_text || '' } catch (e) { }
