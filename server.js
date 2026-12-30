@@ -19111,11 +19111,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     for (let unit of String(sku || '').split('+')) {
       unit = unit.trim().replace(/^OFF_/i, ''); if (!unit) continue;
       const i = unit.lastIndexOf('_'); if (i < 1) return null;
-      const codigo = unit.slice(0, i).trim(), suf = unit.slice(i + 1).replace(/\s+/g, '');
+      let codigo = unit.slice(0, i).trim(); const suf = unit.slice(i + 1).replace(/\s+/g, '');
+      let mult = 1; const mx = codigo.match(/^(.*?)\s+X(\d+)(?:\s+[A-Za-z]+)*$/i); if (mx) { codigo = mx[1].trim(); mult = parseInt(mx[2], 10) || 1 }   // "12115/10I X1 CROMOSOL"
       const m = suf.match(/^([A-Za-z]+?)[Xx-](\d+)$/);
       const pk = (m ? m[1] : suf).toUpperCase(), n = m ? parseInt(m[2], 10) : 1;
       const prov = PA_PROV[pk]; if (!prov || !codigo) return null;
-      out.push({ codigo, proveedor: prov, cantidad: n * (qty || 1) });
+      out.push({ codigo, proveedor: prov, cantidad: n * mult * (qty || 1) });
     }
     return out.length ? out : null;
   }
