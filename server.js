@@ -19476,7 +19476,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       db = loadDB(); if (!db.prep_orders) db.prep_orders = [];
       if (db.prep_orders.some(p => prepKeys(p).includes(String(sv.order_id)))) { out.push({ key, ya: true }); continue }
       const now = new Date().toISOString();
-      db.prep_orders.push({ order_id: String(sv.order_id), order_ids: sv.order_ids || [String(sv.order_id)], pack_id: sv.pack_id || null, account_id: sv.account_id, account_name: sv.account_name, seller_id: sv.seller_id,
+      db.prep_orders.push({ order_id: String(sv.pack_id || sv.order_id), order_ids: sv.order_ids || [String(sv.order_id)], pack_id: sv.pack_id || null, account_id: sv.account_id, account_name: sv.account_name, seller_id: sv.seller_id,
         buyer_name: sv.buyer_name || '', buyer_id: String(sv.buyer_id || ''), sucursal: (o.stock || []).some(x => x.sucursal === 'Rufino') ? 'Rufino' : 'San Martin', items: sv.items || [], shipping_id: sv.shipping_id ? String(sv.shipping_id) : null, shipping_type: sv.shipping_type || 'drop_off',
         total_amount: sv.total_amount || 0, date_created: sv.date_created || now, status: 'in_prep', finish_type: 'normal', priority: paPrio(sv.shipping_type), notes: '', note_id: null, added_at: now, added_by: (user || '') + ' (al cargar la factura)', done_at: null, done_by: null,
         shipping_data: e && e.datos ? Object.assign({}, e.datos, { transporte: e.transporte || 'Vía Cargo', observaciones: 'Transporte: ' + (e.transporte || 'Vía Cargo') }) : null, auto_factura: true });
@@ -19523,6 +19523,10 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { console.error('[pprov] migrar', e.message) }
   }
   setTimeout(ppMigrar, 15000);
+  // Preparación usa el n° de pack como order_id (igual que el botón manual): arreglar las que pasaron solas con el n° de orden
+  setTimeout(() => { try { const db = loadDB(); let n = 0; const ids = new Set((db.prep_orders || []).map(p => String(p.order_id)));
+    for (const p of db.prep_orders || []) if (p.pack_id && String(p.order_id) !== String(p.pack_id) && !ids.has(String(p.pack_id))) { ids.add(String(p.pack_id)); p.order_ids = [...new Set([...(p.order_ids || []), String(p.order_id)])]; p.order_id = String(p.pack_id); n++ }
+    if (n) { saveDB(db); console.log('[prep] order_id → pack', n) } } catch (e) { } }, 25000);
   // códigos mal leídos del SKU ("12115/10I X1 CROMOSOL") en pedidos abiertos
   setTimeout(() => { try {
     const fx = c => { const m = String(c || '').match(/^(.*?)\s+X(\d+)(?:\s+[A-Za-z]+)*$/i); return m ? m[1].trim() : c };
