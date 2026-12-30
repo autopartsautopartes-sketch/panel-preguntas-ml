@@ -19178,6 +19178,24 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!r.ok) { const t = await r.text(); throw new Error('ML ' + r.status + ': ' + t.slice(0, 200)) }
   }
   // Avanza el diálogo de una venta "acordar". Devuelve el estado para la clasificación.
+  // La IA lee la conversación y saca los datos de envío aunque el comprador no use el formato (caché por conversación)
+  async function paIADatos(ms, sellerId, a) {
+    const key = process.env.ANTHROPIC_API_KEY; if (!key || !ms.length) return null;
+    const firma = ms.length + '|' + ((ms[ms.length - 1] || {}).id || '');
+    if (a.ia && a.ia.firma === firma) return a.ia.res;
+    const conv = ms.map(x => (String((x.from || {}).user_id) === String(sellerId) ? 'VENDEDOR: ' : 'COMPRADOR: ') + String(x.text || '').replace(/\s+/g, ' ').slice(0, 600)).join('\n').slice(-6000);
+    const prompt = 'Conversación de una venta de autopartes en Mercado Libre (de la más vieja a la más nueva):\n' + conv + '\n\nDevolvé SOLO un JSON con los datos de envío que dio el COMPRADOR (nunca inventes ni completes con suposiciones; si un dato no está, dejalo ""):\n{"retira": true si dijo que lo retira en persona, false si quiere envío, null si no está claro, "nombre":"", "dni":"", "telefono":"", "direccion":"calle y número", "localidad":"", "provincia":"", "cp":"", "email":"", "transporte":"si pidió un transporte o correo en particular", "nota":"aclaración corta si hay algo raro"}';
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 600, messages: [{ role: 'user', content: prompt }] }) });
+      const j = await r.json().catch(() => ({})); if (!r.ok) return null;
+      const m = ((j.content || []).filter(x => x.type === 'text').map(x => x.text).join('')).match(/\{[\s\S]*\}/); if (!m) return null;
+      const o = JSON.parse(m[0]); const datos = {}; for (const [k] of PA_CAMPOS) if (o[k] && String(o[k]).trim()) datos[k] = String(o[k]).trim();
+      if (o.email) datos.email = String(o.email).trim();
+      const faltan = PA_CAMPOS.map(x => x[0]).filter(k => !datos[k]);
+      const res = { retira: o.retira === true, envio: o.retira === false || Object.keys(datos).length >= 3, datos, faltan, transporte: o.transporte || '', nota: o.nota || '' };
+      a.ia = { firma, res, at: new Date().toISOString() }; return res;
+    } catch (e) { return null }
+  }
   function ppEnvioAPrep(key, datos, oid) {
     try { const db = loadDB(); let n = 0; for (const p of db.prep_orders || []) if (!p.shipping_data && (prepKeys(p).includes(String(key)) || (oid && prepKeys(p).includes(String(oid))))) { p.shipping_data = Object.assign({}, datos, { transporte: 'Vía Cargo', observaciones: 'Transporte: Vía Cargo' }); n++ } if (n) saveDB(db) } catch (e) { }
   }
@@ -19186,18 +19204,26 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const a = d.acordar[v.key] || (d.acordar[v.key] = { etapa: 'nuevo', enviados: [], recordatorios: 0 });
     a.v = { key: v.key, order_id: v.order_id, account_id: v.account_id, buyer_id: v.buyer_id, hoja, fecha: v.date_created };
     const puede = d.config.mensajes_activo || (d.config.prueba || []).includes(String(v.key)) || (d.config.prueba || []).includes(String(v.order_id));
-    if (['retiro', 'envio_ok', 'revisar'].includes(a.etapa)) return a;
+    if (['retiro', 'envio_ok'].includes(a.etapa)) return a;
     let ms; try { const m = await mlGet(`https://api.mercadolibre.com/messages/packs/${v.key}/sellers/${acc.seller_id}`, token, { tag: 'post_sale', limit: 50, mark_as_read: false }); ms = (m.messages || []).slice().reverse() } catch (e) { a.error = 'no se pudieron leer los mensajes'; return a }
     const nuestros = new Set(a.enviados.map(x => x.texto));
     const delComprador = ms.filter(x => String((x.from || {}).user_id) !== String(acc.seller_id));
     const tsUlt = a.enviados.length ? Date.parse(a.enviados[a.enviados.length - 1].t) : 0;
     const nuevos = delComprador.filter(x => Date.parse(x.message_date && x.message_date.created || x.date_created || 0) > (a.leido_hasta || 0));
     const manda = async (clave) => { if (!puede) { a.pendiente = clave; return false } const tx = PA_TXT[clave]; await paEnviar(acc, token, v, tx); a.enviados.push({ t: new Date().toISOString(), clave, texto: tx }); a.pendiente = ''; return true };
+    const conIA = async (motivo) => {   // la IA revisa toda la conversación: si están todos los datos, quedan cargados
+      const ia = await paIADatos(ms, acc.seller_id, a); if (!ia) { a.etapa = 'revisar'; a.motivo = a.motivo || motivo; return a }
+      if (ia.retira) { a.etapa = 'revisar'; a.motivo = 'Según la conversación lo retira en el local: confirmalo'; return a }
+      if (ia.envio && !ia.faltan.length) { const dd = Object.assign({}, a.datos || {}, ia.datos); a.datos = dd; a.etapa = 'envio_ok'; a.por_ia = true; d.envio = d.envio || {}; d.envio[v.key] = { datos: dd, transporte: 'Vía Cargo', at: new Date().toISOString(), ia: true }; ppEnvioAPrep(v.key, dd, v.order_id); return a }
+      a.datos = Object.assign({}, a.datos || {}, ia.datos); a.faltan = ia.faltan; a.etapa = 'revisar';
+      a.motivo = ia.envio ? 'Faltan datos de envío: ' + ia.faltan.map(k => PA_NOMCAMPO[k]).join(', ') : motivo; return a;
+    };
     try {
+      if (a.etapa === 'revisar') return await conIA(a.motivo || 'Revisar la conversación');
       if (a.etapa === 'nuevo') {
         // si la conversación ya tiene mensajes (del comprador o de una persona), no se interviene
         const ajenos = ms.filter(x => !nuestros.has(x.text));
-        if (ajenos.length) { a.etapa = 'revisar'; a.motivo = 'La conversación ya tenía mensajes antes del automático'; return a }
+        if (ajenos.length) return await conIA('La conversación ya tenía mensajes antes del automático');
         if (hoja === 'JORGE') { if (await manda('datos')) a.etapa = 'esperando_datos'; else a.etapa_prevista = 'esperando_datos' }
         else { if (await manda('opcion')) a.etapa = 'esperando_opcion'; else a.etapa_prevista = 'esperando_opcion' }
         return a;
@@ -19210,13 +19236,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
           const uno = /^\s*1\b/.test(norm) || /\bretir|\bbusc/.test(norm), dos = /^\s*2\b/.test(norm) || /envi|mand|despach/.test(norm);
           if (uno && !dos) { a.etapa = 'retiro'; await manda('retiro'); return a }
           if (dos && !uno) { await manda('datos'); a.etapa = 'esperando_datos'; a.recordatorios = 0; const dd = paDatos(txt); if (Object.keys(dd).length >= 5) { a.datos = dd } return a }
-          a.etapa = 'revisar'; a.motivo = 'Respondió algo que no es 1 ni 2: "' + txt.slice(0, 120) + '"'; return a;
+          return await conIA('Respondió algo que no es 1 ni 2: "' + txt.slice(0, 120) + '"');
         }
         if (a.etapa === 'esperando_datos') {
           const dd = Object.assign({}, a.datos || {}, paDatos(txt)); a.datos = dd;
           const faltan = PA_CAMPOS.map(x => x[0]).filter(k => !dd[k]);
           if (!faltan.length) { a.etapa = 'envio_ok'; d.envio = d.envio || {}; d.envio[v.key] = { datos: dd, transporte: 'Vía Cargo', at: new Date().toISOString() }; ppEnvioAPrep(v.key, dd, v.order_id); await manda('gracias'); return a }
-          a.faltan = faltan; a.etapa = 'revisar'; a.motivo = 'Faltan datos de envío: ' + faltan.map(k => PA_NOMCAMPO[k]).join(', '); return a;
+          a.faltan = faltan; return await conIA('Faltan datos de envío: ' + faltan.map(k => PA_NOMCAMPO[k]).join(', '));
         }
       }
       // recordatorio cada 12 h (hasta 3)
@@ -19337,6 +19363,17 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         r.pedidos = provs.map(p => ord.hechos && ord.hechos[p] && ord.hechos[p].num).filter(Boolean);
         if (!recibido && (ord.items || []).some(i => i.recibido)) r.motivo = 'Recibido en parte: ' + (ord.items || []).filter(i => Number(i.recibido || 0) < Number(i.cantidad || 0)).map(i => i.codigo + ' falta ' + (i.cantidad - (i.recibido || 0))).join(', ');
         if (recibido && ord.stock && ord.stock.length) r.motivo = 'Parte sale de stock: ' + ord.stock.map(x => x.codigo + ' (' + (x.ubicacion || '') + ')').join(', ');
+        // acordar con el vendedor: con todo recibido, sin datos de envío no pasa a Preparación; cuando la IA los encuentra completos, pasa sola
+        if (v.shipping_type === 'agreement' && r.estado === 'recibido') {
+          const tk0 = tokens[v.account_id]; let a = (d.acordar || {})[v.key];
+          if (tk0 && !(d.envio || {})[v.key]) { try { a = await paAcordar(acc, tk0, v, d, hoja) } catch (e) { } }
+          const env = (d.envio || {})[v.key];
+          if (env && env.datos) {
+            try { const pr = await paAPrep([v.key], 'automático', d); if ((pr[0] || {}).ok || (pr[0] || {}).ya) { r.estado = 'en_preparacion'; r.motivo = 'Pasó sola a Preparación con los datos de envío' + (env.ia ? ' (leídos por la IA)' : '') } } catch (e) { }
+          } else if (!(a && a.etapa === 'retiro')) {
+            r.estado = 'faltan_datos'; r.motivo = 'Están todos los productos, faltan los datos de envío' + (a && a.faltan && a.faltan.length ? ': ' + a.faltan.map(k => PA_NOMCAMPO[k]).join(', ') : '') + (a && a.etapa ? ' · ' + ({ esperando_opcion: 'le preguntamos si retira o se envía', esperando_datos: 'le pedimos los datos', revisar: 'revisar la conversación', nuevo: 'todavía no se le escribió' }[a.etapa] || '') : '');
+          }
+        }
         out.push(r); continue;
       }
       let comps = [];
@@ -19424,14 +19461,15 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   }
   // prioridad en Preparación: Flex 1 · correo con etiqueta 2 · transporte/acordar (sin etiqueta) 3
   const paPrio = t => /flex|self_service/i.test(String(t || '')) ? 1 : (!t || /agreement|acordar|custom|not_specified/i.test(String(t))) ? 3 : 2;
-  async function paAPrep(keys, user) {
+  async function paAPrep(keys, user, dIn) {
     const out = [];
     for (const key of keys || []) {
       let db = loadDB(); const o = (db.sale_orders || []).find(x => x.type === 'pedido' && String(x.order_id) === String(key) && x.status === 'open'); if (!o) continue;
       const ya = (db.prep_orders || []).some(p => prepKeys(p).includes(String(key)) || (o.sale && prepKeys(p).includes(String(o.sale.order_id))));
       if (ya) { out.push({ key, ya: true }); continue }
       const sv = o.sale || await paVentaML(o); if (!sv) { out.push({ key, error: 'no pude leer la venta en ML' }); continue }
-      const d = paLoad(); const e = (d.envio || {})[String(key)];
+      const d = dIn || paLoad(); const e = (d.envio || {})[String(key)];
+      if (sv.shipping_type === 'agreement' && !(e && e.datos) && !(((d.acordar || {})[String(key)] || {}).etapa === 'retiro')) { out.push({ key, falta_datos: true }); continue }   // acordar sin datos de envío: espera
       db = loadDB(); if (!db.prep_orders) db.prep_orders = [];
       if (db.prep_orders.some(p => prepKeys(p).includes(String(sv.order_id)))) { out.push({ key, ya: true }); continue }
       const now = new Date().toISOString();

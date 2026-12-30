@@ -9,6 +9,7 @@
     ['pedido_armado', 'Pedido armado (falta cargar en el proveedor)', '#2d3277'],
     ['pedido_hecho', 'Pedidos hechos (pendientes de factura)', '#475569'],
     ['faltante', 'Faltó entregar el proveedor', '#dc2626'],
+    ['faltan_datos', 'Recibido: faltan datos de envío', '#b45309'],
     ['recibido', 'Recibido: pasar a preparación', '#0f766e'],
     ['devolver', 'Para devolver o a stock', '#b91c1c'],
     ['rojo', 'Marcar en rojo en el Excel', '#dc2626'],
