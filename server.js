@@ -19162,6 +19162,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     gracias: '¡Muchas gracias! Recibimos tus datos correctamente. Ya estamos preparando y embalando tu pedido; apenas lo despachemos te enviamos por este medio el número de guía para que puedas seguirlo.'
   };
   const PA_CAMPOS = [['nombre', /nombre/], ['dni', /dni|documento/], ['telefono', /tel|cel|whats/], ['direccion', /calle|direcc|domicil/], ['localidad', /localidad|ciudad/], ['provincia', /provincia/], ['cp', /postal|\bcp\b|c\.p/]];
+  // obligatorios para despachar: la dirección y el código postal suman pero no frenan (lo importante es localidad y provincia)
+  const PA_REQ = ['nombre', 'dni', 'telefono', 'localidad', 'provincia'];
   const PA_NOMCAMPO = { nombre: 'nombre y apellido', dni: 'DNI', telefono: 'teléfono', direccion: 'calle y número', localidad: 'localidad', provincia: 'provincia', cp: 'código postal' };
   function paDatos(txt) {
     const o = {};
@@ -19191,7 +19193,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const m = ((j.content || []).filter(x => x.type === 'text').map(x => x.text).join('')).match(/\{[\s\S]*\}/); if (!m) return null;
       const o = JSON.parse(m[0]); const datos = {}; for (const [k] of PA_CAMPOS) if (o[k] && String(o[k]).trim()) datos[k] = String(o[k]).trim();
       if (o.email) datos.email = String(o.email).trim();
-      const faltan = PA_CAMPOS.map(x => x[0]).filter(k => !datos[k]);
+      const faltan = PA_REQ.filter(k => !datos[k]);
       const res = { retira: o.retira === true, envio: o.retira === false || Object.keys(datos).length >= 3, datos, faltan, transporte: o.transporte || '', nota: o.nota || '' };
       a.ia = { firma, res, at: new Date().toISOString() }; return res;
     } catch (e) { return null }
@@ -19240,7 +19242,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         }
         if (a.etapa === 'esperando_datos') {
           const dd = Object.assign({}, a.datos || {}, paDatos(txt)); a.datos = dd;
-          const faltan = PA_CAMPOS.map(x => x[0]).filter(k => !dd[k]);
+          const faltan = PA_REQ.filter(k => !dd[k]);
           if (!faltan.length) { a.etapa = 'envio_ok'; d.envio = d.envio || {}; d.envio[v.key] = { datos: dd, transporte: 'Vía Cargo', at: new Date().toISOString() }; ppEnvioAPrep(v.key, dd, v.order_id); await manda('gracias'); return a }
           a.faltan = faltan; return await conIA('Faltan datos de envío: ' + faltan.map(k => PA_NOMCAMPO[k]).join(', '));
         }
