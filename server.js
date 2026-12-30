@@ -19312,6 +19312,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         const recibido = (ord.items || []).every(i => Number(i.recibido || 0) >= Number(i.cantidad || 0));   // sin renglones de proveedor = todo sale de stock: listo para preparar
         r.recibido = (ord.items || []).map(i => ({ codigo: i.codigo, cantidad: i.cantidad, recibido: i.recibido || 0, factura: i.factura || '' }));
         r.estado = recibido ? 'recibido' : provs.length && provs.every(p => ord.hechos && ord.hechos[p]) ? 'pedido_hecho' : 'pedido_armado';
+        const falt = (ord.items || []).filter(i => i.faltante > 0); if (falt.length) { r.estado = 'faltante'; r.motivo = 'El proveedor no entregó: ' + falt.map(i => i.codigo + ' ×' + i.faltante + ' (' + i.proveedor + ')').join(', '); out.push(r); continue }
+        r.pedidos = provs.map(p => ord.hechos && ord.hechos[p] && ord.hechos[p].num).filter(Boolean);
         if (!recibido && (ord.items || []).some(i => i.recibido)) r.motivo = 'Recibido en parte: ' + (ord.items || []).filter(i => Number(i.recibido || 0) < Number(i.cantidad || 0)).map(i => i.codigo + ' falta ' + (i.cantidad - (i.recibido || 0))).join(', ');
         if (recibido && ord.stock && ord.stock.length) r.motivo = 'Parte sale de stock: ' + ord.stock.map(x => x.codigo + ' (' + (x.ubicacion || '') + ')').join(', ');
         out.push(r); continue;
@@ -19369,7 +19371,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pedauto/armar', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const L = Array.isArray(b.ventas) ? b.ventas : [];
-    const db = loadDB(); if (!db.sale_orders) db.sale_orders = []; let n = 0;
+    const db = loadDB(); if (!db.sale_orders) db.sale_orders = []; let n = 0; const nuevos = [];
     for (const v of L) {
       if (db.sale_orders.some(o => o.type === 'pedido' && String(o.order_id) === String(v.key) && o.status === 'open')) continue;
       const items = (v.comps || []).filter(c => c.fuente !== 'stock').map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
@@ -19378,10 +19380,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       if (stock.length) { const d = paLoad(); d.rojo = d.rojo || []; for (const c of (v.comps || []).filter(c => c.fuente === 'stock')) if (!d.rojo.some(x => x.venta === String(v.key) && x.codigo === c.codigo)) d.rojo.push({ id: crypto.randomUUID(), venta: String(v.key), order_id: v.order_id, cuenta: v.cuenta || '', hoja: c.hoja, filas: c.filas || [], codigo: c.codigo, proveedor: c.proveedor, cantidad: c.cantidad, ubicacion: c.ubicacion, creado: new Date().toISOString(), estado: 'pendiente' }); paSave(d) }
       const SK = ['order_id', 'order_ids', 'pack_id', 'account_id', 'account_name', 'seller_id', 'buyer_name', 'buyer_id', 'items', 'shipping_id', 'shipping_type', 'total_amount', 'date_created']; const sale = v.sale && typeof v.sale === 'object' ? Object.fromEntries(SK.map(k => [k, v.sale[k]])) : null;
       if (sale && Array.isArray(sale.items)) sale.items = sale.items.slice(0, 30).map(i => ({ id: i.id, title: i.title, sku: i.sku, quantity: i.quantity, unit_price: i.unit_price, thumbnail: i.thumbnail, permalink: i.permalink, variation_id: i.variation_id }));
-      db.sale_orders.push({ id: crypto.randomUUID(), order_id: String(v.key), account_id: v.account_id, account_name: v.cuenta || '', date: v.fecha || '', items, stock, type: 'pedido', status: 'open', auto: true, armado_por: sess.username, created_at: Date.now(), updated_at: Date.now(), hechos: {}, sale });
+      const so = { id: crypto.randomUUID(), order_id: String(v.key), account_id: v.account_id, account_name: v.cuenta || '', date: v.fecha || '', items, stock, type: 'pedido', status: 'open', auto: true, armado_por: sess.username, created_at: Date.now(), updated_at: Date.now(), hechos: {}, sale };
+      db.sale_orders.push(so); nuevos.push(so);
       n++;
     }
-    saveDB(db); sendJSON(res, 200, { ok: true, armados: n });
+    // Un pedido por proveedor (DM / CROMOSOL / BBA / OTERO) con fecha y hora: queda "pendiente de factura"
+    const creados = ppCrear(nuevos.flatMap(o => (o.items || []).map(i => ({ o, codigo: i.codigo, cantidad: i.cantidad, proveedor: i.proveedor }))), sess.username);
+    saveDB(db); sendJSON(res, 200, { ok: true, armados: n, pedidos: creados });
   });
   // Pasa a Preparación (sucursal San Martín) las ventas cuyo pedido ya se recibió completo con la factura.
   async function paVentaML(o) {
@@ -19415,6 +19420,85 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     return out;
   }
+  // lineas: [{ o (sale_order, se modifica: hechos), codigo, cantidad, proveedor }]. Devuelve los pedidos creados.
+  function ppCrear(lineas, user) {
+    const d = paLoad(); d.pprov = d.pprov || []; const at = new Date().toISOString(); const creados = []; const porProv = {};
+    for (const l of lineas) { const P = String(l.proveedor || '').toUpperCase(); if (!P || !(Number(l.cantidad) > 0)) continue; const x = porProv[P] || (porProv[P] = { items: {}, ords: new Set() }); const k = String(l.codigo).trim().toUpperCase(); const it = x.items[k] || (x.items[k] = { codigo: l.codigo, cantidad: 0, entregado: 0, ventas: [] }); it.cantidad += Number(l.cantidad); it.ventas.push({ key: l.o.order_id, cuenta: l.o.account_name, cantidad: Number(l.cantidad) }); x.ords.add(l.o) }
+    for (const P in porProv) {
+      const num = P + '-' + new Date(Date.now() - 3 * 3600e3).toISOString().slice(2, 16).replace(/[-:]/g, '').replace('T', '-');
+      const pp = { id: crypto.randomUUID(), num, proveedor: P, at, por: user || '', estado: 'pendiente', items: Object.values(porProv[P].items), docs: [] };
+      d.pprov.push(pp); creados.push({ id: pp.id, num, proveedor: P, items: pp.items.length });
+      for (const o of porProv[P].ords) { o.hechos = o.hechos || {}; o.hechos[P] = { at, por: user || '', pprov: pp.id, num } }
+    }
+    paSave(d); return creados;
+  }
+  // "Volver a pedir" lo que el proveedor no entregó: arma un pedido nuevo solo con lo faltante
+  route('POST', '/api/pedauto/repedir', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const keys = new Set((b.keys || []).map(String)); const db = loadDB(); const lineas = [];
+    for (const o of db.sale_orders || []) if (o.type === 'pedido' && o.status === 'open' && keys.has(String(o.order_id))) for (const i of o.items || []) if (i.faltante > 0) { lineas.push({ o, codigo: i.codigo, cantidad: i.faltante, proveedor: i.proveedor }); i.repedido = (i.repedido || 0) + i.faltante; i.faltante = 0; o.updated_at = Date.now() }
+    if (!lineas.length) return sendJSON(res, 400, { error: 'No hay faltantes para volver a pedir' });
+    const creados = ppCrear(lineas, sess.username); saveDB(db); sendJSON(res, 200, { ok: true, pedidos: creados });
+  });
+  // ---- Pedidos a proveedores (uno por proveedor y por armado) ----
+  const ppNorm = c => String(c || '').toUpperCase().replace(/[\s.\-\/]/g, '');
+  function ppResumen(pp) { const tot = pp.items.reduce((a, i) => a + i.cantidad, 0), ent = pp.items.reduce((a, i) => a + Math.min(i.cantidad, i.entregado || 0), 0); return { ...pp, total: tot, entregado: ent, pct: tot ? Math.round(ent / tot * 100) : 0 } }
+  route('GET', '/api/pprov', async (req, res) => {
+    if (!paUser(req) && !(ffUser(req) || {}).admin) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const u = new URL(req.url, 'http://x'); const est = u.searchParams.get('estado') || 'pendiente';
+    const L = (paLoad().pprov || []).filter(p => est === 'todos' || p.estado === est).slice().reverse().slice(0, 200).map(ppResumen);
+    sendJSON(res, 200, { pedidos: L });
+  });
+  route('GET', '/api/pprov/export', async (req, res) => {
+    if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const id = new URL(req.url, 'http://x').searchParams.get('id'); const pp = (paLoad().pprov || []).find(p => p.id === id); if (!pp) return sendJSON(res, 404, { error: 'No está' });
+    const csv = '\ufeffCODIGO;CANTIDAD\r\n' + pp.items.map(i => `${i.codigo};${i.cantidad}`).join('\r\n') + '\r\n';
+    res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="Pedido_${pp.num}.csv"` }); res.end(csv);
+  });
+  // Reparte los productos de un comprobante entre los pedidos pendientes de ese proveedor (el más viejo primero).
+  function ppCruzar(provNombre, items, aplicar, doc) {
+    const P = ffProvKey(provNombre); const d = paLoad();
+    const L = (d.pprov || []).filter(p => p.estado === 'pendiente' && p.proveedor === P).sort((a, b) => a.at.localeCompare(b.at));
+    const quedan = {}; let totDoc = 0; for (const it of items || []) { const k = ppNorm(it.codigo); const n = Number(it.cantidad) || 0; if (k && n > 0) { quedan[k] = (quedan[k] || 0) + n; totDoc += n } }
+    const usados = {};
+    for (const pp of L) for (const i of pp.items) {
+      const k = ppNorm(i.codigo); const falta = i.cantidad - (i.entregado || 0); if (!(falta > 0) || !(quedan[k] > 0)) continue;
+      const t = Math.min(falta, quedan[k]); quedan[k] -= t; const u = usados[pp.id] || (usados[pp.id] = { id: pp.id, num: pp.num, at: pp.at, unidades: 0, codigos: [] }); u.unidades += t; u.codigos.push({ codigo: i.codigo, cantidad: t });
+      if (aplicar) i.entregado = (i.entregado || 0) + t;
+    }
+    const pedidos = Object.values(usados).map(u => { const pp = L.find(p => p.id === u.id); const tot = pp.items.reduce((a, i) => a + i.cantidad, 0); const ent = pp.items.reduce((a, i) => a + Math.min(i.cantidad, (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)), 0); return { ...u, pct_doc: totDoc ? Math.round(u.unidades / totDoc * 100) : 0, pct_pedido: tot ? Math.round(ent / tot * 100) : 0, faltan: pp.items.filter(i => i.cantidad > (i.entregado || 0) + (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0)).map(i => ({ codigo: i.codigo, cantidad: i.cantidad - (i.entregado || 0) - (aplicar ? 0 : (u.codigos.find(c => ppNorm(c.codigo) === ppNorm(i.codigo)) || {}).cantidad || 0) })) } });
+    const sobran = Object.entries(quedan).filter(([, n]) => n > 0).map(([codigo, cantidad]) => ({ codigo, cantidad }));
+    const pct = totDoc ? Math.round((totDoc - sobran.reduce((a, x) => a + x.cantidad, 0)) / totDoc * 100) : 0;
+    if (aplicar && pedidos.length) { for (const u of pedidos) { const pp = L.find(p => p.id === u.id); pp.docs.push({ ...doc, codigos: u.codigos }); if (pp.items.every(i => (i.entregado || 0) >= i.cantidad)) { pp.estado = 'completo'; pp.cerrado = new Date().toISOString(); u.completo = true } } paSave(d) }
+    return { proveedor: P, pedidos, sobran, pct, pendientes: L.length };
+  }
+  // "No falta ningún comprobante": se cierra el pedido. Lo que no vino → aviso a MARCOS, ADMIN y ANTO y las ventas quedan "Faltó entregar".
+  function ppCerrar(id, user) {
+    const d = paLoad(); const pp = (d.pprov || []).find(p => p.id === id); if (!pp) throw new Error('No está el pedido');
+    if (pp.estado !== 'pendiente') return { ya: true, faltan: pp.faltan || [] };
+    const faltan = pp.items.filter(i => i.cantidad > (i.entregado || 0)).map(i => ({ codigo: i.codigo, cantidad: i.cantidad - (i.entregado || 0), ventas: i.ventas }));
+    pp.estado = faltan.length ? 'cerrado_faltantes' : 'completo'; pp.cerrado = new Date().toISOString(); pp.cerrado_por = user || ''; pp.faltan = faltan.map(f => ({ codigo: f.codigo, cantidad: f.cantidad }));
+    paSave(d);
+    if (faltan.length) {
+      // marcar en las ventas lo que no vino (de la venta más nueva a la más vieja: la más vieja se queda con lo que llegó)
+      const db = loadDB(); const afect = [];
+      for (const f of faltan) {
+        let resto = f.cantidad;
+        for (const v of f.ventas.slice().reverse()) { if (resto <= 0) break; const o = (db.sale_orders || []).find(x => x.type === 'pedido' && String(x.order_id) === String(v.key) && x.status === 'open'); if (!o) continue; const it = (o.items || []).find(i => ppNorm(i.codigo) === ppNorm(f.codigo) && String(i.proveedor || '').toUpperCase() === pp.proveedor); if (!it) continue; const t = Math.min(resto, v.cantidad); it.faltante = (it.faltante || 0) + t; resto -= t; afect.push({ venta: v.key, cuenta: v.cuenta, codigo: f.codigo, cantidad: t }); o.updated_at = Date.now() }
+      }
+      const txt = `⚠️ Pedido ${pp.num} (${pp.proveedor}, ${new Date(pp.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' })}): el proveedor NO entregó:\n` + faltan.map(f => `• ${f.codigo} ×${f.cantidad}`).join('\n') + (afect.length ? '\nVentas afectadas:\n' + afect.map(a => `• ${a.cuenta || ''} venta ${a.venta}: ${a.codigo} ×${a.cantidad}`).join('\n') : '') + '\nQuedan en Pedidos → Automático → "Faltó entregar el proveedor".';
+      const quienes = ['marcos', 'admin', 'anto'];
+      for (const u of (db.users || []).filter(u => quienes.includes(String(u.username || '').trim().toLowerCase()))) { const t = getSistemaThread(db, u.id); pushChatMsg(db, t.id, 0, 'SISTEMA', txt) }
+      saveDB(db);
+      return { faltan: pp.faltan, afectadas: afect };
+    }
+    return { faltan: [] };
+  }
+  route('POST', '/api/pprov/cerrar', async (req, res) => {
+    const c = ffUser(req); const sess = paUser(req); if (!(c && c.admin) && !sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req);
+    try { sendJSON(res, 200, { ok: true, ...ppCerrar(String(b.id || ''), (sess || c.s).username) }) } catch (e) { sendJSON(res, 400, { error: e.message }) }
+  });
   // Marcar como "pedido hecho" (cargado en la web del proveedor) los renglones de un proveedor, con el N° de cliente usado.
   route('POST', '/api/pedauto/hecho', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
@@ -19632,6 +19716,7 @@ ${provs}` });
       let its = it.datos.items || [];
       try { it.verif = await ffVerificar(pp || it.datos.proveedor, its); if (it.verif) its = its.map((x, i) => it.verif[i] && it.verif[i].estado === 'corregido' ? { ...x, codigo: it.verif[i].codigo } : x) } catch (e) { it.verif = null }
       try { it.cruce = ffCruzarPedidos(pp, its, it.id, false) } catch (e) { }
+      try { it.pprov = ppCruzar(pp || it.datos.proveedor, its, false) } catch (e) { it.pprov = null }
     }
     sendJSON(res, 200, { admin: c.admin, items: L.slice(0, 300), proveedores: prov.map(p => ({ id: p.id, nombre: p.nombre, cuentas: (p.cuentas || []).map(x => ({ id: x.id, numero_cliente: x.numero_cliente, alias: x.alias })) })), clave: !!process.env.ANTHROPIC_API_KEY });
   });
@@ -19664,7 +19749,19 @@ ${provs}` });
     const b = await parseBody(req); const d = ffLoad(); const it = d.items.find(x => x.id === b.id); if (!it) return sendJSON(res, 404, { error: 'No está' });
     if (it.estado === 'cargada') return sendJSON(res, 400, { error: 'Ya estaba cargada en Compras' });
     const importe = Math.abs(_cprMoney(ffNum(b.importe)));
-    if (!b.proveedor_id || !b.cuenta_id) return sendJSON(res, 400, { error: 'Elegí proveedor y número de cliente' });
+    if (!b.proveedor_id) return sendJSON(res, 400, { error: 'Elegí el proveedor' });
+    const provNom0 = ((loadCompras().proveedores || []).find(p => p.id === b.proveedor_id) || {}).nombre || '';
+    // Cromosol y BBA entregan remito sin precios: solo se toman los códigos (la factura llega por mail y se carga a mano en Compras)
+    const sinCompras = !!b.sin_compras || (['CROMOSOL', 'BBA'].includes(ffProvKey(provNom0)) && (b.es_remito || b.tipo === 'remito' || !(importe > 0)));
+    if (sinCompras) {
+      const items = (Array.isArray(b.items) ? b.items : (it.datos && it.datos.items) || []).slice(0, 500);
+      try { it.cruce = ffCruzarPedidos(provNom0, items, { id: it.id, numero: String(b.numero || '').trim() + ' (remito)', at: new Date().toISOString() }, true) } catch (e) { it.cruce = { error: String(e.message || e) } }
+      try { it.pprov_res = ppCruzar(provNom0, items, true, { foto_id: it.id, numero: String(b.numero || '').trim(), tipo: 'remito', at: new Date().toISOString() }) } catch (e) { it.pprov_res = null }
+      try { if (it.cruce && it.cruce.completas && it.cruce.completas.length) it.cruce.a_prep = await paAPrep(it.cruce.completas, c.s.username) } catch (e) { }
+      it.estado = 'cargada'; it.sin_compras = true; it.aprobada_por = c.s.username; it.aprobada = new Date().toISOString(); it.final = { proveedor_id: b.proveedor_id, cuenta_id: b.cuenta_id || '', tipo: 'remito', numero: String(b.numero || '').trim(), fecha: String(b.fecha || '').slice(0, 10), items };
+      ffSave(d); return sendJSON(res, 200, { ok: true, sin_compras: true, cruce: it.cruce, pprov: it.pprov_res });
+    }
+    if (!b.cuenta_id) return sendJSON(res, 400, { error: 'Elegí el número de cliente' });
     if (!(importe > 0)) return sendJSON(res, 400, { error: 'El total tiene que ser mayor a 0' });
     const tipo = b.tipo === 'nc' ? 'nc' : 'factura';
     const cd = loadCompras();
@@ -19678,8 +19775,9 @@ ${provs}` });
     cd.comprobantes.push(rec); saveCompras(cd);
     try { const pn = ((cd.proveedores || []).find(p => p.id === rec.proveedor_id) || {}).nombre; it.cruce = ffCruzarPedidos(pn, items, { id: it.id, numero: rec.numero, at: rec.created_at }, true) } catch (e) { it.cruce = { error: String(e.message || e) } }
     try { if (it.cruce && it.cruce.completas && it.cruce.completas.length) it.cruce.a_prep = await paAPrep(it.cruce.completas, c.s.username) } catch (e) { it.cruce.a_prep_error = String(e.message || e) }
+    try { it.pprov_res = ppCruzar(((cd.proveedores || []).find(p => p.id === rec.proveedor_id) || {}).nombre, items, true, { foto_id: it.id, numero: rec.numero, tipo: b.es_remito ? 'remito' : tipo, at: rec.created_at, comprobante_id: rec.id }) } catch (e) { it.pprov_res = null }
     it.estado = 'cargada'; it.comprobante_id = rec.id; it.aprobada_por = c.s.username; it.aprobada = new Date().toISOString(); it.final = { proveedor_id: rec.proveedor_id, cuenta_id: rec.cuenta_id, tipo, numero, fecha: rec.fecha, importe };
-    ffSave(d); sendJSON(res, 200, { ok: true, comprobante: rec, cruce: it.cruce });
+    ffSave(d); sendJSON(res, 200, { ok: true, comprobante: rec, cruce: it.cruce, pprov: it.pprov_res });
   });
   route('GET', '/clips', async (req, res) => {   // página simple para ver y descargar los clips desde el celular
     let l = []; try { l = fs.readdirSync(PUBCLIP).filter(f => /\.(mp4|webm)$/.test(f)).map(f => ({ f, t: fs.statSync(path.join(PUBCLIP, f)).mtimeMs })).sort((a, b) => b.t - a.t) } catch (e) { }

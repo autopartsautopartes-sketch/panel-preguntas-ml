@@ -7,7 +7,8 @@
     ['stock', 'Stock', '#0e7490'],
     ['sin_codigo', 'Sin código', '#b91c1c'],
     ['pedido_armado', 'Pedido armado (falta cargar en el proveedor)', '#2d3277'],
-    ['pedido_hecho', 'Pedido hecho (esperando la mercadería)', '#475569'],
+    ['pedido_hecho', 'Pedidos hechos (pendientes de factura)', '#475569'],
+    ['faltante', 'Faltó entregar el proveedor', '#dc2626'],
     ['recibido', 'Recibido: pasar a preparación', '#0f766e'],
     ['devolver', 'Para devolver o a stock', '#b91c1c'],
     ['rojo', 'Marcar en rojo en el Excel', '#dc2626'],
@@ -49,6 +50,8 @@
     else if (FILTRO === 'acordar') cuerpo = `<div class="sale-card" style="margin-bottom:10px;font-size:13px">Mensajes automáticos de "acordar": <b style="color:${CFG.mensajes_activo ? '#1a7f37' : '#b91c1c'}">${CFG.mensajes_activo ? 'PRENDIDOS' : 'APAGADOS'}</b> ${ADMIN ? `<button id="pa-toggle" style="margin-left:8px;padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">${CFG.mensajes_activo ? 'Apagar' : 'Prender para todas'}</button>` : ''}
       <details style="margin-top:6px"><summary style="cursor:pointer;color:#64748b">Ver los textos</summary><pre style="white-space:pre-wrap;font:12px/1.5 inherit;background:#f8fafc;padding:8px;border-radius:6px">${esc(Object.entries(TXT).map(([k, t]) => '— ' + k + ':\n' + t).join('\n\n'))}</pre></details></div>` + (L.length ? porDia(L, fila) : '<p style="color:#94a3b8">No hay ventas en este estado.</p>');
     else if (FILTRO === 'pedido_armado') cuerpo = vistaArmado(L);
+    else if (FILTRO === 'pedido_hecho') cuerpo = '<div id="pa-pp"><p style="color:#94a3b8">Cargando pedidos…</p></div>' + (L.length ? `<details style="margin-top:14px"><summary style="cursor:pointer;color:#64748b;font-weight:600">Ver las ${L.length} venta(s) de estos pedidos</summary>${porDia(L, fila)}</details>` : '');
+    else if (FILTRO === 'faltante') cuerpo = L.length ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><label style="font-size:13px"><input type="checkbox" id="pa-todas" checked> Todas</label><button id="pa-repedir" style="padding:8px 16px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-weight:600;cursor:pointer">Volver a pedir lo que faltó</button><span style="font-size:12px;color:#64748b">Arma un pedido nuevo por proveedor solo con lo que no vino.</span></div>` + porDia(L, v => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="pa-sel" data-k="${esc(v.key)}" checked style="margin-top:14px"><div style="flex:1">${fila(v)}</div></label>`) : '<p style="color:#94a3b8">No hay faltantes.</p>';
     else if (FILTRO === 'devolver') cuerpo = '<div id="pa-devol"></div>';
     else cuerpo = L.length ? porDia(L, fila) : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
     const fechas = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px;color:#475569">Fecha y hora de compra: desde <input type="datetime-local" id="pa-desde" value="${esc(DESDE)}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px"> hasta <input type="datetime-local" id="pa-hasta" value="${esc(HASTA)}" style="padding:4px 6px;border:1px solid #cbd5e1;border-radius:6px"> <button id="pa-limpiar" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Todas las fechas</button></div>`;
@@ -78,6 +81,13 @@
     if (FILTRO === 'pedido_armado') engancharArmado(box, L);
     if (FILTRO === 'devolver') devol(box.querySelector('#pa-devol'));
     engancharRevisar(box);
+    if (FILTRO === 'pedido_hecho') pedidosProv(box.querySelector('#pa-pp'));
+    if (FILTRO === 'faltante' && box.querySelector('#pa-repedir')) {
+      const t = box.querySelector('#pa-todas'); t.onchange = () => box.querySelectorAll('.pa-sel').forEach(x => x.checked = t.checked);
+      box.querySelector('#pa-repedir').onclick = async ev => { const b = ev.target; const keys = [...box.querySelectorAll('.pa-sel')].filter(x => x.checked).map(x => x.dataset.k); if (!keys.length) return toast('Elegí al menos una venta', 'error'); b.disabled = true;
+        const r = await fetch('/api/pedauto/repedir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keys }) }); const j = await r.json(); if (!r.ok) { b.disabled = false; return toast(j.error || 'No se pudo', 'error') }
+        toast('Pedido nuevo: ' + (j.pedidos || []).map(p => p.num).join(', ')); FILTRO = 'pedido_hecho'; cargar(box.closest('#orders-tab-content') || box) };
+    }
     box.querySelectorAll('.pa-probar').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Enviando…'; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prueba: b.dataset.k }) }); cargar(box) });
     const tg = box.querySelector('#pa-toggle'); if (tg) tg.onclick = async () => { if (!CFG.mensajes_activo && !confirmar2(tg)) return; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes_activo: !CFG.mensajes_activo }) }); cargar(box) };
   }
@@ -133,6 +143,19 @@
     });
     box.querySelectorAll('.pa-volver').forEach(b => b.onclick = async () => { b.disabled = true; await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: b.dataset.k, quitar: true }) }); toast('Vuelve a revisar'); cargar(box.closest('#orders-tab-content') || box) });
   }
+  async function pedidosProv(el) {
+    if (!el) return;
+    try {
+      const j = await fetch('/api/pprov?estado=pendiente').then(r => r.json()); const L = j.pedidos || [];
+      if (!L.length) { el.innerHTML = '<p style="color:#94a3b8">No hay pedidos pendientes de factura.</p>'; return }
+      const fh = t => new Date(t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' });
+      el.innerHTML = L.map(p => { const lineas = p.items.map(i => `${i.codigo}\t${i.cantidad}`).join('\n'); return `<div class="sale-card" style="margin-bottom:12px;border-left:4px solid #475569">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:15px">${esc(p.proveedor)} · ${esc(p.num)}</b><span style="font-size:12px;color:#64748b">${fh(p.at)} · ${esc(p.por || '')} · entregado ${p.pct}%</span></div>
+        <div style="margin-top:6px"><button class="pa-copiar" data-t="${esc(lineas)}" style="padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">Copiar lista</button> <a href="/api/pprov/export?id=${encodeURIComponent(p.id)}" style="padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;text-decoration:none;color:#334155;display:inline-block">Descargar Excel (CSV)</a></div>
+        <table style="width:100%;font-size:13px;margin-top:8px;border-collapse:collapse"><tr style="color:#64748b"><td>Código</td><td style="text-align:right">Pedido</td><td style="text-align:right">Entregado</td><td style="padding-left:10px">Ventas</td></tr>${p.items.map(i => `<tr><td style="padding:3px 0;border-bottom:1px solid #f1f5f9"><b>${esc(i.codigo)}</b></td><td style="text-align:right;border-bottom:1px solid #f1f5f9">${i.cantidad}</td><td style="text-align:right;border-bottom:1px solid #f1f5f9;color:${(i.entregado || 0) >= i.cantidad ? '#15803d' : '#94a3b8'}">${i.entregado || 0}</td><td style="padding-left:10px;border-bottom:1px solid #f1f5f9;font-size:11px;color:#64748b">${esc(i.ventas.map(v => (v.cuenta || '') + ' ' + v.key).join(' · '))}</td></tr>`).join('')}</table></div>` }).join('');
+      el.querySelectorAll('.pa-copiar').forEach(b => b.onclick = () => { (typeof copyToClipboard === 'function' ? copyToClipboard(b.dataset.t) : navigator.clipboard.writeText(b.dataset.t)).then(() => toast('Lista copiada')) });
+    } catch (e) { el.innerHTML = '<p style="color:#b91c1c">No se pudieron cargar los pedidos</p>' }
+  }
   function vistaListo(L) {
     if (!L.length) return '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
     const esStock = FILTRO === 'stock';
@@ -146,7 +169,7 @@
     b.onclick = async () => {
       const ks = new Set(sel()); const ventas = L.filter(v => ks.has(v.key)); if (!ventas.length) return toast('Elegí al menos una venta', 'error');
       b.disabled = true;
-      try { const j = await fetch('/api/pedauto/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas: ventas.map(v => Object.assign({}, v, { sale: SALES[v.key] || null })) }) }).then(r => r.json()); toast(`Listo: ${j.armados} venta(s)`); FILTRO = FILTRO === 'stock' ? 'rojo' : 'pedido_armado'; cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo armar', 'error'); b.disabled = false }
+      try { const j = await fetch('/api/pedauto/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas: ventas.map(v => Object.assign({}, v, { sale: SALES[v.key] || null })) }) }).then(r => r.json()); toast(`Listo: ${j.armados} venta(s)` + ((j.pedidos || []).length ? ' · pedidos ' + j.pedidos.map(p => p.num).join(', ') : '')); FILTRO = FILTRO === 'stock' ? 'rojo' : 'pedido_hecho'; cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo armar', 'error'); b.disabled = false }
     };
   }
   function vistaArmado(L) {

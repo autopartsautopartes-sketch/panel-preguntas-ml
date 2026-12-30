@@ -91,11 +91,12 @@
     </div>
   </section>
   <div class="tabs" id="tabs" style="display:none">
-    <button data-t="pend" class="on">Para revisar</button><button data-t="todas">Todas</button>
+    <button data-t="pend" class="on">Para revisar</button><button data-t="ped">Pedidos para entregar</button><button data-t="todas">Todas</button>
   </div>
   <div id="lista"></div>
 </main>
 <div id="zoom"><img alt="Foto de la factura"></div>
+<div id="pregunta" style="position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:55;padding:16px"></div>
 <div id="toast" role="status"></div>
 <script>
 const $ = s => document.querySelector(s);
@@ -174,11 +175,48 @@ async function cargar() {
 $('#tabs').onclick = e => { const t = e.target.dataset.t; if (!t) return; TAB = t; [...$('#tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); pintar() };
 const imgs = it => (it.fotos || []).map(f => '/api/ffoto/img?f=' + encodeURIComponent(f));
 function pintar() {
+  if (DATA.admin && TAB === 'ped') return pintarPedidos();
   let L = DATA.items;
   if (DATA.admin && TAB === 'pend') L = L.filter(x => ['leyendo', 'pendiente', 'ilegible', 'error'].includes(x.estado));
   const sinClave = DATA.admin && !DATA.clave ? '<div class="card aviso mal">Falta cargar la clave <b>ANTHROPIC_API_KEY</b> en Render (variables de entorno del panel). Sin eso las fotos se guardan pero no se leen.</div>' : '';
   if (!L.length) { $('#lista').innerHTML = sinClave + `<p class="gris" style="text-align:center;margin:30px 0">${DATA.admin && TAB === 'pend' ? 'No hay facturas para revisar.' : 'Todavía no enviaste ninguna factura.'}</p>`; return }
   $('#lista').innerHTML = sinClave + L.map(it => DATA.admin && it.estado === 'pendiente' ? tarjetaRevision(it) : tarjetaSimple(it)).join('');
+}
+const fh = t => t ? new Date(t).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' }) : '';
+const esSinPrecio = nombre => /CROMOSOL|\bBBA\b/i.test(String(nombre || ''));
+async function pintarPedidos() {
+  $('#lista').innerHTML = '<p class="gris">Cargando pedidos…</p>';
+  try {
+    const j = await (await fetch('/api/pprov?estado=pendiente')).json(); const L = j.pedidos || [];
+    if (!L.length) { $('#lista').innerHTML = '<p class="gris" style="text-align:center;margin:30px 0">No hay pedidos esperando que el proveedor los entregue.</p>'; return }
+    $('#lista').innerHTML = L.map(p => `<div class="card" data-pp="${esc(p.id)}">
+      <div class="resumen"><span class="p">${esc(p.proveedor)} · ${esc(p.num)}</span><span class="gris">${fh(p.at)}</span></div>
+      <div style="background:#eee;border-radius:99px;height:8px;margin:6px 0"><div style="width:${p.pct}%;background:${p.pct >= 100 ? 'var(--ok)' : 'var(--alerta)'};height:8px;border-radius:99px"></div></div>
+      <p class="gris" style="margin:0 0 8px">Entregado ${p.entregado} de ${p.total} unidades (${p.pct}%) · ${p.docs.length} comprobante(s) cargado(s)${p.docs.length ? ': ' + esc(p.docs.map(x => (x.tipo === 'remito' ? 'remito ' : '') + (x.numero || 's/n')).join(', ')) : ''}</p>
+      <div class="prods">${p.items.map(i => { const ok = (i.entregado || 0) >= i.cantidad; return `<div class="prod ${ok ? '' : (i.entregado ? 'cor' : '')}" style="padding:8px 10px"><div class="fila"><b>${esc(i.codigo)}</b><span class="${ok ? 'ok' : 'gris'}">${ok ? '✓ ' : ''}${i.entregado || 0} / ${i.cantidad}</span></div><div class="gris">${esc(i.ventas.map(v => (v.cuenta || '') + ' ' + v.key).join(' · '))}</div></div>` }).join('')}</div>
+      <div class="acciones"><button class="btn" data-cerrar="${esc(p.id)}">No falta ningún comprobante: cerrar y avisar lo que faltó</button></div></div>`).join('');
+  } catch (e) { $('#lista').innerHTML = '<div class="card aviso mal">No se pudieron cargar los pedidos</div>' }
+}
+async function cerrarPedido(id, b) {
+  if (b && !b.dataset.seguro) { b.dataset.seguro = 1; b.textContent = '¿Seguro? Lo que no vino se avisa a MARCOS, ADMIN y ANTO. Tocá de nuevo'; setTimeout(() => { if (b.isConnected) { delete b.dataset.seguro; b.textContent = 'No falta ningún comprobante: cerrar y avisar lo que faltó' } }, 5000); return }
+  if (b) b.disabled = true;
+  const r = await fetch('/api/pprov/cerrar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); const j = await r.json();
+  if (!r.ok) { if (b) b.disabled = false; return toast(j.error || 'No se pudo', 6000) }
+  toast(j.faltan && j.faltan.length ? 'Pedido cerrado. Faltó: ' + j.faltan.map(f => f.codigo + ' ×' + f.cantidad).join(', ') + ' (avisado por chat)' : 'Pedido cerrado: vino todo', 8000);
+  $('#pregunta').style.display = 'none'; if (TAB === 'ped') pintarPedidos();
+}
+function pprovHtml(pv, prov) {
+  if (!pv) return '';
+  if (!pv.pendientes) return `<div class="cruce" style="background:#f5f5f7;color:var(--gris)">No hay pedidos de ${esc(prov)} esperando entrega.</div>`;
+  if (!pv.pedidos.length) return `<div class="cruce" style="background:#fde8e8;color:#8a1014"><b>Ningún producto coincide con los ${pv.pendientes} pedido(s) pendientes de ${esc(prov)}.</b></div>`;
+  return `<div class="cruce" style="background:#f0fdf4;color:#14532d"><b>Pedido detectado (${pv.pct}% de este comprobante coincide):</b><ul>${pv.pedidos.map(p => `<li><b>${esc(p.num)}</b> del ${fh(p.at)} · ${p.unidades} unidad(es) · con esto queda al ${p.pct_pedido}%${p.faltan.length ? `<br><span style="color:#92400e">Todavía faltan: ${esc(p.faltan.map(f => f.codigo + ' ×' + f.cantidad).join(', '))}</span>` : ' · <b>completo</b>'}</li>`).join('')}</ul>${pv.sobran.length ? `<div style="margin-top:4px">No estaban en ningún pedido: ${esc(pv.sobran.map(x => x.codigo + ' ×' + x.cantidad).join(', '))}</div>` : ''}</div>`;
+}
+function preguntarFaltantes(pv) {
+  const L = (pv && pv.pedidos || []).filter(p => !p.completo && p.faltan.length); if (!L.length) return;
+  const q = $('#pregunta');
+  q.innerHTML = `<div class="card" style="max-width:520px;margin:auto"><h3 style="margin:0 0 8px">¿Falta cargar otro comprobante?</h3>${L.map(p => `<p style="margin:8px 0"><b>${esc(p.num)}</b> (${fh(p.at)}): todavía faltan <b>${esc(p.faltan.map(f => f.codigo + ' ×' + f.cantidad).join(', '))}</b>.</p>
+    <div class="acciones"><button class="btn sec" data-mas="1">Sí, falta cargar otra factura o remito</button><button class="btn sec" data-cerrar="${esc(p.id)}">No, es todo: avisar lo que faltó</button></div>`).join('')}</div>`;
+  q.style.display = 'flex';
 }
 function tarjetaSimple(it) {
   const d = it.datos || {}, fin = it.final || {};
@@ -261,10 +299,11 @@ function tarjetaRevision(it) {
               <label>Precio unit.<input data-i="${i}" data-c="precio_unitario" inputmode="decimal" value="${esc(x.precio_unitario)}"></label>
               <label>Importe<input data-i="${i}" data-c="importe" inputmode="decimal" value="${esc(x.importe)}"></label>
             </div><div data-chk>${chkHtml(x._v, provTxt(e, d))}</div></div>`).join('')}</div></details>
+        ${pprovHtml(it.pprov, provTxt(e, d))}
         ${it.cruce ? cruceHtml(it.cruce) : ''}
         <label class="f" style="margin-top:10px">Notas<input data-k="notas" value="${esc(e.notas)}"></label>
         <div class="acciones">
-          <button class="btn" data-acc="aprobar" data-id="${it.id}">Aprobar y cargar en Compras</button>
+          ${esSinPrecio(provTxt(e, d)) && (e.es_remito || !(Number(e.importe) > 0)) ? `<div class="aviso" style="grid-column:1/-1">Remito de ${esc(provTxt(e, d))}: solo se toman los códigos para el pedido. No se carga en Compras (la factura que llega por mail la cargás vos).</div><button class="btn" data-acc="aprobar" data-id="${it.id}">Registrar entrega</button>` : `<button class="btn" data-acc="aprobar" data-id="${it.id}">Aprobar y cargar en Compras</button>`}
           <button class="btn sec" data-acc="releer" data-id="${it.id}">Volver a leer</button>
           <button class="btn sec" data-acc="descartar" data-id="${it.id}">Descartar</button>
         </div>
@@ -285,7 +324,8 @@ $('#lista').addEventListener('click', async e => {
     let j = await r.json();
     if (r.status === 409 && j.duplicada) { if (b.dataset.forzar) { body.forzar = true; r = await fetch('/api/ffoto/aprobar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json() } else { b.dataset.forzar = 1; b.textContent = 'Cargar igual (está repetida)'; b.disabled = false; return toast(j.error, 6000) } }
     if (!r.ok) throw new Error(j.error || 'Error');
-    toast(acc === 'aprobar' ? 'Cargada en Compras' + (j.cruce && j.cruce.ventas && j.cruce.ventas.length ? ' · ' + j.cruce.ventas.length + ' renglón(es) de pedidos recibidos' : '') + (j.cruce && j.cruce.a_prep && j.cruce.a_prep.filter(x => x.ok).length ? ' · ' + j.cruce.a_prep.filter(x => x.ok).length + ' venta(s) pasadas a Preparación' : '') : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada', 6000); delete EDIT[id]; cargar();
+    if (acc === 'aprobar') preguntarFaltantes(j.pprov);
+    toast(acc === 'aprobar' ? (j.sin_compras ? 'Entrega registrada (sin Compras)' : 'Cargada en Compras') + (j.cruce && j.cruce.ventas && j.cruce.ventas.length ? ' · ' + j.cruce.ventas.length + ' renglón(es) de pedidos recibidos' : '') + (j.cruce && j.cruce.a_prep && j.cruce.a_prep.filter(x => x.ok).length ? ' · ' + j.cruce.a_prep.filter(x => x.ok).length + ' venta(s) pasadas a Preparación' : '') : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada', 6000); delete EDIT[id]; cargar();
   } catch (x) { toast(x.message, 6000); b.disabled = false }
 });
 async function reverificar(card, i) {
@@ -299,6 +339,10 @@ async function reverificar(card, i) {
   } catch (e) { }
 }
 $('#lista').addEventListener('change', e => { if (e.target.dataset.c === 'codigo') { const card = e.target.closest('[data-card]'); if (card) reverificar(card, +e.target.dataset.i) } });
+document.addEventListener('click', e => {
+  const c = e.target.closest('[data-cerrar]'); if (c) return cerrarPedido(c.dataset.cerrar, c);
+  if (e.target.closest('[data-mas]')) { $('#pregunta').style.display = 'none'; toast('Cuando subas el otro comprobante, se suma a este pedido.', 6000) }
+});
 function confirmarInline(b) { if (b.dataset.seguro) return true; b.dataset.seguro = 1; b.textContent = '¿Seguro? Tocá de nuevo'; setTimeout(() => { delete b.dataset.seguro; b.textContent = 'Descartar' }, 4000); return false }
 $('#lista').addEventListener('input', e => {
   const card = e.target.closest('[data-card]'); if (!card) return; const x = EDIT[card.dataset.card]; if (!x) return;

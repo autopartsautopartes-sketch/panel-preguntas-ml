@@ -8497,7 +8497,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       const rec = Number(i.recibido || 0) >= Number(i.cantidad || 0);
       const est = rec ? `<span style="color:#15803d;font-weight:700">✓ Recibido${i.factura ? ' · factura ' + escapeHtml(i.factura) : ''}${i.factura_at ? ' (' + f(i.factura_at) + ')' : ''}</span>`
         : i.recibido ? `<span style="color:#b45309;font-weight:700">Recibido ${i.recibido}/${i.cantidad}${i.factura ? ' · factura ' + escapeHtml(i.factura) : ''}</span>`
-        : h ? `<span style="color:#1d4ed8;font-weight:700">Pedido hecho ${f(h.at)}${h.cuenta_cliente ? ' · cliente ' + escapeHtml(h.cuenta_cliente) : ''}${h.por ? ' · ' + escapeHtml(h.por) : ''}</span>`
+        : h ? `<span style="color:#1d4ed8;font-weight:700">Pedido ${h.num ? escapeHtml(h.num) + ' ' : 'hecho '}${f(h.at)}${h.cuenta_cliente ? ' · cliente ' + escapeHtml(h.cuenta_cliente) : ''}${h.por ? ' · ' + escapeHtml(h.por) : ''}</span>`
         : pi.auto ? `<span style="color:#b45309;font-weight:700">Pedido armado ${f(pi.armado_at)}, falta cargarlo en ${escapeHtml(i.proveedor)}</span>`
         : `<span style="color:#1d4ed8;font-weight:700">Pedido cargado ${f(pi.armado_at)}</span>`;
       filas.push(`<div style="padding:3px 0"><b>${escapeHtml(i.codigo)}</b> ×${escapeHtml(i.cantidad)} · ${escapeHtml(i.proveedor)} — ${est}</div>`);
@@ -16037,6 +16037,6 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="BBA">
   <option value="CROMOSOL">
 </datalist>
-<script src="/pedauto.js?v=9"></script>
+<script src="/pedauto.js?v=10"></script>
 </body>
 </html>
