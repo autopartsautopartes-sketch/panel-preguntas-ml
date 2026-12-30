@@ -146,7 +146,7 @@
     b.onclick = async () => {
       const ks = new Set(sel()); const ventas = L.filter(v => ks.has(v.key)); if (!ventas.length) return toast('Elegí al menos una venta', 'error');
       b.disabled = true;
-      try { const j = await fetch('/api/pedauto/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) }).then(r => r.json()); toast(`Listo: ${j.armados} venta(s)`); FILTRO = FILTRO === 'stock' ? 'rojo' : 'pedido_armado'; cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo armar', 'error'); b.disabled = false }
+      try { const j = await fetch('/api/pedauto/armar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas: ventas.map(v => Object.assign({}, v, { sale: SALES[v.key] || null })) }) }).then(r => r.json()); toast(`Listo: ${j.armados} venta(s)`); FILTRO = FILTRO === 'stock' ? 'rojo' : 'pedido_armado'; cargar(box.closest('#orders-tab-content') || box) } catch (e) { toast('No se pudo armar', 'error'); b.disabled = false }
     };
   }
   function vistaArmado(L) {

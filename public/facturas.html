@@ -208,7 +208,7 @@ function cuentasHtml(e, d) {
 }
 function cruceHtml(c) {
   const v = c.ventas || [], s = c.sobran || [];
-  return `<div class="cruce">${v.length ? `<b>Al aprobar, estas ventas pasan a "Recibido" en Pedidos:</b><ul>${v.map(x => `<li>${esc(x.cuenta)} · venta ${esc(x.venta)} · ${esc(x.codigo)} ×${esc(x.cantidad)}${x.completa ? '' : ' (parcial)'}</li>`).join('')}</ul>` : '<b>No hay pedidos de ventas esperando estos productos.</b>'}
+  return `<div class="cruce">${v.length ? `<b>Al aprobar, estas ventas quedan recibidas y las que se completan pasan solas a Preparación (San Martín):</b><ul>${v.map(x => `<li>${esc(x.cuenta)} · venta ${esc(x.venta)} · ${esc(x.codigo)} ×${esc(x.cantidad)}${x.completa ? '' : ' (parcial)'}</li>`).join('')}</ul>` : '<b>No hay pedidos de ventas esperando estos productos.</b>'}
     ${s.length ? `<div style="margin-top:6px">${v.length ? 'Además, estos' : 'Estos'} productos se cargan solo en Compras (no estaban pedidos para una venta):<ul>${s.map(x => `<li>${esc(x.codigo)} ×${esc(x.cantidad)}</li>`).join('')}</ul></div>` : ''}</div>`;
 }
 function provTxt(e, d) { const p = DATA.proveedores.find(p => p.id === e.proveedor_id); return p ? p.nombre : (d.proveedor || 'el proveedor') }
@@ -285,7 +285,7 @@ $('#lista').addEventListener('click', async e => {
     let j = await r.json();
     if (r.status === 409 && j.duplicada) { if (b.dataset.forzar) { body.forzar = true; r = await fetch('/api/ffoto/aprobar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); j = await r.json() } else { b.dataset.forzar = 1; b.textContent = 'Cargar igual (está repetida)'; b.disabled = false; return toast(j.error, 6000) } }
     if (!r.ok) throw new Error(j.error || 'Error');
-    toast(acc === 'aprobar' ? 'Cargada en Compras' + (j.cruce && j.cruce.ventas && j.cruce.ventas.length ? ' · ' + j.cruce.ventas.length + ' renglón(es) de pedidos recibidos' : '') : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada', 6000); delete EDIT[id]; cargar();
+    toast(acc === 'aprobar' ? 'Cargada en Compras' + (j.cruce && j.cruce.ventas && j.cruce.ventas.length ? ' · ' + j.cruce.ventas.length + ' renglón(es) de pedidos recibidos' : '') + (j.cruce && j.cruce.a_prep && j.cruce.a_prep.filter(x => x.ok).length ? ' · ' + j.cruce.a_prep.filter(x => x.ok).length + ' venta(s) pasadas a Preparación' : '') : acc === 'releer' ? 'Leyendo de nuevo…' : 'Descartada', 6000); delete EDIT[id]; cargar();
   } catch (x) { toast(x.message, 6000); b.disabled = false }
 });
 async function reverificar(card, i) {
