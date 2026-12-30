@@ -19553,7 +19553,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!paUser(req) && !(ffUser(req) || {}).puede) return sendJSON(res, 403, { error: 'Sin permiso' });
     const db = loadDB(); const d = paLoad();
     const L = (db.sale_orders || []).filter(o => o.type === 'pedido' && o.status === 'open' && !(d.cancel || {})[o.order_id] && (o.items || []).some(i => i.faltante > 0)).map(o => {
-      const nums = Object.values(o.hechos || {}).map(h => h.num).filter(Boolean); const pids = Object.values(o.hechos || {}).map(h => h.pprov).filter(Boolean);
+      const nums = Object.values(o.hechos || {}).filter(h => h.num).map(h => h.num + ' · pedido del ' + new Date(h.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' hs'); const pids = Object.values(o.hechos || {}).map(h => h.pprov).filter(Boolean);
       return { key: o.order_id, venta: String(((o.sale || {}).order_ids || [])[0] || (o.sale || {}).order_id || o.order_id), cuenta: o.account_name, titulo: ((o.sale || {}).items || []).map(i => i.title).join(' + '), pedidos: nums, pprov: pids,
         faltan: (o.items || []).filter(i => i.faltante > 0).map(i => ({ codigo: i.codigo, proveedor: i.proveedor, cantidad: i.faltante })), at: o.updated_at };
     }).sort((a, b) => (b.at || 0) - (a.at || 0));
