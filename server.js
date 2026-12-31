@@ -19626,7 +19626,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         const i = (o.stock || []).findIndex(x => N(x.codigo) === N(a.codigo)); if (i < 0) continue; const st = o.stock.splice(i, 1)[0];
         const r = d.rojo.find(x => x.venta === key && N(x.codigo) === N(st.codigo) && x.estado !== 'liberado');
         if (r && r.estado === 'pendiente') d.rojo.splice(d.rojo.indexOf(r), 1);   // todavía no se había pintado: queda libre
-        else if (r) { r.estado = 'despintar'; r.motivo = 'Reemplazo en venta ' + key }   // ya estaba en rojo: hay que sacarle el rojo en el Excel
+        else if (r) { r.estado = 'despintar'; r.despintar_at = new Date().toISOString(); r.motivo = 'Reemplazo en venta ' + key }   // ya estaba en rojo: hay que sacarle el rojo en el Excel
         hist.acomp.push({ codigo: st.codigo, accion: 'vuelve a stock', despintar: !!(r && r.estado === 'despintar') });
       } else {
         const i = (o.items || []).findIndex(x => N(x.codigo) === N(a.codigo)); if (i < 0) continue; const it = o.items.splice(i, 1)[0];
@@ -19757,11 +19757,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // ---- Pintar de rojo en el Excel de stock (Drive) lo que salió de stock, con la cuenta de servicio ----
   const SP = require('./lib_stockpint.js');
   const SP_FILE = process.env.STOCK_FILE_ID || '1GY0_21ICjf7E4YHZR8cznwiKEstolE8w';
-  const SP_DESDE = process.env.STOCK_PINTAR_DESDE || '2026-12-31T07:00:00Z';   // lo anterior queda a mano (puede estar pintado por alguien)
+  const SP_DESDE = process.env.STOCK_PINTAR_DESDE || '2026-12-31T06:40:00Z';   // lo anterior queda a mano (puede estar pintado por alguien)
   const spEstado = { corriendo: false, ultimo: null, error: '', hechos: 0, manual: 0 };
   async function spCiclo(por) {
     if (spEstado.corriendo || !SP.saCred()) return spEstado;
-    const d0 = paLoad(); const pend = (d0.rojo || []).filter(x => (x.estado === 'pendiente' || x.estado === 'despintar') && !x.auto_manual && String(x.creado || x.liberado || '') >= SP_DESDE);
+    const d0 = paLoad(); const pend = (d0.rojo || []).filter(x => (x.estado === 'pendiente' || x.estado === 'despintar') && !x.auto_manual && String(x.estado === 'despintar' ? (x.despintar_at || '') : (x.creado || '')) >= SP_DESDE);
     if (!pend.length) { spEstado.ultimo = new Date().toISOString(); spEstado.error = ''; return spEstado }
     spEstado.corriendo = true;
     try {
