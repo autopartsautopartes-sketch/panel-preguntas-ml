@@ -19484,9 +19484,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     // Etiqueta que ML todavía no habilita (envío programado): queda en "Revisar" hasta 24 h antes de que se libere
     for (const r of out) { const t = Date.parse(r.etiqueta_desde || ''); if (!t || t <= Date.now()) continue;
-      const cuando = new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-      if (r.estado === 'listo' && !r.manual && t - 864e5 > Date.now()) { r.estado = 'revisar'; r.etiqueta_espera = true; r.motivo = '🕒 La etiqueta se habilita el ' + cuando + ' hs: pasa a "Listo para pedir" 24 h antes' + (r.motivo ? ' · ' + r.motivo : '') }
-      else r.motivo = '🕒 Etiqueta habilitada recién el ' + cuando + ' hs' + (r.motivo ? ' · ' + r.motivo : '') }
+      const cuando = new Date(t).toLocaleString('es-AR', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: '2-digit' });
+      if (r.estado === 'listo' && !r.manual && t - 864e5 > Date.now()) { r.estado = 'revisar'; r.etiqueta_espera = true; r.motivo = '🕒 La etiqueta se habilita el ' + cuando + ': pasa a "Listo para pedir" 24 h antes' + (r.motivo ? ' · ' + r.motivo : '') }
+      else r.motivo = '🕒 Etiqueta habilitada recién el ' + cuando + (r.motivo ? ' · ' + r.motivo : '') }
     // limpiar cache vieja
     for (const k in d.cache) if (Date.now() - d.cache[k].t > 864e5) delete d.cache[k];
     paSave(d);

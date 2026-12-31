@@ -164,8 +164,8 @@
   }
   function etiq(d) {   // etiqueta que ML todavía no habilita: recuadro bien visible al lado de la venta
     const t = Date.parse(d || ''); if (!t || t <= Date.now()) return '';
-    const c = new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    return `<span style="padding:4px 10px;border-radius:6px;background:#f97316;color:#fff;font-weight:800;font-size:13px;border:2px solid #c2410c">🕒 ETIQUETA HABILITADA EL ${esc(c.toUpperCase())} HS</span>`;
+    const c = new Date(t).toLocaleString('es-AR', { timeZone: 'UTC', weekday: 'long', day: '2-digit', month: '2-digit' });
+    return `<span style="padding:4px 10px;border-radius:6px;background:#f97316;color:#fff;font-weight:800;font-size:13px;border:2px solid #c2410c">🕒 ETIQUETA HABILITADA EL ${esc(c.toUpperCase())}</span>`;
   }
   function porDia(L, f) {
     let dia = '', h = '';
