@@ -20,7 +20,7 @@ window.HYUNDAI = (() => {
     return [{ id: 'SELLER_PACKAGE_HEIGHT', value_name: d[0] + ' cm' }, { id: 'SELLER_PACKAGE_LENGTH', value_name: d[1] + ' cm' }, { id: 'SELLER_PACKAGE_WIDTH', value_name: d[2] + ' cm' }, { id: 'SELLER_PACKAGE_WEIGHT', value_name: Math.round(d[3]) + ' g' }] }
   async function una([cu, id]) {
     const it = await ml(cu, '/items/' + id);
-    if (!it || it.status === 'closed' || it.deleted) { E.saltadas.push([cu, id, 'ya no está activa: ' + (it && it.status)]); return }
+    if (!it || it.status === 'closed' || it.deleted || (it.sub_status || []).includes('deleted') || !['active', 'paused'].includes(it.status)) { E.saltadas.push([cu, id, 'ya no está activa: ' + (it && it.status)]); return }
     if ((it.variations || []).length) { E.saltadas.push([cu, id, 'tiene variantes']); return }
     const fam = nuevoTitulo(it.family_name || it.title); if (!fam) { E.saltadas.push([cu, id, 'no entra "Adaptable A" en 60 letras: ' + (it.family_name || it.title)]); return }
     let desc = ''; try { desc = (await ml(cu, '/items/' + id + '/description')).plain_text || '' } catch (e) { }
