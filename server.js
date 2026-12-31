@@ -5316,7 +5316,7 @@ route('POST', '/api/sales/notes/batch', async (req, res) => {
         let notesData;
         try { notesData = JSON.parse(noteBody); } catch(e) { continue; }
         let notesArray = [];
-        if (Array.isArray(notesData)) notesArray = notesData;
+        if (Array.isArray(notesData)) notesArray = notesData.flatMap(x => x && Array.isArray(x.results) ? x.results : (x && (x.note || x.text) ? [x] : []));   // ML: [{results:[...], order_id}]
         else if (notesData && typeof notesData === 'object') {
           if (Array.isArray(notesData.results)) notesArray = notesData.results;
           else if (notesData.note || notesData.text) notesArray = [notesData];
