@@ -177,3 +177,11 @@ function planear(P, pend, { norm, normProv }) {
   return { ops, plan };
 }
 module.exports.planear = planear;
+
+// ---------- Google Sheets (LISTADOS_TODOS) ----------
+async function sheets(path, opt = {}) {
+  const t = await saToken();
+  const r = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + path, Object.assign({}, opt, { headers: Object.assign({ Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, opt.headers || {}) }));
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('Sheets: ' + ((j.error || {}).message || r.status)); return j;
+}
+module.exports.sheets = sheets;

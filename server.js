@@ -19888,6 +19888,44 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     spEstado.corriendo = false; return spEstado;
   }
   setTimeout(() => { spCiclo('inicio'); setInterval(() => spCiclo(), 10 * 60e3) }, 60e3);
+  // ---- LISTADOS_TODOS (hoja de Google) con la cuenta de servicio ----
+  const LT_ID = process.env.LISTADOS_SHEET_ID || '1sk3iUyrCPLVFcsFLz84ZYojoa03NXrXXay2zNPzEb2g';
+  const ltQ = h => "'" + String(h).replace(/'/g, "''") + "'";
+  route('GET', '/api/listado/hojas', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    try { const j = await SP.sheets(LT_ID + '?fields=properties.title,sheets.properties(title,sheetId,gridProperties)'); sendJSON(res, 200, j) } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
+  route('POST', '/api/listado/ids', async (req, res) => {   // los item_id (columna A) de una hoja
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req);
+    try { const j = await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(b.hoja) + '!A:A')); sendJSON(res, 200, { ids: (j.values || []).map(x => x[0] || '') }) } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
+  route('POST', '/api/listado/agregar', async (req, res) => {   // agrega filas al final (saltea las que ya están por item_id)
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const hoja = String(b.hoja || ''); const filas = (b.filas || []).filter(f => Array.isArray(f) && /^MLA\d+$/.test(String(f[0] || '')));
+    if (!hoja || !filas.length) return sendJSON(res, 400, { error: 'Faltan hoja o filas' });
+    try {
+      const ya = new Set(((await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(hoja) + '!A:A'))).values || []).map(x => String(x[0] || '').trim()));
+      const nuevas = filas.filter(f => !ya.has(String(f[0]).trim())).map(f => f.slice(0, 12).map(x => x == null ? '' : String(x)));
+      if (!nuevas.length) return sendJSON(res, 200, { ok: true, agregadas: 0, ya: filas.length });
+      if (b.probar) return sendJSON(res, 200, { ok: true, probar: true, agregaria: nuevas.length, ya: filas.length - nuevas.length });
+      const r = await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(hoja) + '!A:L') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: nuevas }) });
+      sendJSON(res, 200, { ok: true, agregadas: nuevas.length, ya: filas.length - nuevas.length, rango: (r.updates || {}).updatedRange });
+    } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
+  route('POST', '/api/listado/cambiar-id', async (req, res) => {   // reemplaza item_id (y títulos) de filas existentes: [{viejo, nuevo, tc, tl}]
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const hoja = String(b.hoja || ''); const L = (b.cambios || []).filter(x => x && x.viejo && x.nuevo);
+    try {
+      const A = ((await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(hoja) + '!A:A'))).values || []).map(x => String(x[0] || '').trim());
+      const data = []; const falta = [];
+      for (const c of L) { const i = A.indexOf(String(c.viejo)); if (i < 0) { falta.push(c.viejo); continue } const n = i + 1;
+        data.push({ range: ltQ(hoja) + '!A' + n, values: [[c.nuevo]] }); if (c.tc) data.push({ range: ltQ(hoja) + '!E' + n + ':F' + n, values: [[c.tc, c.tl || c.tc]] }) }
+      if (b.probar || !data.length) return sendJSON(res, 200, { ok: true, probar: !!b.probar, cambiaria: L.length - falta.length, falta });
+      await SP.sheets(LT_ID + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+      sendJSON(res, 200, { ok: true, cambiadas: L.length - falta.length, falta });
+    } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
   route('GET', '/api/stock/pintar', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const c = SP.saCred(); let meta = null, err = '';
