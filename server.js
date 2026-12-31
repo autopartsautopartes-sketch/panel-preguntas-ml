@@ -19495,6 +19495,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     // Un pedido por proveedor (DM / CROMOSOL / BBA / OTERO) con fecha y hora: queda "pendiente de factura"
     const creados = ppCrear(nuevos.flatMap(o => (o.items || []).map(i => ({ o, codigo: i.codigo, cantidad: i.cantidad, proveedor: i.proveedor }))), sess.username);
     saveDB(db); sendJSON(res, 200, { ok: true, armados: n, pedidos: creados });
+    if (nuevos.some(o => (o.stock || []).length)) setTimeout(() => { try { spCiclo('armar') } catch (e) { } }, 3000);   // lo que sale de stock se pinta ya
   });
   // Pasa a Preparación (sucursal San Martín) las ventas cuyo pedido ya se recibió completo con la factura.
   async function paVentaML(o) {
