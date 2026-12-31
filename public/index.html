@@ -8945,6 +8945,32 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       }
     }, 200);
   }
+  // Diálogo obligatorio: cada código que hay en stock → "sale de stock" (se pinta de rojo en el Excel) o "no sale de stock"
+  function preguntarStockPrep(items) {
+    return new Promise(resolve => {
+      const ov = document.createElement('div');
+      ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+      ov.innerHTML = `<div style="background:#fff;border-radius:12px;max-width:620px;width:100%;max-height:90vh;overflow:auto;padding:20px;box-shadow:0 20px 50px rgba(0,0,0,.3)">
+        <h3 style="margin:0 0 6px;color:#2d3277">Esta venta tiene productos en stock</h3>
+        <p style="margin:0 0 14px;font-size:13px;color:#475569">Antes de pasarla a Preparación, decime de cada uno si sale de stock. Lo que sale de stock <b>se marca en rojo en el Excel de stock</b> automáticamente.</p>
+        ${items.map((c, i) => `<div style="border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-bottom:8px">
+          <div style="font-weight:700">${escapeHtml(c.codigo)} ×${escapeHtml(c.cantidad)} · ${escapeHtml(c.proveedor)}</div>
+          <div style="font-size:12px;color:#475569;margin:2px 0 8px">Stock ${escapeHtml(c.sucursal)}: ${escapeHtml(c.ubicacion)}${(c.filas || []).length ? ' · fila ' + c.filas.map(f => f.fila).join(', ') : ''}</div>
+          <label style="display:block;font-size:13px;margin-bottom:4px;cursor:pointer"><input type="radio" name="sp${i}" value="si"> <b style="color:#b91c1c">Sale de stock</b> (se marca en rojo en el Excel)</label>
+          <label style="display:block;font-size:13px;cursor:pointer"><input type="radio" name="sp${i}" value="no"> No sale de stock</label></div>`).join('')}
+        <div id="sp-err" style="color:#b91c1c;font-size:13px;min-height:18px"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+          <button id="sp-cancel" style="padding:8px 14px;border:1px solid #cbd5e1;background:#fff;border-radius:8px;cursor:pointer">Cancelar</button>
+          <button id="sp-ok" style="padding:8px 14px;border:none;background:#1a7f37;color:#fff;border-radius:8px;font-weight:700;cursor:pointer">Confirmar y pasar a Preparación</button></div></div>`;
+      document.body.appendChild(ov);
+      ov.querySelector('#sp-cancel').onclick = () => { ov.remove(); resolve(null) };
+      ov.querySelector('#sp-ok').onclick = () => {
+        const r = items.map((c, i) => (ov.querySelector(`input[name="sp${i}"]:checked`) || {}).value);
+        if (r.some(x => !x)) { ov.querySelector('#sp-err').textContent = 'Respondé todos los productos para seguir.'; return }
+        ov.remove(); resolve(items.filter((c, i) => r[i] === 'si'));
+      };
+    });
+  }
   async function pasarAPreparacion(saleKey, btn, extraData = {}) {
     const container = btn.parentElement;
     const selectedPriorityBtn = [...container.querySelectorAll('button[data-priority]')].find(b => b.style.background && b.style.background !== 'white' && b.style.background !== 'rgb(255, 255, 255)');
@@ -8968,8 +8994,19 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       if (sel) { sel.style.borderColor = '#e74c3c'; sel.focus(); }
       return;
     }
+    // ¿sale algo de stock? (mismo criterio del Automático) → hay que responder antes de pasarla
+    let stockSale = null;
+    try {
+      const chk = await fetch('/api/pedauto/stock-check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sale: saleData }) }).then(r => r.json());
+      if (chk && chk.items && chk.items.length) {
+        const resp = await preguntarStockPrep(chk.items);
+        if (!resp) return;   // canceló: no pasa a Preparación
+        stockSale = { items: resp, cuenta: chk.cuenta };
+      }
+    } catch (e) { }
     btn.disabled = true;
     btn.textContent = 'Procesando...';
+    if (stockSale && stockSale.items.length) { try { await fetch('/api/pedauto/stock-sale', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sale: saleData, items: stockSale.items, cuenta: stockSale.cuenta }) }) } catch (e) { } }
     try {
       const res = await fetch('/api/prep/add', {
         method: 'POST',

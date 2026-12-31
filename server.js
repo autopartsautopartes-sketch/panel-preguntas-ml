@@ -19754,6 +19754,36 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (b.despintado) { it.estado = 'liberado'; it.liberado_por = sess.username; it.liberado = new Date().toISOString() } else { it.estado = b.deshacer ? 'pendiente' : 'marcado'; it.marcado_por = sess.username; it.marcado = new Date().toISOString() }
     paSave(d); sendJSON(res, 200, { ok: true });
   });
+  // ---- Pasar a Preparación A MANO (desde Sin preparar): ¿algún código sale de stock? (mismo criterio: JORGE todas las sucursales, el resto San Martín)
+  route('POST', '/api/pedauto/stock-check', async (req, res) => {
+    const sess = requireAuth(req); if (!sess) return sendJSON(res, 401, { error: 'No autorizado' });
+    const b = await parseBody(req); const v = b.sale || {}; const key = paKey(v); const d = paLoad(); const db = loadDB(); const st = paStock();
+    if ((d.rojo || []).some(x => x.venta === String(key)) || (db0 => (db0.sale_orders || []).some(o => o.type === 'pedido' && String(o.order_id) === String(key)))(loadDB())) return sendJSON(res, 200, { items: [], ya: true });   // ya pasó por el Automático (pedido armado)
+    const acc = (db.ml_accounts || []).find(a => String(a.id) === String(v.account_id)) || {}; const hoja = _hojaDeCuenta(acc.name || v.account_name) || '';
+    const man = (d.manual || {})[key]; let comps = [];
+    if (man) comps = man.comps.filter(c => !c.pedir).map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
+    else for (const it of v.items || []) { const c = paSku(it.sku, it.quantity); if (c) comps.push(...c) }
+    const usado = { bsas: {}, rufino: {} };
+    for (const x of (d.rojo || [])) if (x.estado === 'pendiente') { const su = x.hoja === 'STOCKRUFINO' ? 'rufino' : 'bsas'; const k = String(x.codigo).trim().toUpperCase() + '||' + x.proveedor; usado[su][k] = (usado[su][k] || 0) + Number(x.cantidad || 0) }
+    const out = [];
+    for (const c of comps) {
+      const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor;
+      for (const su of (hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'])) {
+        const e = st && st[su] && st[su][k]; if (!e) continue; const prev = usado[su][k] || 0; if (e.cant - prev < c.cantidad) continue; usado[su][k] = prev + c.cantidad;
+        let salto = prev, falta = c.cantidad; const filas = []; for (const f of (e.filas || [])) { if (falta <= 0) break; const libre = f.cant - Math.min(f.cant, salto); salto = Math.max(0, salto - f.cant); if (libre <= 0) continue; const t = Math.min(libre, falta); filas.push({ fila: f.fila, cant: t, ubic: f.ubic }); falta -= t }
+        out.push({ codigo: c.codigo, proveedor: c.proveedor, cantidad: c.cantidad, sucursal: su === 'bsas' ? 'San Martín' : 'Rufino', hoja: su === 'bsas' ? 'STOCKBUENOSAIRES' : 'STOCKRUFINO', ubicacion: e.ubic.join(' / ') || 'sin ubicación cargada', filas }); break;
+      }
+    }
+    sendJSON(res, 200, { items: out, cuenta: hoja });
+  });
+  route('POST', '/api/pedauto/stock-sale', async (req, res) => {   // marcó "sale de stock": va a la lista para pintar de rojo
+    const sess = requireAuth(req); if (!sess) return sendJSON(res, 401, { error: 'No autorizado' });
+    const b = await parseBody(req); const v = b.sale || {}; const key = paKey(v); const d = paLoad(); d.rojo = d.rojo || []; let n = 0;
+    for (const c of (b.items || []).slice(0, 30)) { if (d.rojo.some(x => x.venta === String(key) && x.codigo === c.codigo)) continue;
+      d.rojo.push({ id: crypto.randomUUID(), venta: String(key), order_id: v.order_id, cuenta: b.cuenta || '', hoja: c.hoja, filas: c.filas || [], codigo: c.codigo, proveedor: c.proveedor, cantidad: c.cantidad, ubicacion: c.ubicacion, creado: new Date().toISOString(), estado: 'pendiente', manual_prep: sess.username }); n++ }
+    paSave(d); sendJSON(res, 200, { ok: true, agregados: n });
+    setTimeout(() => spCiclo('prep manual'), 3000);
+  });
   // ---- Pintar de rojo en el Excel de stock (Drive) lo que salió de stock, con la cuenta de servicio ----
   const SP = require('./lib_stockpint.js');
   const SP_FILE = process.env.STOCK_FILE_ID || '1GY0_21ICjf7E4YHZR8cznwiKEstolE8w';
