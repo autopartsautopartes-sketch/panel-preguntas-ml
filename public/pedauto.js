@@ -153,6 +153,11 @@
       }
     }
   }
+  function etiq(d) {   // etiqueta que ML todavía no habilita: recuadro bien visible al lado de la venta
+    const t = Date.parse(d || ''); if (!t || t <= Date.now()) return '';
+    const c = new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return `<span style="padding:4px 10px;border-radius:6px;background:#f97316;color:#fff;font-weight:800;font-size:13px;border:2px solid #c2410c">🕒 ETIQUETA HABILITADA EL ${esc(c.toUpperCase())} HS</span>`;
+  }
   function porDia(L, f) {
     let dia = '', h = '';
     for (const v of L) { const d = new Date(v.fecha).toLocaleDateString('es-AR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }); if (d !== dia) { dia = d; h += `<h4 style="margin:14px 0 6px;color:#2d3277;text-transform:capitalize">${esc(d)}</h4>` } h += f(v) }
@@ -172,7 +177,7 @@
   }
   function fila(v) {
     return `<div class="sale-card" style="border-left:4px solid ${COL[v.estado] || '#ccc'};margin-bottom:8px">
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b>${etiq(v.etiqueta_desde)}</span><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
       <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>
       ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}
       <div class="pa-nota" data-oid="${esc(v.order_id)}" data-acc="${esc(v.account_id)}" data-ids="${esc([v.order_id, ...(v.order_ids || [])].filter(Boolean).join(','))}" style="margin-top:6px"></div>

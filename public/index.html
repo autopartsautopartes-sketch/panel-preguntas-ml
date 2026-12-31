@@ -9169,8 +9169,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   }
   function etiquetaDesdeHtml(d) {
     const t = Date.parse(d || ''); if (!t || t <= Date.now()) return '';
-    const c = new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    return ` <span style="padding:2px 8px;border-radius:10px;background:#fef3c7;color:#92400e;font-weight:700">🕒 Etiqueta habilitada recién el ${c} hs</span>`;
+    const c = new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return ` <span style="display:inline-block;padding:4px 10px;border-radius:6px;background:#f97316;color:#fff;font-weight:800;font-size:13px;border:2px solid #c2410c">🕒 ETIQUETA HABILITADA EL ${c.toUpperCase()} HS</span>`;
   }
   // Botón "📨 Enviar a chat" para las tarjetas de Preparación (todas las solapas, todos los usuarios).
   // Registra la referencia de la venta y devuelve el HTML del botón.
@@ -16126,7 +16126,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="BBA">
   <option value="CROMOSOL">
 </datalist>
-<script src="/pedauto.js?v=21"></script>
+<script src="/pedauto.js?v=22"></script>
 <script src="/reemplazo.js?v=2"></script>
 </body>
 </html>
