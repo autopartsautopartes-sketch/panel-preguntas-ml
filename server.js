@@ -19350,7 +19350,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     // stock disponible (se va "reservando" de la venta más vieja a la más nueva)
     const usado = { bsas: {}, rufino: {} };
     // lo que ya salió de stock y todavía no se marcó en rojo en el Excel sigue figurando ahí: se descuenta
-    for (const x of (d.rojo || [])) if (x.estado === 'pendiente') { const su = x.hoja === 'STOCKRUFINO' ? 'rufino' : 'bsas'; const k = String(x.codigo).trim().toUpperCase() + '||' + x.proveedor; usado[su][k] = (usado[su][k] || 0) + Number(x.cantidad || 0) }
+    for (const x of (d.rojo || [])) if (x.estado === 'pendiente' || (x.estado === 'marcado' && st && st.at && String(x.marcado || '') > String(st.at))) {   // marcado después de la última lectura del Excel: todavía figura ahí
+  const su = x.hoja === 'STOCKRUFINO' ? 'rufino' : 'bsas'; const k = String(x.codigo).trim().toUpperCase() + '||' + x.proveedor; usado[su][k] = (usado[su][k] || 0) + Number(x.cantidad || 0) }
     const tomar = (suc, k, n) => { const e = st && st[suc] && st[suc][k]; if (!e) return null; const prev = usado[suc][k] || 0; const disp = e.cant - prev; if (disp < n) return null; usado[suc][k] = prev + n;
       // filas del Excel que corresponden a estas unidades (las primeras libres)
       let salto = prev, falta = n; const filas = []; for (const f of (e.filas || [])) { if (falta <= 0) break; const libre = f.cant - Math.min(f.cant, salto); salto = Math.max(0, salto - f.cant); if (libre <= 0) continue; const t = Math.min(libre, falta); filas.push({ fila: f.fila, cant: t, ubic: f.ubic }); falta -= t }
@@ -19782,7 +19783,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (man) comps = man.comps.filter(c => !c.pedir).map(c => ({ codigo: c.codigo, cantidad: c.cantidad, proveedor: c.proveedor }));
     else for (const it of v.items || []) { const c = paSku(it.sku, it.quantity); if (c) comps.push(...c) }
     const usado = { bsas: {}, rufino: {} };
-    for (const x of (d.rojo || [])) if (x.estado === 'pendiente') { const su = x.hoja === 'STOCKRUFINO' ? 'rufino' : 'bsas'; const k = String(x.codigo).trim().toUpperCase() + '||' + x.proveedor; usado[su][k] = (usado[su][k] || 0) + Number(x.cantidad || 0) }
+    for (const x of (d.rojo || [])) if (x.estado === 'pendiente' || (x.estado === 'marcado' && st && st.at && String(x.marcado || '') > String(st.at))) {   // marcado después de la última lectura del Excel: todavía figura ahí
+  const su = x.hoja === 'STOCKRUFINO' ? 'rufino' : 'bsas'; const k = String(x.codigo).trim().toUpperCase() + '||' + x.proveedor; usado[su][k] = (usado[su][k] || 0) + Number(x.cantidad || 0) }
     const out = [];
     for (const c of comps) {
       const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor;
