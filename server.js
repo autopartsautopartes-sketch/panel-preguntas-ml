@@ -19142,7 +19142,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const i = unit.lastIndexOf('_'); if (i < 1) return null;
       let codigo = unit.slice(0, i).trim(); const suf = unit.slice(i + 1).replace(/\s+/g, '');
       let mult = 1; const mx = codigo.match(/^(.*?)\s+X(\d+)(?:\s+[A-Za-z]+)*$/i); if (mx) { codigo = mx[1].trim(); mult = parseInt(mx[2], 10) || 1 }   // "12115/10I X1 CROMOSOL"
-      const m = suf.match(/^([A-Za-z]+?)[Xx-](\d+)$/);
+      const m = suf.match(/^([A-Za-z]+?)[Xx](\d+)$/) || ((mm => mm && [mm[0], mm[1], '1'])(suf.match(/^([A-Za-z]+?)-(\d+)$/)));   // "_D-2" = 2da publicación del mismo código, NO 2 unidades; solo "x2" multiplica
       const pk = (m ? m[1] : suf).toUpperCase(), n = m ? parseInt(m[2], 10) : 1;
       const prov = PA_PROV[pk]; if (!prov || !codigo) return null;
       out.push({ codigo, proveedor: prov, cantidad: n * mult * (qty || 1) });
@@ -19310,7 +19310,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   }, 30 * 60e3);
   // Compró 2 o más unidades de UN solo lado (ej. 2 izquierdas): casi siempre quiere una de cada lado → preguntar.
   function paLadoDoble(v) {
-    for (const it of v.items || []) {
+    // un carrito con el mismo producto comprado dos veces llega como 2 líneas de 1 unidad: se suman por publicación
+    const ag = {}; for (const it of v.items || []) { const k = it.id || it.title; if (!ag[k]) ag[k] = Object.assign({}, it, { quantity: 0 }); ag[k].quantity += Number(it.quantity || 0) }
+    for (const it of Object.values(ag)) {
       const n = Number(it.quantity || 0), t = String(it.title || '');
       if (n < 2 || /\+/.test(String(it.sku || ''))) continue;
       if (/ambos|juego|\bpar\b|\bkit\b|\bjgo\b/i.test(t)) continue;
