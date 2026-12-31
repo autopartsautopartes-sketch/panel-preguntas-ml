@@ -42,7 +42,7 @@ window.CLONAR = (() => {
     if ((it.tags || []).includes('pcj-co-funded')) item.tags = ['pcj-co-funded'];
     if ((it.variations || []).length) {   // variantes: se copian con sus fotos, precio, stock y SKU
       item.variations = it.variations.map(v => ({ attribute_combinations: (v.attribute_combinations || []).map(a => a.value_id ? { id: a.id, value_id: a.value_id } : { id: a.id, value_name: a.value_name }), price: v.price || it.price, available_quantity: Math.max(1, v.available_quantity || 1), picture_ids: v.picture_ids || [], attributes: (v.attributes || []).filter(a => a.id === 'SELLER_SKU' && a.value_name).map(a => ({ id: a.id, value_name: a.value_name })) }));
-      delete item.available_quantity;
+      delete item.available_quantity; item.title = item.family_name; delete item.family_name;   // con variantes ML pide title (no family_name)
     }
     let c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true });
     if (!c.id) {   // ML pide atributos que faltan: valores por defecto y un reintento
