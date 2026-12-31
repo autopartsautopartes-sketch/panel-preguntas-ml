@@ -30,7 +30,8 @@ window.HYUNDAI = (() => {
         if (a.value_id && vs.some(v => v.id === a.value_id)) return { id: a.id, value_id: a.value_id };
         if (vs.length && def.value_type === 'list') { const v = vs.find(v => sinT(v.name) === sinT(a.value_name)) || vs.find(v => sinT(v.name).startsWith(sinT(a.value_name).slice(0, 3))); return v ? { id: a.id, value_id: v.id } : null }   // lista cerrada: se elige el valor válido o se saca
         return { id: a.id, value_name: sinHy(a.value_name) || a.value_name } }).filter(Boolean);
-    if (ca.some(a => a.id === 'SELLER_PACKAGE_HEIGHT') && !attrs.some(a => a.id === 'SELLER_PACKAGE_HEIGHT')) attrs.push(...medidas(it.title));
+    { const viejas = (it.attributes || []).filter(a => /^SELLER_PACKAGE_/.test(a.id) && a.value_name); const m = medidas(it.title);   // medidas del paquete: las de la vieja, si no por rubro
+      for (const x of m) if (!attrs.some(a => a.id === x.id)) { const v = viejas.find(a => a.id === x.id); attrs.push(v ? { id: x.id, value_name: v.value_name } : x) } }
     const item = { family_name: fam, category_id: it.category_id, price: it.price, currency_id: it.currency_id, available_quantity: Math.max(1, it.available_quantity || 1), buying_mode: it.buying_mode || 'buy_it_now',
       condition: it.condition || 'new', listing_type_id: it.listing_type_id, pictures: (it.pictures || []).slice(0, 10).map(p => ({ id: p.id })), attributes: attrs,
       sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
