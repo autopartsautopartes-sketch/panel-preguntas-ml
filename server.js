@@ -19691,6 +19691,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!o.items.length && !(o.stock || []).length && !hist.chequeo.length) { o.status = 'closed'; o.cierre = 'reemplazo sin productos'; o.closed_at = Date.now() }
     saveDB(db); sendJSON(res, 200, { ok: true, pedidos: creados, cambios: hist });
   });
+  route('GET', '/api/pedauto/chequeos', async (req, res) => {
+    if (!requireAuth(req)) return sendJSON(res, 401, { error: 'No autorizado' }); sendJSON(res, 200, paLoad().chequeo || {});
+  });
   route('POST', '/api/pedauto/chequeo', async (req, res) => {   // control diario de stock de una venta
     const sess = paUser(req) || ((ffUser(req) || {}).admin ? ffUser(req).s : null); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const key = String(b.key || ''); const d = paLoad(); const c = (d.chequeo || {})[key]; if (!c) return sendJSON(res, 404, { error: 'Esa venta no está en control de stock' });
