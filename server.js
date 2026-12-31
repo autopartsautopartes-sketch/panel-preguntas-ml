@@ -19059,7 +19059,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try {
       const { token, acc } = await cpDueno(id);
       const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,title,status,sub_status,price,available_quantity,listing_type_id,variations,sold_quantity' });
-      if (it.status !== 'closed') return sendJSON(res, 200, { ok: false, id, error: 'no está cerrada (' + it.status + ')' });
+      if (!['closed', 'inactive'].includes(it.status)) return sendJSON(res, 200, { ok: false, id, error: 'está ' + it.status });
       const body = { price: it.price, listing_type_id: it.listing_type_id || 'gold_special' };
       if ((it.variations || []).length) body.variations = it.variations.map(v => ({ id: v.id, price: v.price || it.price, quantity: Math.max(1, v.available_quantity || 1) }));
       else body.quantity = Math.max(1, it.available_quantity || 1);
