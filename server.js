@@ -19947,6 +19947,24 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, agregadas: nuevas.length, ya: filas.length - nuevas.length, rango: (r.updates || {}).updatedRange });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  route('POST', '/api/listado/buscar', async (req, res) => {   // filas cuyo título contiene el texto (en todas las hojas)
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const N = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); const q = N(b.texto); if (q.length < 4) return sendJSON(res, 400, { error: 'texto muy corto' });
+    try { const out = [];
+      for (const h of (b.hojas || ['MARA', 'EXPRESS', 'MARCOS', 'DARIO', 'ANTO', 'JORGE'])) { const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!A:L'))).values || [];
+        v.forEach((r, i) => { if (i && (N(r[4]).includes(q) || N(r[5]).includes(q))) out.push({ hoja: h, fila: i + 1, id: r[0], tc: r[4], tl: r[5], c: r.slice(6, 12) }) }) }
+      sendJSON(res, 200, { filas: out });
+    } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
+  route('POST', '/api/listado/codigos', async (req, res) => {   // pone código/proveedor (G:L) en filas: [{hoja, fila, id, c:[c1,p1,c2,p2,c3,p3]}] (verifica el item_id)
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const L = (b.filas || []).filter(x => x.hoja && x.fila && x.id && Array.isArray(x.c));
+    try { const data = []; const mal = [];
+      for (const x of L) { const v = ((await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(x.hoja) + '!A' + x.fila))).values || [[]])[0][0]; if (v !== x.id) { mal.push(x.id); continue } data.push({ range: ltQ(x.hoja) + '!G' + x.fila + ':L' + x.fila, values: [x.c.slice(0, 6).concat(['', '', '', '', '', '']).slice(0, 6)] }) }
+      if (data.length) await SP.sheets(LT_ID + '/values:batchUpdate', { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) });
+      sendJSON(res, 200, { ok: true, cambiadas: data.length, mal });
+    } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
   route('POST', '/api/listado/cambiar-id', async (req, res) => {   // reemplaza item_id (y títulos) de filas existentes: [{viejo, nuevo, tc, tl}]
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const hoja = String(b.hoja || ''); const L = (b.cambios || []).filter(x => x && x.viejo && x.nuevo);
