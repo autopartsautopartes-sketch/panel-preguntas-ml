@@ -18019,7 +18019,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
     if (!/^[0-9]+-MLA[0-9_]+$/.test(id)) return sendJSON(res, 400, { error: 'id' });
-    try { const r = await fetch(`https://http2.mlstatic.com/D_${id}-I.jpg`); const b = Buffer.from(await r.arrayBuffer()); res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'max-age=86400' }); res.end(b) }
+    const tz = new URL(req.url, 'http://x').searchParams.get('t') === 'O' ? 'O' : 'I';
+    try { const r = await fetch(`https://http2.mlstatic.com/D_${id}-${tz}.jpg`); const b = Buffer.from(await r.arrayBuffer()); res.writeHead(r.status, { 'Content-Type': r.headers.get('content-type') || 'image/jpeg', 'Cache-Control': 'max-age=86400' }); res.end(b) }
     catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
 

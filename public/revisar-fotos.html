@@ -59,14 +59,15 @@ const PP=20;let I=[],ED={},pag=0;
 const $=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const url=u=>/^https:\/\//.test(u||'')?u:'';
+const px=(u,t)=>{const m=String(u||'').match(/D_(?:NQ_NP_)?(?:\d+X\d+_)?([0-9]+-MLA[0-9_]+)-/);return m?'/api/fotosml/mini?id='+m[1]+(t?'&t=O':''):''};
 const v=(r,k,d)=>(ED[r.id]&&k in ED[r.id])?ED[r.id][k]:d;
 function base(r){const c=(r.lt&&r.lt.c)||[];return{c:c[0]||'',p:c[1]||'',c2:c[2]||'',p2:c[3]||'',t:r.t||''}}
 function lista(){const q=$('q').value.trim().toLowerCase(),cu=$('fcu').value,st=$('fst').value;
   return I.filter(r=>!r.err&&(!cu||r.cu===cu)&&(!st||(st==='si')===!!v(r,'dec',''))&&(!q||(r.id+' '+r.t+' '+r.sku+' '+((r.lt&&r.lt.c)||[]).join(' ')).toLowerCase().includes(q)))}
-function card(r){const b=base(r),fs=(r.f||[]).map(url).filter(Boolean),d=v(r,'dec','');
+function card(r){const b=base(r),fs=(r.f||[]).map(u=>px(u,1)).filter(Boolean),d=v(r,'dec','');
   const sel=(k,val)=>`<select data-k="${k}">${PROV.map(x=>`<option value="${x}"${x===val?' selected':''}>${x||'Elegir'}</option>`).join('')}</select>`;
   return `<article class="it${d?' hecha':''}" data-id="${esc(r.id)}">
-<div class="fotos">${fs.length?`<img class="g" src="${esc(fs[0])}" alt="Foto de la publicación" loading="lazy"><div class="mini">${fs.map((u,i)=>`<img src="${esc(u)}" alt="Foto ${i+1}" loading="lazy"${i?'':' class="sel"'}>`).join('')}</div>`:'<p class="meta">Sin fotos</p>'}</div>
+<div class="fotos">${fs.length?`<img class="g" src="${esc(fs[0])}" alt="Foto de la publicación" loading="lazy"><div class="mini">${fs.map((u,i)=>`<img src="${esc(u.replace('&t=O',''))}" data-g="${esc(u)}" alt="Foto ${i+1}" loading="lazy"${i?'':' class="sel"'}>`).join('')}</div>`:'<p class="meta">Sin fotos</p>'}</div>
 <div><p class="tit">${esc(r.t)}</p>
 <div class="meta">${esc(r.cu)} · <a href="${esc(url(r.pl)||'https://articulo.mercadolibre.com.ar/'+r.id.replace('MLA','MLA-'))}" target="_blank" rel="noopener">${esc(r.id)}</a> · $${Number(r.p||0).toLocaleString('es-AR')} · SKU ${esc(r.sku||'sin SKU')}</div>
 <div class="lt">${r.lt?`En el LISTADOS (fila ${r.lt.fila}): <b>${esc(b.c||'sin código')}</b> ${esc(b.p)}${b.c2?` + <b>${esc(b.c2)}</b> ${esc(b.p2)}`:''}`:'No está en el LISTADOS de esta cuenta'}</div>
@@ -91,7 +92,7 @@ async function guardar(el,id,campos){const g=el.querySelector('.guard');g.classN
   catch(e){g.className='guard err';g.textContent='No se guardó: '+e.message+'. Probá de nuevo.'}}
 $('lista').addEventListener('input',e=>{const t=e.target,a=t.closest('article');if(!a||!t.dataset.k)return;const id=a.dataset.id;clearTimeout(tm[id+t.dataset.k]);tm[id+t.dataset.k]=setTimeout(()=>guardar(a,id,{[t.dataset.k]:t.value}),600)});
 $('lista').addEventListener('click',e=>{const t=e.target,a=t.closest('article');if(!a)return;
-  if(t.matches('.mini img')){a.querySelector('.g').src=t.src;a.querySelectorAll('.mini img').forEach(x=>x.classList.toggle('sel',x===t));return}
+  if(t.matches('.mini img')){a.querySelector('.g').src=t.dataset.g;a.querySelectorAll('.mini img').forEach(x=>x.classList.toggle('sel',x===t));return}
   if(t.matches('.g')){$('zoom').querySelector('img').src=t.src;$('zoom').style.display='flex';return}
   const b=t.closest('.dec button');if(!b)return;const id=a.dataset.id,nv=b.getAttribute('aria-pressed')==='true'?'':b.dataset.v;
   a.querySelectorAll('.dec button').forEach(x=>x.setAttribute('aria-pressed',x===b&&nv?'true':'false'));a.classList.toggle('hecha',!!nv);
