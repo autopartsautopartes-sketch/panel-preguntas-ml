@@ -19746,13 +19746,68 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   // Lista "Marcar en rojo en el Excel de stock": lo que salió de stock por una venta. Se marca a mano en el Excel y acá "Ya lo marqué".
   route('GET', '/api/pedauto/rojo', async (req, res) => {
     if (!paUser(req)) return sendJSON(res, 403, { error: 'Sin permiso' });
-    sendJSON(res, 200, { items: (paLoad().rojo || []).slice().reverse().slice(0, 300) });
+    sendJSON(res, 200, { auto: !!(process.env.GOOGLE_SA_JSON), items: (paLoad().rojo || []).slice().reverse().slice(0, 300) });
   });
   route('POST', '/api/pedauto/rojo', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const d = paLoad(); const it = (d.rojo || []).find(x => x.id === String(b.id)); if (!it) return sendJSON(res, 404, { error: 'No está' });
     if (b.despintado) { it.estado = 'liberado'; it.liberado_por = sess.username; it.liberado = new Date().toISOString() } else { it.estado = b.deshacer ? 'pendiente' : 'marcado'; it.marcado_por = sess.username; it.marcado = new Date().toISOString() }
     paSave(d); sendJSON(res, 200, { ok: true });
+  });
+  // ---- Pintar de rojo en el Excel de stock (Drive) lo que salió de stock, con la cuenta de servicio ----
+  const SP = require('./lib_stockpint.js');
+  const SP_FILE = process.env.STOCK_FILE_ID || '1GY0_21ICjf7E4YHZR8cznwiKEstolE8w';
+  const SP_DESDE = process.env.STOCK_PINTAR_DESDE || '2026-12-31T07:00:00Z';   // lo anterior queda a mano (puede estar pintado por alguien)
+  const spEstado = { corriendo: false, ultimo: null, error: '', hechos: 0, manual: 0 };
+  async function spCiclo(por) {
+    if (spEstado.corriendo || !SP.saCred()) return spEstado;
+    const d0 = paLoad(); const pend = (d0.rojo || []).filter(x => (x.estado === 'pendiente' || x.estado === 'despintar') && !x.auto_manual && String(x.creado || x.liberado || '') >= SP_DESDE);
+    if (!pend.length) { spEstado.ultimo = new Date().toISOString(); spEstado.error = ''; return spEstado }
+    spEstado.corriendo = true;
+    try {
+      const buf = await SP.driveBajar(SP_FILE); const P = parseStockXlsx(buf);
+      const ops = [], plan = [];
+      for (const it of pend) {
+        const filas = P[it.hoja] || []; const cod = stockNormCode(it.codigo), prov = stockNormProv(it.proveedor);
+        const quitar = it.estado === 'despintar'; const mias = []; let motivo = '';
+        for (const f of (it.filas && it.filas.length ? it.filas : [{ fila: 0, cant: it.cantidad }])) {
+          const ok = r => r && stockNormCode(r.cod) === cod && (!prov || stockNormProv(r.prov) === prov);
+          let r = filas.find(x => x.fila === f.fila);
+          if (!ok(r) || (quitar ? !r.red : r.red) || ops.some(o => o.hoja === it.hoja && o.fila === r.fila)) {   // la fila cambió de lugar: busco otra igual
+            if (!quitar && ok(r) && r.red && !ops.some(o => o.hoja === it.hoja && o.fila === r.fila)) { mias.push({ ya: true }); continue }   // ya estaba en rojo
+            r = filas.find(x => ok(x) && (quitar ? x.red : !x.red) && !ops.some(o => o.hoja === it.hoja && o.fila === x.fila) && (quitar || x.cant <= (f.cant || 1)));
+          }
+          if (!r) { motivo = 'no encontré en el Excel una fila ' + (quitar ? 'roja' : 'sin rojo') + ' de ' + it.codigo + (prov ? ' (' + prov + ')' : ''); break }
+          if (!quitar && r.cant > (f.cant || 1)) { motivo = 'la fila ' + r.fila + ' tiene ' + r.cant + ' unidades y salió ' + (f.cant || 1) + ': hay que bajar la cantidad a mano'; break }
+          const op = { hoja: it.hoja, fila: r.fila, accion: quitar ? 'quitar' : 'rojo' }; ops.push(op); mias.push(op);
+        }
+        plan.push({ it, mias, motivo });
+      }
+      let nuevo = null; if (ops.length) { nuevo = SP.pintarXlsx(buf, ops, STOCK_RED); await SP.driveSubir(SP_FILE, nuevo) }
+      const d = paLoad(); let hechos = 0, manual = 0; const now = new Date().toISOString();
+      for (const p of plan) {
+        const it = (d.rojo || []).find(x => x.id === p.it.id); if (!it || it.estado !== p.it.estado) continue;
+        if (p.motivo || p.mias.some(o => o.error)) { it.auto_manual = true; it.auto_error = p.motivo || 'no pude pintar la fila'; manual++; continue }
+        if (it.estado === 'despintar') { it.estado = 'liberado'; it.liberado_por = 'panel (automático)'; it.liberado = now }
+        else { it.estado = 'marcado'; it.marcado_por = 'panel (automático)'; it.marcado = now }
+        it.pintado_filas = p.mias.filter(o => o.fila).map(o => o.fila); hechos++;
+      }
+      paSave(d); spEstado.hechos += hechos; spEstado.manual += manual; spEstado.error = ''; spEstado.ultimo = now;
+      if (hechos || manual) console.log('[stock rojo]', hechos, 'pintadas,', manual, 'a mano', por || '');
+    } catch (e) { spEstado.error = String(e.message || e).slice(0, 300); console.error('[stock rojo]', spEstado.error) }
+    spEstado.corriendo = false; return spEstado;
+  }
+  setTimeout(() => { spCiclo('inicio'); setInterval(() => spCiclo(), 10 * 60e3) }, 60e3);
+  route('GET', '/api/stock/pintar', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const c = SP.saCred(); let meta = null, err = '';
+    if (c) { try { meta = await SP.driveMeta(SP_FILE) } catch (e) { err = e.message } }
+    sendJSON(res, 200, { configurado: !!c, cuenta: c ? c.client_email : '', archivo: meta, error_archivo: err, estado: spEstado });
+  });
+  route('POST', '/api/stock/pintar', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (b.reintentar) { const d = paLoad(); for (const x of d.rojo || []) if (x.auto_manual && (x.estado === 'pendiente' || x.estado === 'despintar')) { delete x.auto_manual; delete x.auto_error } paSave(d) }
+    sendJSON(res, 200, await spCiclo('manual ' + sess.username));
   });
   route('GET', '/api/pedauto/debug', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
