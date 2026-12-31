@@ -19063,6 +19063,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const body = { price: it.price, listing_type_id: it.listing_type_id || 'gold_special' };
       if ((it.variations || []).length) body.variations = it.variations.map(v => ({ id: v.id, price: v.price || it.price, quantity: Math.max(1, v.available_quantity || 1) }));
       else body.quantity = Math.max(1, it.available_quantity || 1);
+      if (it.status === 'inactive') { try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { status: 'closed' }, token) } catch (e) { return sendJSON(res, 200, { ok: false, id, error: 'no la pude cerrar para republicar: ' + fmErr(e) + ' ' + (e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 200) : '') }) } }
       const r = await mlPost(`https://api.mercadolibre.com/items/${id}/relist`, body, token);
       if (!r || !r.id) return sendJSON(res, 200, { ok: false, id, error: 'ML no devolvió número nuevo: ' + JSON.stringify(r).slice(0, 300) });
       let borrada = false; try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { deleted: 'true' }, token); borrada = true } catch (e) { }
