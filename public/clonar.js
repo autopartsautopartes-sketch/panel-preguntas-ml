@@ -40,9 +40,22 @@ window.CLONAR = (() => {
       sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: !!(it.shipping || {}).local_pick_up, free_shipping: !!(it.shipping || {}).free_shipping } };
     if ((it.tags || []).includes('pcj-co-funded')) item.tags = ['pcj-co-funded'];
-    if ((it.variations || []).length) {   // variantes: se copian con sus fotos, precio, stock y SKU
-      item.variations = it.variations.map(v => ({ attribute_combinations: (v.attribute_combinations || []).map(a => a.value_id ? { id: a.id, value_id: a.value_id } : { id: a.id, value_name: a.value_name }), price: v.price || it.price, available_quantity: Math.max(1, v.available_quantity || 1), picture_ids: v.picture_ids || [], attributes: (v.attributes || []).filter(a => a.id === 'SELLER_SKU' && a.value_name).map(a => ({ id: a.id, value_name: a.value_name })) }));
-      delete item.available_quantity; item.title = item.family_name; delete item.family_name;   // con variantes ML pide title (no family_name)
+    if ((it.variations || []).length) {   // variantes: ML ya no las acepta, se crea una publicación por variante (mismo family_name)
+      const ids = [], errs = [];
+      for (const v of it.variations) {
+        const comb = (v.attribute_combinations || []).map(a => a.value_id ? { id: a.id, value_id: a.value_id } : { id: a.id, value_name: a.value_name });
+        const sku = (v.attributes || []).filter(a => a.id === 'SELLER_SKU' && a.value_name).map(a => ({ id: a.id, value_name: a.value_name }));
+        const iv = { ...item, price: v.price || it.price, available_quantity: Math.max(1, v.available_quantity || 1),
+          attributes: [...item.attributes.filter(a => !comb.some(b => b.id === a.id) && !(sku.length && a.id === 'SELLER_SKU')), ...comb, ...sku],
+          pictures: (v.picture_ids || []).length ? v.picture_ids.slice(0, 10).map(id => ({ id })) : item.pictures };
+        const r = await post('/api/items/crear', { cuenta: cu, item: iv, descripcion: sinHy(desc), aplicar: true });
+        if (r.id) ids.push(r.id); else errs.push(String(r.error || '').slice(0, 200));
+      }
+      if (!ids.length) { E.err.push([cu, id, 'variantes: ' + errs.join(' | ')]); return }
+      try { const cp = await ml(cu, '/items/' + id + '/compatibilities'); const L = ((cp && (cp.products || cp.compatibilities)) || []).map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean); if (L.length) await post('/api/compat/cargar', { items: ids.map(n => ({ id: n, productos: L })), aplicar: true }) } catch (e) { }
+      const d = await post('/api/items/eliminar', { ids: [id], confirmar: true }); const de = (d.resultados || [])[0] || {};
+      E.ok.push([cu, id, ids[0], fam, de.estado || 'error al eliminar', '', ids.slice(1)]); try { localStorage.setItem('clonar_' + LISTA, JSON.stringify(E.ok)) } catch (e) { }
+      return;
     }
     let c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true });
     if (!c.id) {   // ML pide atributos que faltan: valores por defecto y un reintento
