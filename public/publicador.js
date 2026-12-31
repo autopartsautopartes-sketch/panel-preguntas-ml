@@ -74,7 +74,11 @@ window.PUBLICADOR = (() => {
     E.ok[cu] = E.ok[cu] || 0; E.err[cu] = E.err[cu] || 0;
     for (let l = 0; l < nLotes && !E.parar; l++) {
       const nombre = (pref ? pref + '_' : '') + cu + '_' + String(l).padStart(3, '0'); let lote;
-      try { lote = await (await fetch('/api/pub/lote?n=' + nombre)).json() } catch (e) { E.ultimo[cu] = 'no pude leer ' + nombre; continue }
+      for (let t = 0; t < 12 && !lote; t++) {   // si el panel se está reiniciando, espera y reintenta (antes salteaba el lote entero)
+        try { const r = await fetch('/api/pub/lote?n=' + nombre); if (r.status === 404) break; lote = await r.json(); if (!Array.isArray(lote)) lote = null } catch (e) { }
+        if (!lote) { E.ultimo[cu] = 'esperando para leer ' + nombre; await esperar(20000) }
+      }
+      if (!lote) { E.ultimo[cu] = 'no pude leer ' + nombre; continue }
       for (let i = 0; i < lote.length && !E.parar; i++) {
         const key = nombre + '|' + i; if (E.hechos[key] || (E.errados[key] && !E.reintentar)) continue;
         const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);   // tope de Mercado Libre: 9.500 por cuenta por día (hora Argentina)
