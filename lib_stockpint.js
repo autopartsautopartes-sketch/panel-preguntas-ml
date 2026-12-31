@@ -107,6 +107,13 @@ function pintarXlsx(buf, ops, RED) {
     const f = hojaArch[h]; const e = f && E(f); if (!e) throw new Error('No encontré la hoja ' + h);
     let xml = zipDato(e).toString('utf8');
     for (const o of porHoja[h]) {
+      if (o.accion === 'cantidad') {   // cambiar la cantidad (columna B) de la fila, sin pintar
+        const rr = new RegExp('<row\\b[^>]*\\br="' + o.fila + '"[^>]*>([\\s\\S]*?)</row>'); const rm = xml.match(rr); if (!rm) { o.error = 'fila no encontrada'; continue }
+        const cr = new RegExp('<c\\b([^>]*\\br="B' + o.fila + '"[^>]*?)(?:/>|>([\\s\\S]*?)</c>)'); const cm = rm[1].match(cr); if (!cm) { o.error = 'la fila no tiene cantidad'; continue }
+        const at = cm[1].replace(/\s+t="[^"]*"/, '').replace(/\/$/, '');
+        const nuevoC = '<c' + at + '><v>' + Number(o.valor) + '</v></c>';
+        const nr = rm[0].replace(cm[0], () => nuevoC); xml = xml.replace(rm[0], () => nr); o.ok = true; continue;
+      }
       const fill = o.accion === 'quitar' ? 0 : rojo;
       const rowRe = new RegExp('<row\\b[^>]*\\br="' + o.fila + '"[^>]*>([\\s\\S]*?)</row>'); const rm = xml.match(rowRe); if (!rm) { o.error = 'fila no encontrada'; continue }
       const nuevo = rm[1].replace(/<c\b([^>]*?)(\/>|>)/g, (all, at, cierre) => {
@@ -125,3 +132,48 @@ function pintarXlsx(buf, ops, RED) {
 }
 
 module.exports = { saCred, saToken, driveMeta, driveBajar, driveSubir, pintarXlsx, zipLeer, zipDato };
+
+// Arma las operaciones sobre el Excel para la lista de "rojo".
+// Salió de stock: descuenta las unidades vendidas; la fila que queda en 0 se pinta de rojo (puede tocar varias filas del mismo código).
+// Vuelve a stock (despintar): deshace lo hecho (saca el rojo o devuelve las unidades).
+function planear(P, pend, { norm, normProv }) {
+  const ops = [], plan = [], resto = {};
+  const K = (h, f) => h + '|' + f;
+  const libre = (h, r) => { const k = K(h, r.fila); if (resto[k] == null) resto[k] = r.red ? 0 : Number(r.cant || 0); return resto[k] };
+  const opDe = (h, f) => ops.find(o => o.hoja === h && o.fila === f);
+  for (const it of pend) {
+    const filas = P[it.hoja] || []; const cod = norm(it.codigo), prov = normProv(it.proveedor);
+    const ok = r => r && norm(r.cod) === cod && (!prov || normProv(r.prov) === prov);
+    const mias = [], locales = []; let motivo = '';
+    if (it.estado === 'despintar') {
+      const hechas = it.pintado_ops && it.pintado_ops.length ? it.pintado_ops : (it.pintado_filas || (it.filas || []).map(f => f.fila)).map(f => ({ fila: f, accion: 'rojo' }));
+      for (const h of hechas) {
+        let r = filas.find(x => x.fila === h.fila);
+        if (h.accion === 'cantidad') { if (!ok(r)) { motivo = 'la fila ' + h.fila + ' ya no es de ' + it.codigo; break } locales.push({ hoja: it.hoja, fila: r.fila, accion: 'cantidad', valor: Number(r.cant || 0) + (Number(h.antes) - Number(h.valor)) }); continue }
+        if (!ok(r) || !r.red || opDe(it.hoja, r.fila) || locales.some(o => o.fila === r.fila)) r = filas.find(x => ok(x) && x.red && !opDe(it.hoja, x.fila) && !locales.some(o => o.fila === x.fila));
+        if (!r) { motivo = 'no encontré en el Excel una fila roja de ' + it.codigo; break }
+        locales.push({ hoja: it.hoja, fila: r.fila, accion: 'quitar' });
+      }
+      if (!motivo) for (const o of locales) { ops.push(o); mias.push({ fila: o.fila, accion: o.accion }) }
+      plan.push({ it, mias, motivo }); continue;
+    }
+    let falta = Number(it.cantidad || 0) || (it.filas || []).reduce((a, f) => a + Number(f.cant || 0), 0) || 1;
+    const pref = (it.filas || []).map(f => f.fila);
+    const orden = [...pref.map(n => filas.find(x => x.fila === n)), ...filas.filter(x => !pref.includes(x.fila))].filter(ok);
+    const tomo = [];
+    for (const r of orden) { if (falta <= 0) break; const q = libre(it.hoja, r) - (tomo.find(t => t.r === r) || { t: 0 }).t; if (q <= 0) continue; const t = Math.min(q, falta); tomo.push({ r, q, t }); falta -= t }
+    if (falta > 0) {
+      const yaRojo = pref.length && pref.every(n => { const r = filas.find(x => x.fila === n); return ok(r) && r.red });
+      if (yaRojo) mias.push({ ya: true }); else motivo = 'en el Excel no alcanzan las unidades de ' + it.codigo + (prov ? ' (' + prov + ')' : '') + ' sin rojo (faltan ' + falta + ')';
+      plan.push({ it, mias, motivo }); continue;
+    }
+    for (const { r, q, t } of tomo) {
+      const k = K(it.hoja, r.fila); resto[k] = q - t; const prev = opDe(it.hoja, r.fila);
+      if (q - t <= 0) { if (prev) { prev.accion = 'rojo'; delete prev.valor } else ops.push({ hoja: it.hoja, fila: r.fila, accion: 'rojo' }); mias.push({ fila: r.fila, accion: 'rojo', antes: q }) }
+      else { if (prev) prev.valor = q - t; else ops.push({ hoja: it.hoja, fila: r.fila, accion: 'cantidad', valor: q - t }); mias.push({ fila: r.fila, accion: 'cantidad', antes: q, valor: q - t }) }
+    }
+    plan.push({ it, mias, motivo });
+  }
+  return { ops, plan };
+}
+module.exports.planear = planear;

@@ -19814,31 +19814,15 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     spEstado.corriendo = true;
     try {
       const buf = await SP.driveBajar(SP_FILE); const P = parseStockXlsx(buf);
-      const ops = [], plan = [];
-      for (const it of pend) {
-        const filas = P[it.hoja] || []; const cod = stockNormCode(it.codigo), prov = stockNormProv(it.proveedor);
-        const quitar = it.estado === 'despintar'; const mias = []; let motivo = '';
-        for (const f of (it.filas && it.filas.length ? it.filas : [{ fila: 0, cant: it.cantidad }])) {
-          const ok = r => r && stockNormCode(r.cod) === cod && (!prov || stockNormProv(r.prov) === prov);
-          let r = filas.find(x => x.fila === f.fila);
-          if (!ok(r) || (quitar ? !r.red : r.red) || ops.some(o => o.hoja === it.hoja && o.fila === r.fila)) {   // la fila cambió de lugar: busco otra igual
-            if (!quitar && ok(r) && r.red && !ops.some(o => o.hoja === it.hoja && o.fila === r.fila)) { mias.push({ ya: true }); continue }   // ya estaba en rojo
-            r = filas.find(x => ok(x) && (quitar ? x.red : !x.red) && !ops.some(o => o.hoja === it.hoja && o.fila === x.fila) && (quitar || x.cant <= (f.cant || 1)));
-          }
-          if (!r) { motivo = 'no encontré en el Excel una fila ' + (quitar ? 'roja' : 'sin rojo') + ' de ' + it.codigo + (prov ? ' (' + prov + ')' : ''); break }
-          if (!quitar && r.cant > (f.cant || 1)) { motivo = 'la fila ' + r.fila + ' tiene ' + r.cant + ' unidades y salió ' + (f.cant || 1) + ': hay que bajar la cantidad a mano'; break }
-          const op = { hoja: it.hoja, fila: r.fila, accion: quitar ? 'quitar' : 'rojo' }; ops.push(op); mias.push(op);
-        }
-        plan.push({ it, mias, motivo });
-      }
+      const { ops, plan } = SP.planear(P, pend, { norm: stockNormCode, normProv: stockNormProv });
       let nuevo = null; if (ops.length) { nuevo = SP.pintarXlsx(buf, ops, STOCK_RED); await SP.driveSubir(SP_FILE, nuevo) }
       const d = paLoad(); let hechos = 0, manual = 0; const now = new Date().toISOString();
       for (const p of plan) {
         const it = (d.rojo || []).find(x => x.id === p.it.id); if (!it || it.estado !== p.it.estado) continue;
-        if (p.motivo || p.mias.some(o => o.error)) { it.auto_manual = true; it.auto_error = p.motivo || 'no pude pintar la fila'; manual++; continue }
+        if (p.motivo || p.mias.some(m => ops.some(o => o.hoja === p.it.hoja && o.fila === m.fila && o.error))) { it.auto_manual = true; it.auto_error = p.motivo || 'no pude pintar la fila'; manual++; continue }
         if (it.estado === 'despintar') { it.estado = 'liberado'; it.liberado_por = 'panel (automático)'; it.liberado = now }
         else { it.estado = 'marcado'; it.marcado_por = 'panel (automático)'; it.marcado = now }
-        it.pintado_filas = p.mias.filter(o => o.fila).map(o => o.fila); hechos++;
+        if (it.estado === 'marcado') { it.pintado_ops = p.mias.filter(o => o.fila); it.pintado_filas = it.pintado_ops.map(o => o.fila) } hechos++;
       }
       paSave(d); spEstado.hechos += hechos; spEstado.manual += manual; spEstado.error = ''; spEstado.ultimo = now;
       if (hechos || manual) console.log('[stock rojo]', hechos, 'pintadas,', manual, 'a mano', por || '');
