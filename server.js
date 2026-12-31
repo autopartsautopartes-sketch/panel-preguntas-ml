@@ -18986,6 +18986,16 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const csv = '\ufeffCuenta;item_id;codigo;proveedor;Tipo;Sin stock (pausada);Titulo\n' + filas.map(r => [r.cu, r.id, r.codigo, r.proveedor, r.tipo, r.sin_stock ? 'SI' : '', r.titulo].map(esc).join(';')).join('\n');
     res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="LISTADOS_nuevas_' + (dia || 'todas') + '.csv"' }); res.end(csv);
   });
+  // Cada 30 min: las publicaciones nuevas de los lotes pasan solas al LISTADOS_TODOS (hoja de su cuenta; saltea las que ya están)
+  { const SPL = require('./lib_stockpint.js'); const LTID = process.env.LISTADOS_SHEET_ID || '1sk3iUyrCPLVFcsFLz84ZYojoa03NXrXXay2zNPzEb2g'; let ltCorr = false;
+    const ltSync = async () => { if (ltCorr || !SPL.saCred()) return; ltCorr = true; try {
+      const lim = Date.now() - 3 * 864e5; const by = {}; for (const r of lotesLeer()) if (r.id && r.t >= lim) (by[r.cu] = by[r.cu] || []).push(r);
+      for (const cu in by) { const q = "'" + cu + "'"; const ya = new Set((((await SPL.sheets(LTID + '/values/' + encodeURIComponent(q + '!A:A'))).values) || []).map(x => String(x[0] || '').trim()));
+        const nuevas = by[cu].filter(r => !ya.has(r.id)).map(r => [r.id, 'not_available', 'No', 'MERCADO ENVIO', r.titulo || '', r.titulo || '', r.codigo || '', r.proveedor || '', '', '', '', '']);
+        for (let i = 0; i < nuevas.length; i += 2000) await SPL.sheets(LTID + '/values/' + encodeURIComponent(q + '!A:L') + ':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS', { method: 'POST', body: JSON.stringify({ values: nuevas.slice(i, i + 2000) }) });
+        if (nuevas.length) console.log('[listados] +' + nuevas.length + ' ' + cu) }
+    } catch (e) { console.error('[listados]', e.message) } ltCorr = false };
+    setTimeout(() => { ltSync(); setInterval(ltSync, 30 * 60e3) }, 5 * 60e3); }
   setInterval(() => { try { const lim = Date.now() - 30 * 60e3; for (const f of fs.readdirSync(PUBIMG)) { if (!/^(L_|FX_)/.test(f)) continue; const p = path.join(PUBIMG, f); if (fs.statSync(p).mtimeMs < lim) fs.unlinkSync(p) } } catch (e) { } }, 10 * 60e3);   // fotos temporales de publicaciones: ML ya bajó su copia
   route('POST', '/api/pub/img/limpiar', async (req, res) => {   // borra fotos de lotes ya subidas a ML (ML guarda su propia copia)
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
