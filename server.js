@@ -19957,6 +19957,26 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { filas: out });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  // Revisión "título y/o fotos no coinciden": datos + lo que Daniel decide en cada una (se guarda en el servidor)
+  const RTF = cjP('revtf.json'), RTFE = cjP('revtf_ed.json');
+  route('POST', '/api/revtf/datos', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!Array.isArray(b.items)) return sendJSON(res, 400, { error: 'items' });
+    fs.writeFileSync(RTF, JSON.stringify(b.items)); sendJSON(res, 200, { ok: true, n: b.items.length });
+  });
+  route('GET', '/api/revtf', async (req, res) => {
+    const sess = requireAuth(req); if (!sess) return sendJSON(res, 401, { error: 'Sin sesión' });
+    let items = [], ed = {}; try { items = JSON.parse(fs.readFileSync(RTF, 'utf8')) } catch (e) { } try { ed = JSON.parse(fs.readFileSync(RTFE, 'utf8')) } catch (e) { }
+    sendJSON(res, 200, { items, ed });
+  });
+  route('POST', '/api/revtf/editar', async (req, res) => {
+    const sess = requireAuth(req); if (!sess) return sendJSON(res, 401, { error: 'Sin sesión' });
+    const b = await parseBody(req); const id = String(b.id || ''); if (!/^MLA\d+$/.test(id)) return sendJSON(res, 400, { error: 'id' });
+    let ed = {}; try { ed = JSON.parse(fs.readFileSync(RTFE, 'utf8')) } catch (e) { }
+    const c = {}; for (const k of ['c', 'p', 'c2', 'p2', 't', 'dec', 'nota']) if (k in (b.campos || {})) c[k] = String(b.campos[k] ?? '').slice(0, 300);
+    ed[id] = { ...(ed[id] || {}), ...c, at: new Date().toISOString(), por: sess.username || sess.user || '' };
+    fs.writeFileSync(RTFE, JSON.stringify(ed)); sendJSON(res, 200, { ok: true, ed: ed[id] });
+  });
   route('POST', '/api/listado/filas', async (req, res) => {   // filas (A:L) de ciertos item_id en una hoja
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const want = new Set((b.ids || []).map(String));

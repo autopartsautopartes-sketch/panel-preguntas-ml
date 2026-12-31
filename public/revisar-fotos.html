@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Revisar: título o fotos no coinciden</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7fb,#0b0e17);--card:light-dark(#fff,#141927);--ink:light-dark(#141821,#e7eaf3);--mut:light-dark(#5c6375,#9aa3b8);--line:light-dark(#dde1ec,#283048);--acc:#1446d8;--ok:light-dark(#0b7a3b,#5ad58f);--warn:light-dark(#9a5300,#f0b45a);--bad:light-dark(#b3261e,#ff8a80)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:18px 20px 10px}
+h1{margin:0;font-size:24px}
+header p{margin:6px 0 0;color:var(--mut);max-width:80ch}
+.bar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 20px;background:var(--bg);border-bottom:1px solid var(--line)}
+.bar input,.bar select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:0 10px;font:inherit;font-size:16px}
+.bar input{flex:1 1 220px}
+#cnt{color:var(--mut);font-size:14px}
+button{font:inherit;min-height:38px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+main{padding:14px 20px 40px;display:grid;gap:14px}
+.it{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;display:grid;grid-template-columns:minmax(0,340px) 1fr;gap:16px}
+.it.hecha{border-left:6px solid var(--ok)}
+.fotos{display:grid;grid-template-columns:1fr;gap:6px}
+.fotos .g{width:100%;aspect-ratio:1;object-fit:contain;background:#fff;border-radius:8px;border:1px solid var(--line);cursor:zoom-in}
+.mini{display:flex;gap:6px}.mini img{width:60px;height:60px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid var(--line);cursor:pointer}
+.mini img.sel{outline:3px solid var(--acc)}
+.tit{font-size:18px;font-weight:700;margin:0 0 4px}
+.meta{font-size:13px;color:var(--mut)}
+.meta a{color:var(--acc)}
+.lt{margin:10px 0;padding:8px 10px;border-radius:8px;background:light-dark(#eef2ff,#1a2140);font-size:14px}
+.lt b{font-size:15px}
+.campos{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}
+label{font-size:12px;color:var(--mut);display:block}
+label input,label select,label textarea{display:block;width:100%;margin-top:2px;min-height:38px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:4px 8px;font:inherit;font-size:16px}
+label.ancho{grid-column:1/-1}
+.dec{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.dec button[data-v=ok][aria-pressed=true]{background:var(--ok);border-color:var(--ok);color:#fff}
+.dec button[data-v=eliminar][aria-pressed=true]{background:var(--bad);border-color:var(--bad);color:#fff}
+.guard{font-size:13px;color:var(--ok);margin-top:6px;min-height:18px}
+.guard.err{color:var(--bad)}
+.pag{display:flex;gap:8px;justify-content:center;align-items:center;padding:10px}
+#zoom{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;z-index:9;cursor:zoom-out}
+#zoom img{max-width:95vw;max-height:95vh;background:#fff}
+@media(max-width:760px){.it{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Título o fotos no coinciden</h1>
+<p>Publicaciones que Mercado Libre dejó inactivas para revisar porque el título o las fotos no coinciden con el producto. No se vuelven a crear: revisalas una por una. Corregí el código o el título si hace falta y elegí qué hacer con cada una. Todo se guarda solo, y después lo aplico yo en Mercado Libre y en el LISTADOS.</p></header>
+<div class="bar">
+<input type="search" id="q" placeholder="Buscar MLA, título, SKU o código">
+<select id="fcu" aria-label="Cuenta"><option value="">Todas las cuentas</option></select>
+<select id="fst" aria-label="Estado"><option value="no">Sin decidir</option><option value="si">Decididas</option><option value="">Todas</option></select>
+<span id="cnt"></span>
+</div>
+<main id="lista"><p>Cargando…</p></main>
+<div class="pag"><button id="ant">Anterior</button><span id="pg"></span><button id="sig">Siguiente</button></div>
+<div id="zoom"><img alt=""></div>
+<script>
+const DEC=[['ok','Está bien así'],['codigo','Código mal: corregir'],['titulo','Título mal: corregir'],['fotos','Fotos mal: cambiar'],['eliminar','Eliminar publicación']];
+const PROV=['','DM','CROMOSOL','OTERO','BBA','COMBOS'];
+const PP=20;let I=[],ED={},pag=0;
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const url=u=>/^https:\/\//.test(u||'')?u:'';
+const v=(r,k,d)=>(ED[r.id]&&k in ED[r.id])?ED[r.id][k]:d;
+function base(r){const c=(r.lt&&r.lt.c)||[];return{c:c[0]||'',p:c[1]||'',c2:c[2]||'',p2:c[3]||'',t:r.t||''}}
+function lista(){const q=$('q').value.trim().toLowerCase(),cu=$('fcu').value,st=$('fst').value;
+  return I.filter(r=>!r.err&&(!cu||r.cu===cu)&&(!st||(st==='si')===!!v(r,'dec',''))&&(!q||(r.id+' '+r.t+' '+r.sku+' '+((r.lt&&r.lt.c)||[]).join(' ')).toLowerCase().includes(q)))}
+function card(r){const b=base(r),fs=(r.f||[]).map(url).filter(Boolean),d=v(r,'dec','');
+  const sel=(k,val)=>`<select data-k="${k}">${PROV.map(x=>`<option value="${x}"${x===val?' selected':''}>${x||'Elegir'}</option>`).join('')}</select>`;
+  return `<article class="it${d?' hecha':''}" data-id="${esc(r.id)}">
+<div class="fotos">${fs.length?`<img class="g" src="${esc(fs[0])}" alt="Foto de la publicación" loading="lazy"><div class="mini">${fs.map((u,i)=>`<img src="${esc(u)}" alt="Foto ${i+1}" loading="lazy"${i?'':' class="sel"'}>`).join('')}</div>`:'<p class="meta">Sin fotos</p>'}</div>
+<div><p class="tit">${esc(r.t)}</p>
+<div class="meta">${esc(r.cu)} · <a href="${esc(url(r.pl)||'https://articulo.mercadolibre.com.ar/'+r.id.replace('MLA','MLA-'))}" target="_blank" rel="noopener">${esc(r.id)}</a> · $${Number(r.p||0).toLocaleString('es-AR')} · SKU ${esc(r.sku||'sin SKU')}</div>
+<div class="lt">${r.lt?`En el LISTADOS (fila ${r.lt.fila}): <b>${esc(b.c||'sin código')}</b> ${esc(b.p)}${b.c2?` + <b>${esc(b.c2)}</b> ${esc(b.p2)}`:''}`:'No está en el LISTADOS de esta cuenta'}</div>
+<div class="campos">
+<label>Código<input data-k="c" value="${esc(v(r,'c',b.c))}"></label>
+<label>Proveedor${sel('p',v(r,'p',b.p))}</label>
+<label>Código 2<input data-k="c2" value="${esc(v(r,'c2',b.c2))}"></label>
+<label>Proveedor 2${sel('p2',v(r,'p2',b.p2))}</label>
+<label class="ancho">Título nuevo (máx. 60)<input data-k="t" maxlength="60" value="${esc(v(r,'t',b.t))}"></label>
+<label class="ancho">Nota<input data-k="nota" value="${esc(v(r,'nota',''))}" placeholder="Opcional: qué foto usar, qué está mal…"></label>
+</div>
+<div class="dec" role="group" aria-label="Qué hacer">${DEC.map(([k,t])=>`<button data-v="${k}" aria-pressed="${d===k}">${t}</button>`).join('')}</div>
+<div class="guard"></div></div></article>`}
+function draw(){const L=lista(),np=Math.max(1,Math.ceil(L.length/PP));if(pag>=np)pag=np-1;
+  $('lista').innerHTML=L.slice(pag*PP,(pag+1)*PP).map(card).join('')||'<p>No hay publicaciones con este filtro.</p>';
+  $('pg').textContent=`Página ${pag+1} de ${np}`;
+  const tot=I.filter(r=>!r.err).length,hec=I.filter(r=>!r.err&&v(r,'dec','')).length;
+  $('cnt').textContent=`${L.length} en la lista · ${hec} de ${tot} decididas`}
+const tm={};
+async function guardar(el,id,campos){const g=el.querySelector('.guard');g.className='guard';g.textContent='Guardando…';
+  try{const r=await fetch('/api/revtf/editar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,campos})});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);ED[id]=j.ed;g.textContent='Guardado'}
+  catch(e){g.className='guard err';g.textContent='No se guardó: '+e.message+'. Probá de nuevo.'}}
+$('lista').addEventListener('input',e=>{const t=e.target,a=t.closest('article');if(!a||!t.dataset.k)return;const id=a.dataset.id;clearTimeout(tm[id+t.dataset.k]);tm[id+t.dataset.k]=setTimeout(()=>guardar(a,id,{[t.dataset.k]:t.value}),600)});
+$('lista').addEventListener('click',e=>{const t=e.target,a=t.closest('article');if(!a)return;
+  if(t.matches('.mini img')){a.querySelector('.g').src=t.src;a.querySelectorAll('.mini img').forEach(x=>x.classList.toggle('sel',x===t));return}
+  if(t.matches('.g')){$('zoom').querySelector('img').src=t.src;$('zoom').style.display='flex';return}
+  const b=t.closest('.dec button');if(!b)return;const id=a.dataset.id,nv=b.getAttribute('aria-pressed')==='true'?'':b.dataset.v;
+  a.querySelectorAll('.dec button').forEach(x=>x.setAttribute('aria-pressed',x===b&&nv?'true':'false'));a.classList.toggle('hecha',!!nv);
+  const campos={dec:nv};a.querySelectorAll('[data-k]').forEach(x=>campos[x.dataset.k]=x.value);guardar(a,id,campos).then(()=>{const hec=I.filter(r=>!r.err&&v(r,'dec','')).length;$('cnt').textContent=$('cnt').textContent.replace(/\d+ de/,hec+' de')})});
+$('zoom').onclick=()=>$('zoom').style.display='none';
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('zoom').style.display='none'});
+for(const i of['q','fcu','fst'])$(i).addEventListener('input',()=>{pag=0;draw()});
+$('ant').onclick=()=>{if(pag>0){pag--;draw();scrollTo(0,0)}};$('sig').onclick=()=>{pag++;draw();scrollTo(0,0)};
+(async()=>{try{const r=await fetch('/api/revtf');if(r.status===401){$('lista').innerHTML='<p>Entrá al panel con tu usuario y volvé a abrir esta página.</p>';return}const j=await r.json();I=j.items||[];ED=j.ed||{}}catch(e){$('lista').innerHTML='<p>No se pudieron cargar las publicaciones. Recargá la página.</p>';return}
+  [...new Set(I.map(r=>r.cu))].filter(Boolean).sort().forEach(c=>$('fcu').insertAdjacentHTML('beforeend',`<option>${esc(c)}</option>`));draw()})();
+</script></body></html>
