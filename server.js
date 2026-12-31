@@ -19957,6 +19957,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { filas: out });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  route('POST', '/api/listado/filas', async (req, res) => {   // filas (A:L) de ciertos item_id en una hoja
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const want = new Set((b.ids || []).map(String));
+    try { const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(b.hoja) + '!A:L'))).values || []; const out = {};
+      v.forEach((r, i) => { if (i && want.has(String(r[0] || '').trim())) out[r[0]] = { fila: i + 1, tc: r[4], tl: r[5], c: r.slice(6, 12) } }); sendJSON(res, 200, { filas: out });
+    } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
   route('POST', '/api/listado/codigos', async (req, res) => {   // pone código/proveedor (G:L) en filas: [{hoja, fila, id, c:[c1,p1,c2,p2,c3,p3]}] (verifica el item_id)
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const L = (b.filas || []).filter(x => x.hoja && x.fila && x.id && Array.isArray(x.c));
