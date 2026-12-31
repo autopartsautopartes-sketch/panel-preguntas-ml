@@ -5986,7 +5986,24 @@ route('POST', '/api/prep/add', async (req, res) => {
   });
   saveDB(db);
   sendJSON(res, 200, { ok: true });
+  if (!isDirectDone && body.destino !== 'acordar_listo') prepYaTengo(String(order_id)).catch(() => { });
 });
+setTimeout(async () => { try { const L = (loadDB().prep_orders || []).filter(o => o.status === 'in_prep' && !o.ya_tengo && o.shipping_type !== 'agreement'); for (const o of L) { try { await prepYaTengo(o.order_id) } catch (e) { } await new Promise(z => setTimeout(z, 400)) } } catch (e) { } }, 90000);   // las que ya estaban en preparación
+// Al pasar a Preparación: si ML tiene la etiqueta "Esperando disponibilidad de stock" (envío buffered), se le avisa "Ya tengo el producto"
+// para que habilite la etiqueta (POST /shipments/{id}/process/ready_to_ship).
+async function prepYaTengo(orderId) {
+  const db = loadDB(); const o = (db.prep_orders || []).find(x => x.order_id === String(orderId)); if (!o || o.status !== 'in_prep' || o.ya_tengo) return;
+  if (!['drop_off', 'xd_drop_off', 'cross_docking', 'flex', 'self_service'].includes(String(o.shipping_type || 'drop_off'))) return;
+  const acc = (db.ml_accounts || []).find(a => String(a.id) === String(o.account_id)); if (!acc) return; const token = await getValidToken(acc);
+  let sid = o.shipping_id;
+  if (!sid) { const ord = await mlGet('https://api.mercadolibre.com/orders/' + (o.order_ids || [o.order_id])[0], token); sid = ord && ord.shipping && ord.shipping.id }
+  if (!sid) return;
+  const sh = await mlGet('https://api.mercadolibre.com/shipments/' + sid, token, {}, { 'x-format-new': 'true' });
+  const marcar = (v) => { const d2 = loadDB(); const p = (d2.prep_orders || []).find(x => x.order_id === String(orderId)); if (p) { p.ya_tengo = v; saveDB(d2) } };
+  if (!(sh && sh.substatus === 'buffered')) return;
+  try { await mlPost('https://api.mercadolibre.com/shipments/' + sid + '/process/ready_to_ship', {}, token); marcar({ at: new Date().toISOString(), ok: true }); console.log('[prep] ya tengo el producto', orderId) }
+  catch (e) { marcar({ at: new Date().toISOString(), ok: false, error: String((e.response && JSON.stringify(e.response.data)) || e.message).slice(0, 200) }) }
+}
 // Auto-finaliza en LOTE las ventas cuyo estado de ML es "en camino", "cancelado" o "entregado":
 // entran directo a Finalizadas con la leyenda "a finalizado automático". Idempotente (saltea las ya cargadas).
 route('POST', '/api/prep/auto-finish', async (req, res) => {
@@ -19530,6 +19547,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         total_amount: sv.total_amount || 0, date_created: sv.date_created || now, status: sv.shipping_type === 'agreement' ? 'acordar_listo' : 'in_prep', finish_type: 'normal', priority: paPrio(sv.shipping_type), notes: '', note_id: null, added_at: now, added_by: (user || '') + ' (al cargar la factura)', done_at: null, done_by: null,
         shipping_data: e && e.datos ? Object.assign({}, e.datos, { transporte: e.transporte || 'Vía Cargo', observaciones: 'Transporte: ' + (e.transporte || 'Vía Cargo') }) : null, auto_factura: true });
       saveDB(db); out.push({ key, ok: true, cuenta: sv.account_name, venta: sv.order_id });
+      if (sv.shipping_type !== 'agreement') setTimeout(() => prepYaTengo(String(sv.pack_id || sv.order_id)).catch(() => { }), 1500);
     }
     return out;
   }
@@ -19643,12 +19661,18 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         hist.acomp.push({ codigo: it.codigo, accion: vino ? (a.accion === 'stock' ? 'a stock' : 'a devolución') : 'se cancela (no había venido)' });
       }
     }
-    const lineas = [];
+    const lineas = []; hist.repedidos = [];
+    for (const q of b.repedir || []) {   // volver a pedir lo que no vino: sale del pedido viejo (que queda completo) y va a uno nuevo del mismo proveedor
+      const it = (o.items || []).find(x => N(x.codigo) === N(q.codigo) && String(x.proveedor || '').toUpperCase() === String(q.proveedor || '').toUpperCase()); if (!it) continue;
+      const falta = Math.max(0, Number(it.cantidad || 0) - Number(it.recibido || 0)); if (!falta) continue;
+      sacarDePprov(it); it.faltante = 0; it.repedido = (it.repedido || 0) + 1;
+      lineas.push({ o, codigo: it.codigo, cantidad: falta, proveedor: it.proveedor }); hist.repedidos.push({ codigo: it.codigo, proveedor: it.proveedor, cantidad: falta });
+    }
     for (const n of b.nuevos || []) {
       const codigo = String(n.codigo || '').trim().toUpperCase(), proveedor = PA_PROV[String(n.proveedor || '').trim().toUpperCase()] || String(n.proveedor || '').trim().toUpperCase(), cantidad = Math.max(1, parseInt(n.cantidad) || 1);
       if (!codigo || !proveedor) continue; o.items.push({ codigo, cantidad, proveedor, recibido: 0, reemplazo: true }); lineas.push({ o, codigo, cantidad, proveedor }); hist.nuevos.push({ codigo, proveedor, cantidad });
     }
-    if (!hist.quitados.length && !hist.nuevos.length && !hist.acomp.length) return sendJSON(res, 400, { error: 'No hay cambios' });
+    if (!hist.quitados.length && !hist.nuevos.length && !hist.acomp.length && !hist.repedidos.length) return sendJSON(res, 400, { error: 'No hay cambios' });
     paSave(d);
     const creados = lineas.length ? ppCrear(lineas, sess.username) : [];
     o.historial = o.historial || []; o.historial.push(hist); o.updated_at = Date.now();
