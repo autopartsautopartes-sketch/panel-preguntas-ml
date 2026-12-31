@@ -377,6 +377,6 @@ $('#lista').addEventListener('input', e => {
 fetch('/api/me').then(r => r.ok ? r.json() : null).then(u => { if (!u) { location.href = '/?next=' + encodeURIComponent('/facturas'); return } $('#cuenta').textContent = u.username || ''; }).catch(() => { });
 cargar();
 </script>
-<script src="/reemplazo.js?v=3"></script>
+<script src="/reemplazo.js?v=4"></script>
 </body>
 </html>

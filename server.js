@@ -19380,6 +19380,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const r = { key: v.key, order_id: v.order_id, account_id: v.account_id, cuenta: hoja, fecha: v.date_created, comprador: v.buyer_name, envio: v.shipping_type, etiqueta_desde: v.etiqueta_desde || '', status: v.status, titulo: (v.items || []).map(i => i.title).join(' + '), comps: [], motivo: '' };
       const ord = ordDe(v.key);
       const noe = (d.noenviar || {})[v.key]; if (noe) { r.estado = 'no_enviar'; r.noenviar = noe; r.motivo = 'Decisión: NO ENVIAR' + (noe.motivo ? ' · ' + noe.motivo : '') + ' (por ' + (noe.por || '') + ', ' + new Date(noe.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' }) + ')'; out.push(r); continue }
+      const chq = (d.chequeo || {})[v.key];
+      if (chq && v.status === 'cancelled') { delete d.chequeo[v.key] }   // se canceló: sale del control de stock
+      else if (chq) { r.estado = 'revisar'; r.chequeo = chq; r.motivo = 'CHEQUEAR STOCK: ' + chq.items.map(i => i.codigo + ' ×' + i.cantidad + ' ' + i.proveedor).join(', '); out.push(r); continue }
       const cancel = v.status === 'cancelled' || reclamos.has(String(v.order_id)) || (v.order_ids || []).some(x => reclamos.has(String(x)));
       if (cancel) {
         d.cancel = d.cancel || {}; if (!d.cancel[v.key]) d.cancel[v.key] = Date.now();
@@ -19536,6 +19539,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       let db = loadDB(); const o = (db.sale_orders || []).find(x => x.type === 'pedido' && String(x.order_id) === String(key) && x.status === 'open'); if (!o) continue;
       const ya = (db.prep_orders || []).some(p => prepKeys(p).includes(String(key)) || (o.sale && prepKeys(p).includes(String(o.sale.order_id))));
       if (ya) { out.push({ key, ya: true }); continue }
+      if (((dIn || paLoad()).chequeo || {})[String(key)]) { out.push({ key, chequeo: true }); continue }   // falta un producto en control de stock
       const sv = o.sale || await paVentaML(o); if (!sv) { out.push({ key, error: 'no pude leer la venta en ML' }); continue }
       const d = dIn || paLoad(); const e = (d.envio || {})[String(key)];
       if (sv.shipping_type === 'agreement' && !(e && e.datos) && !(((d.acordar || {})[String(key)] || {}).etapa === 'retiro')) { out.push({ key, falta_datos: true }); continue }   // acordar sin datos de envío: espera
@@ -19661,6 +19665,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
         hist.acomp.push({ codigo: it.codigo, accion: vino ? (a.accion === 'stock' ? 'a stock' : 'a devolución') : 'se cancela (no había venido)' });
       }
     }
+    hist.chequeo = [];
+    for (const q of b.revisar || []) {   // "Revisión de stock": sale del pedido y la venta queda en Revisar con CHEQUEAR STOCK hasta que aparezca o se cancele
+      const i = (o.items || []).findIndex(x => N(x.codigo) === N(q.codigo) && String(x.proveedor || '').toUpperCase() === String(q.proveedor || '').toUpperCase()); if (i < 0) continue;
+      const it = o.items[i]; const falta = Math.max(1, Number(it.cantidad || 0) - Number(it.recibido || 0)); sacarDePprov(it);
+      if (Number(it.recibido || 0) > 0) { it.cantidad = Number(it.recibido); it.faltante = 0 } else o.items.splice(i, 1);
+      d.chequeo = d.chequeo || {}; const c = d.chequeo[key] || (d.chequeo[key] = { desde: hist.at, por: sess.username, items: [], checks: [], cuenta: o.account_name });
+      c.items.push({ codigo: it.codigo, proveedor: it.proveedor, cantidad: falta }); hist.chequeo.push({ codigo: it.codigo, proveedor: it.proveedor, cantidad: falta });
+    }
     const lineas = []; hist.repedidos = [];
     for (const q of b.repedir || []) {   // volver a pedir lo que no vino: sale del pedido viejo (que queda completo) y va a uno nuevo del mismo proveedor
       const it = (o.items || []).find(x => N(x.codigo) === N(q.codigo) && String(x.proveedor || '').toUpperCase() === String(q.proveedor || '').toUpperCase()); if (!it) continue;
@@ -19672,12 +19684,29 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const codigo = String(n.codigo || '').trim().toUpperCase(), proveedor = PA_PROV[String(n.proveedor || '').trim().toUpperCase()] || String(n.proveedor || '').trim().toUpperCase(), cantidad = Math.max(1, parseInt(n.cantidad) || 1);
       if (!codigo || !proveedor) continue; o.items.push({ codigo, cantidad, proveedor, recibido: 0, reemplazo: true }); lineas.push({ o, codigo, cantidad, proveedor }); hist.nuevos.push({ codigo, proveedor, cantidad });
     }
-    if (!hist.quitados.length && !hist.nuevos.length && !hist.acomp.length && !hist.repedidos.length) return sendJSON(res, 400, { error: 'No hay cambios' });
+    if (!hist.quitados.length && !hist.nuevos.length && !hist.acomp.length && !hist.repedidos.length && !hist.chequeo.length) return sendJSON(res, 400, { error: 'No hay cambios' });
     paSave(d);
     const creados = lineas.length ? ppCrear(lineas, sess.username) : [];
     o.historial = o.historial || []; o.historial.push(hist); o.updated_at = Date.now();
-    if (!o.items.length && !(o.stock || []).length) { o.status = 'closed'; o.cierre = 'reemplazo sin productos'; o.closed_at = Date.now() }
+    if (!o.items.length && !(o.stock || []).length && !hist.chequeo.length) { o.status = 'closed'; o.cierre = 'reemplazo sin productos'; o.closed_at = Date.now() }
     saveDB(db); sendJSON(res, 200, { ok: true, pedidos: creados, cambios: hist });
+  });
+  route('POST', '/api/pedauto/chequeo', async (req, res) => {   // control diario de stock de una venta
+    const sess = paUser(req) || ((ffUser(req) || {}).admin ? ffUser(req).s : null); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const key = String(b.key || ''); const d = paLoad(); const c = (d.chequeo || {})[key]; if (!c) return sendJSON(res, 404, { error: 'Esa venta no está en control de stock' });
+    const at = new Date().toISOString();
+    if (b.accion === 'check') { c.checks.push({ at, por: sess.username, nota: String(b.nota || '').slice(0, 300) }); paSave(d); return sendJSON(res, 200, { ok: true }) }
+    if (b.accion === 'repedir') {   // apareció: se pide (código y proveedor elegidos)
+      const codigo = String(b.codigo || '').trim().toUpperCase(), proveedor = PA_PROV[String(b.proveedor || '').trim().toUpperCase()] || String(b.proveedor || '').trim().toUpperCase(), cantidad = Math.max(1, parseInt(b.cantidad) || 1);
+      if (!codigo || !proveedor) return sendJSON(res, 400, { error: 'Falta código o proveedor' });
+      const db = loadDB(); const o = (db.sale_orders || []).find(x => x.type === 'pedido' && x.status === 'open' && String(x.order_id) === key);
+      delete d.chequeo[key]; paSave(d);
+      if (o) { o.items.push({ codigo, cantidad, proveedor, recibido: 0, reemplazo: true }); o.historial = o.historial || []; o.historial.push({ at, por: sess.username, chequeo_fin: 'apareció', nuevos: [{ codigo, proveedor, cantidad }] }); const creados = ppCrear([{ o, codigo, cantidad, proveedor }], sess.username); saveDB(db); return sendJSON(res, 200, { ok: true, pedidos: creados }) }
+      const d2 = paLoad(); d2.manual = d2.manual || {}; d2.manual[key] = { comps: [{ codigo, cantidad, proveedor, pedir: true }], por: sess.username, at }; paSave(d2);   // sin pedido abierto: queda en "Listo para pedir"
+      return sendJSON(res, 200, { ok: true, listo: true });
+    }
+    if (b.accion === 'fin') { delete d.chequeo[key]; paSave(d); return sendJSON(res, 200, { ok: true }) }
+    sendJSON(res, 400, { error: 'Acción desconocida' });
   });
   // "Volver a pedir" lo que el proveedor no entregó: arma un pedido nuevo solo con lo faltante
   route('POST', '/api/pedauto/repedir', async (req, res) => {

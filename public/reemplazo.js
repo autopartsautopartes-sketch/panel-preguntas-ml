@@ -16,7 +16,8 @@ window.REEMPLAZO = (() => {
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(l.codigo)} ×${esc(l.cantidad)}</b><span style="color:#64748b;font-size:13px">${est}</span></div>
         <div style="margin-top:8px;display:flex;gap:12px;flex-wrap:wrap;font-size:14px">
           ${noVino ? `<label title="Se arma un pedido nuevo al mismo proveedor con lo que faltó; el pedido viejo queda completo"><input type="radio" name="a${i}" value="repedir" ${marcado ? 'checked' : ''}> <b>Volver a pedir</b> (mismo código y proveedor)</label>
-          <label title="No se pide más; si hace falta, agregá abajo el producto de otro proveedor"><input type="radio" name="a${i}" value="quitar"> <b>Sacarlo del pedido</b> (no se pide más)</label>` : ''}
+          <label title="No se pide más; si hace falta, agregá abajo el producto de otro proveedor"><input type="radio" name="a${i}" value="quitar"> <b>Sacarlo del pedido</b> (no se pide más)</label>
+          <label title="Sale del pedido y la venta queda en Revisar con CHEQUEAR STOCK: se controla todos los días hasta que aparezca o se cancele"><input type="radio" name="a${i}" value="revisar"> <b>Revisión de stock</b> (chequear todos los días)</label>` : ''}
           <label><input type="radio" name="a${i}" value="usar" ${marcado && noVino ? '' : 'checked'}> ${noVino ? 'Dejarlo como está' : 'Se usa igual'}</label>
           ${l.fuente === 'stock' ? `<label><input type="radio" name="a${i}" value="stock"> No se usa: vuelve a stock</label>` : ''}
           ${l.fuente === 'prov' && Number(l.recibido || 0) > 0 ? `<label><input type="radio" name="a${i}" value="stock"> No se usa: a stock</label><label><input type="radio" name="a${i}" value="devolucion"> No se usa: a devolución</label>` : ''}
@@ -58,18 +59,19 @@ window.REEMPLAZO = (() => {
     ov.addEventListener('change', e => { const n = e.target.closest('.rz-n'); if (n && e.target.classList.contains('rz-p')) chequear(n) });
     ov.addEventListener('change', e => { const d = e.target.closest('[data-l]'); if (d && e.target.type === 'radio') d.querySelector('.rz-ubic').style.display = e.target.value === 'stock' && lineas[+d.dataset.l].fuente === 'prov' ? '' : 'none' });
     ov.querySelector('.rz-ok').onclick = async ev => {
-      const quitar = [], acomp = [], repedir = [];
+      const quitar = [], acomp = [], repedir = [], revisar = [];
       lineas.forEach((l, i) => {
         const r = ov.querySelector(`input[name="a${i}"]:checked`); const a = r ? r.value : 'usar';
         if (a === 'repedir') repedir.push({ codigo: l.codigo, proveedor: l.proveedor });
+        else if (a === 'revisar') revisar.push({ codigo: l.codigo, proveedor: l.proveedor });
         else if (a === 'quitar' || (a === 'cancelar')) quitar.push({ codigo: l.codigo, proveedor: l.proveedor });
         else if (a !== 'usar') acomp.push({ codigo: l.codigo, proveedor: l.proveedor, fuente: l.fuente, accion: a, ubicacion: ov.querySelector(`[data-l="${i}"] .rz-ubic`).value });
       });
       const nuevos = [...ov.querySelectorAll('.rz-n')].map(n => ({ codigo: n.querySelector('.rz-c').value.trim(), proveedor: n.querySelector('.rz-p').value, cantidad: n.querySelector('.rz-q').value })).filter(n => n.codigo);
-      if (!quitar.length && !acomp.length && !nuevos.length && !repedir.length) return avisar('No hay cambios para guardar', true);
+      if (!quitar.length && !acomp.length && !nuevos.length && !repedir.length && !revisar.length) return avisar('No hay cambios para guardar', true);
       ev.target.disabled = true;
       try {
-        const r = await fetch('/api/pedauto/reemplazar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, quitar, acomp, nuevos, repedir }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error);
+        const r = await fetch('/api/pedauto/reemplazar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, quitar, acomp, nuevos, repedir, revisar }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error);
         avisar('Listo' + ((j.pedidos || []).length ? ' · pedidos nuevos: ' + j.pedidos.map(p => p.num).join(', ') : '')); cerrar(); if (alTerminar) alTerminar(j);
       } catch (e) { ev.target.disabled = false; avisar(e.message || 'No se pudo guardar', true) }
     };

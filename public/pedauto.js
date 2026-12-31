@@ -55,6 +55,7 @@
     else if (FILTRO === 'pedido_hecho') cuerpo = '<div id="pa-pp"><p style="color:#94a3b8">Cargando pedidos…</p></div>' + (L.length ? `<details style="margin-top:14px"><summary style="cursor:pointer;color:#64748b;font-weight:600">Ver las ${L.length} venta(s) de estos pedidos</summary>${porDia(L, fila)}</details>` : '');
     else if (FILTRO === 'faltante') cuerpo = L.length ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap"><label style="font-size:13px"><input type="checkbox" id="pa-todas" checked> Todas</label><button id="pa-repedir" style="padding:8px 16px;border-radius:8px;border:none;background:#dc2626;color:#fff;font-weight:600;cursor:pointer">Volver a pedir lo que faltó</button><span style="font-size:12px;color:#64748b">Arma un pedido nuevo por proveedor solo con lo que no vino.</span></div>` + porDia(L, v => `<label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" class="pa-sel" data-k="${esc(v.key)}" checked style="margin-top:14px"><div style="flex:1">${fila(v)}</div></label>`) : '<p style="color:#94a3b8">No hay faltantes.</p>';
     else if (FILTRO === 'devolver') cuerpo = '<div id="pa-devol"></div>';
+    else if (FILTRO === 'revisar' && L.some(v => v.chequeo)) { const C = L.filter(v => v.chequeo), R2 = L.filter(v => !v.chequeo); cuerpo = `<h3 style="margin:6px 0;color:#b91c1c">🔎 Chequear stock (${C.length})</h3>` + C.map(fila).join('') + (R2.length ? '<h3 style="margin:14px 0 6px;color:#2d3277">Para revisar</h3>' + porDia(R2, fila) : '') }
     else cuerpo = L.length ? porDia(L, fila) : '<p style="color:#94a3b8">No hay ventas en este estado.</p>';
     if (BUSCA) {   // búsqueda por número de venta: ignora el estado y las fechas, y muestra en qué estado está
       const q = BUSCA.replace(/\D/g, ''); const M = (DATA.ventas || []).filter(v => [v.key, v.order_id, v.pack_id, ...(v.order_ids || [])].filter(Boolean).some(x => String(x).includes(q)));
@@ -119,6 +120,15 @@
       if (!r.ok) { b.disabled = false; return toast('No se pudo guardar', 'error') }
       toast(quitar ? 'Listo: vuelve a clasificarse' : 'Marcada "NO ENVIAR"'); cargar(box);
     });
+    box.querySelectorAll('.pa-chq').forEach(b => b.onclick = async () => {
+      const a = b.dataset.a, k = b.dataset.k; const body = { key: k, accion: a };
+      if (a === 'check') body.nota = (box.querySelector('.pa-chq-nota[data-k="' + k + '"]') || {}).value || '';
+      if (a === 'repedir') { const cod = prompt('Código a pedir:', b.dataset.c); if (!cod) return; const pr = prompt('Proveedor (DM, CROMOSOL, BBA, OTERO):', b.dataset.p); if (!pr) return; const q = prompt('Cantidad:', b.dataset.q); if (!q) return; Object.assign(body, { codigo: cod, proveedor: pr, cantidad: q }) }
+      if (a === 'fin' && !confirm('¿Terminar el control de stock de esta venta? Vuelve a clasificarse normal.')) return;
+      b.disabled = true; const r = await fetch('/api/pedauto/chequeo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({}));
+      if (!r.ok) { b.disabled = false; return toast(j.error || 'Error', 'error') }
+      toast(a === 'check' ? 'Chequeo guardado' : a === 'repedir' ? (j.listo ? 'Pasó a Listo para pedir' : 'Pedido armado al proveedor') : 'Control terminado'); cargar(box);
+    });
     cargarNotas(box);
   }
   function confirmar2(b) { if (b.dataset.ok) return true; b.dataset.ok = 1; b.textContent = '¿Seguro? Se manda a todas las ventas "acordar". Tocá de nuevo'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Prender para todas' }, 5000); return false }
@@ -162,6 +172,22 @@
       }
     }
   }
+  function chequeoHtml(v) {   // venta en control diario de stock
+    const c = v.chequeo, hoy = new Date().toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
+    const f = t => new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const ult = c.checks[c.checks.length - 1]; const hecho = ult && new Date(ult.at).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }) === hoy;
+    const dias = Math.max(0, Math.floor((Date.now() - Date.parse(c.desde)) / 864e5));
+    return `<div style="margin:6px 0;padding:10px 12px;border-radius:10px;border:3px solid ${hecho ? '#f59e0b' : '#dc2626'};background:${hecho ? '#fffbeb' : '#fef2f2'}">
+      <div style="font-size:18px;font-weight:900;color:#b91c1c">🔎 CHEQUEAR STOCK ${hecho ? '<span style="font-size:13px;color:#15803d">· chequeado hoy</span>' : '<span style="font-size:13px;background:#dc2626;color:#fff;padding:2px 8px;border-radius:6px">PENDIENTE DE CHEQUEO HOY</span>'}</div>
+      <div style="font-size:13px;margin-top:4px"><b>${c.items.map(i => esc(i.codigo) + ' ×' + esc(i.cantidad) + ' · ' + esc(i.proveedor)).join(' — ')}</b> · desde ${f(c.desde)} (${dias} día${dias === 1 ? '' : 's'}) por ${esc(c.por)}</div>
+      ${c.checks.length ? `<details style="margin-top:4px;font-size:12px"><summary style="cursor:pointer;color:#475569">Último chequeo: ${f(ult.at)} por ${esc(ult.por)}${ult.nota ? ' — ' + esc(ult.nota) : ''} (${c.checks.length})</summary>${c.checks.slice().reverse().map(k => `<div>${f(k.at)} · ${esc(k.por)}${k.nota ? ' — ' + esc(k.nota) : ''}</div>`).join('')}</details>` : '<div style="font-size:12px;color:#b91c1c">Todavía no se chequeó nunca</div>'}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        <input class="pa-chq-nota" data-k="${esc(v.key)}" placeholder="Nota (ej: DM entra el lunes)" style="flex:1;min-width:180px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px">
+        <button class="pa-chq" data-a="check" data-k="${esc(v.key)}" style="${BTN};background:#1a7f37;color:#fff;border-color:#1a7f37">✔ Chequeado: sigue sin stock</button>
+        <button class="pa-chq" data-a="repedir" data-k="${esc(v.key)}" data-c="${esc(c.items[0].codigo)}" data-p="${esc(c.items[0].proveedor)}" data-q="${esc(c.items[0].cantidad)}" style="${BTN};background:#2d3277;color:#fff;border-color:#2d3277">📦 Apareció: pedirlo</button>
+        <button class="pa-chq" data-a="fin" data-k="${esc(v.key)}" style="${BTN}">Terminar control</button>
+      </div></div>`;
+  }
   function etiq(d) {   // etiqueta que ML todavía no habilita: recuadro bien visible al lado de la venta
     const t = Date.parse(d || ''); if (!t || t <= Date.now()) return '';
     const c = new Date(t).toLocaleString('es-AR', { timeZone: 'UTC', weekday: 'long', day: '2-digit', month: '2-digit' });
@@ -187,7 +213,7 @@
   function fila(v) {
     return `<div class="sale-card" style="border-left:4px solid ${COL[v.estado] || '#ccc'};margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b>${etiq(v.etiqueta_desde)}</span><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
-      <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>
+      <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>${v.chequeo ? chequeoHtml(v) : ''}
       ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}
       <div class="pa-nota" data-oid="${esc(v.order_id)}" data-acc="${esc(v.account_id)}" data-ids="${esc([v.order_id, ...(v.order_ids || [])].filter(Boolean).join(','))}" style="margin-top:6px"></div>
       ${v.acordar && v.acordar.datos ? `<div style="font-size:12px;background:#f5f3ff;border-radius:6px;padding:6px 8px;margin-top:6px">📦 ${esc(['nombre', 'dni', 'telefono', 'direccion', 'localidad', 'provincia', 'cp'].map(k => v.acordar.datos[k]).filter(Boolean).join(' · '))}</div>` : ''}
