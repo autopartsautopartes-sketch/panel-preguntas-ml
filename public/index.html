@@ -8790,6 +8790,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
                 </div>
               </div>
             `).join('')}
+            ${sale.etiqueta_desde ? `<div style="margin:6px 0;font-size:12px">${etiquetaDesdeHtml(sale.etiqueta_desde)}</div>` : ''}
             <div class="pedinfo-slot" data-k="${escapeHtml([sale.pack_id, sale.order_id, (sale.order_ids || [])[0]].filter(Boolean).join(','))}">${pedidoHtml(PEDINFO[String(sale.pack_id || '')] || PEDINFO[String(sale.order_id)] || PEDINFO[String((sale.order_ids || [])[0] || '')])}</div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:12px;flex-wrap:wrap">
               <div class="sale-actions" style="margin-top:0">
@@ -9144,6 +9145,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       cancelled: { bg: '#e2e3e5', color: '#383d41', text: 'Cancelada' },
       delivered: { bg: '#d4edda', color: '#155724', text: 'Entregada' }
     };
+    const canceladas = [];
     await Promise.all(orders.map(async order => {
       try {
         const oid = String(order.order_id);
@@ -9154,11 +9156,21 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         const sales = await res.json();
         const sale = sales[0];
         if (!sale) return;
+        if (sale.status === 'cancelled' && (order.status === 'in_prep' || order.status === 'acordar_listo')) canceladas.push({ order_id: oid, motivo: 'cancelado', ml_status: 'cancelled' });
         const s = STATUS_COLORS[sale.status];
         if (!s) return;
-        el.innerHTML = `<span style="padding:2px 8px;border-radius:10px;background:${s.bg};color:${s.color};font-weight:600">${s.text}</span>`;
+        el.innerHTML = `<span style="padding:2px 8px;border-radius:10px;background:${s.bg};color:${s.color};font-weight:600">${s.text}</span>` + etiquetaDesdeHtml(sale.etiqueta_desde);
       } catch(e) {}
     }));
+    if (canceladas.length) {   // canceladas en ML → pestaña Cancelaciones
+      try { await fetch('/api/prep/alerta', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ items: canceladas }) }) } catch (e) { }
+      if (currentSection === 'prep' && (currentPrepTab === 'en-preparacion' || currentPrepTab === 'acordar-listos')) { showToast(canceladas.length + ' venta(s) cancelada(s) pasaron a Cancelaciones', 'info'); renderPrepTabs() }
+    }
+  }
+  function etiquetaDesdeHtml(d) {
+    const t = Date.parse(d || ''); if (!t || t <= Date.now()) return '';
+    const c = new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return ` <span style="padding:2px 8px;border-radius:10px;background:#fef3c7;color:#92400e;font-weight:700">🕒 Etiqueta habilitada recién el ${c} hs</span>`;
   }
   // Botón "📨 Enviar a chat" para las tarjetas de Preparación (todas las solapas, todos los usuarios).
   // Registra la referencia de la venta y devuelve el HTML del botón.
@@ -16114,7 +16126,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="BBA">
   <option value="CROMOSOL">
 </datalist>
-<script src="/pedauto.js?v=20"></script>
+<script src="/pedauto.js?v=21"></script>
 <script src="/reemplazo.js?v=2"></script>
 </body>
 </html>

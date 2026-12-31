@@ -30,7 +30,7 @@
       const sales = await fetch('/api/sales?limit=300').then(r => r.json());
       const activas = (Array.isArray(sales) ? sales : []).filter(s => !['delivered', 'in_transit'].includes(s.status) && !s.refunded || s.status === 'cancelled');
       SALES = {}; for (const s of activas) SALES[String(s.pack_id || (s.order_ids && s.order_ids[0]) || s.order_id)] = s;
-      const ventas = activas.map(s => ({ order_id: s.order_id, pack_id: s.pack_id, order_ids: s.order_ids, account_id: s.account_id, account_name: s.account_name, buyer_id: s.buyer_id, buyer_name: s.buyer_name, date_created: s.date_created, shipping_type: s.shipping_type, status: s.status, items: (s.items || []).map(i => ({ id: i.id, sku: i.sku, quantity: i.quantity, title: i.title })) }));
+      const ventas = activas.map(s => ({ order_id: s.order_id, pack_id: s.pack_id, order_ids: s.order_ids, account_id: s.account_id, account_name: s.account_name, buyer_id: s.buyer_id, buyer_name: s.buyer_name, date_created: s.date_created, shipping_type: s.shipping_type, etiqueta_desde: s.etiqueta_desde || '', status: s.status, items: (s.items || []).map(i => ({ id: i.id, sku: i.sku, quantity: i.quantity, title: i.title })) }));
       try { const c = await fetch('/api/pedauto/config').then(r => r.json()); CFG = c.config || {}; TXT = c.textos || {}; ADMIN = (typeof currentUser !== 'undefined' && !!currentUser && currentUser.role === 'admin') } catch (e) { }
       const r = await fetch('/api/pedauto/clasificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error');
@@ -110,8 +110,49 @@
     }
     box.querySelectorAll('.pa-probar').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Enviando…'; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prueba: b.dataset.k }) }); cargar(box) });
     const tg = box.querySelector('#pa-toggle'); if (tg) tg.onclick = async () => { if (!CFG.mensajes_activo && !confirmar2(tg)) return; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes_activo: !CFG.mensajes_activo }) }); cargar(box) };
+    cargarNotas(box);
   }
   function confirmar2(b) { if (b.dataset.ok) return true; b.dataset.ok = 1; b.textContent = '¿Seguro? Se manda a todas las ventas "acordar". Tocá de nuevo'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Prender para todas' }, 5000); return false }
+  // Notas de la venta (las de Mercado Libre, las mismas de Ventas y Preparación): se ven y se crean/editan acá
+  const NOTAS = {};
+  function notaHtml(el) {
+    const n = NOTAS[el.dataset.oid] || {};
+    el.innerHTML = `<div style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:5px 8px">
+      <span style="flex:1;white-space:pre-wrap">${n.notes ? '📝 ' + esc(n.notes) : '<span style="color:#a8a29e">Sin notas</span>'}</span>
+      <button class="pa-nota-ed" style="border:1px solid #e5e7eb;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px">${n.notes ? '✏️ Editar' : '+ Nota'}</button></div>`;
+    el.querySelector('.pa-nota-ed').onclick = () => {
+      el.innerHTML = `<textarea style="width:100%;box-sizing:border-box;min-height:54px;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font:13px inherit">${esc(n.notes || '')}</textarea>
+        <div style="display:flex;gap:6px;margin-top:4px"><button class="pa-nota-ok" style="background:#2d3277;color:#fff;border:none;border-radius:6px;padding:5px 12px;cursor:pointer">Guardar nota</button><button class="pa-nota-x" style="border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:5px 12px;cursor:pointer">Cancelar</button></div>`;
+      const ta = el.querySelector('textarea'); ta.focus();
+      el.querySelector('.pa-nota-x').onclick = () => notaHtml(el);
+      el.querySelector('.pa-nota-ok').onclick = async ev => {
+        ev.target.disabled = true; ev.target.textContent = 'Guardando…';
+        try {
+          const r = await fetch('/api/sales/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_id: n.note_order_id || el.dataset.oid, account_id: el.dataset.acc, note_id: n.note_id || null, notes: ta.value.trim() }) });
+          const j = await r.json(); if (!j.ok) throw new Error(j.error || 'No se pudo guardar');
+          NOTAS[el.dataset.oid] = { notes: ta.value.trim(), note_id: j.note_id || n.note_id || null, note_order_id: n.note_order_id || el.dataset.oid };
+          fetch('/api/prep/note', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ order_id: el.dataset.oid, notes: ta.value.trim() }) }).catch(() => { });
+          document.querySelectorAll('.pa-nota[data-oid="' + el.dataset.oid + '"]').forEach(notaHtml);
+        } catch (e) { ev.target.disabled = false; ev.target.textContent = 'Guardar nota'; alert(e.message) }
+      };
+    };
+  }
+  async function cargarNotas(box) {
+    const els = [...box.querySelectorAll('.pa-nota')]; if (!els.length) return;
+    els.forEach(el => { if (NOTAS[el.dataset.oid]) notaHtml(el) });
+    const falta = els.filter(el => !NOTAS[el.dataset.oid]);
+    const porCuenta = {}; for (const el of falta) (porCuenta[el.dataset.acc] = porCuenta[el.dataset.acc] || []).push(el);
+    for (const acc in porCuenta) {
+      const L = porCuenta[acc];
+      for (let i = 0; i < L.length; i += 40) {
+        const parte = L.slice(i, i + 40);
+        try {
+          const j = await fetch('/api/sales/notes/batch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ orders: parte.map(el => ({ order_ids: el.dataset.ids.split(','), account_id: acc })) }) }).then(r => r.json());
+          for (const el of parte) { NOTAS[el.dataset.oid] = j[el.dataset.ids.split(',')[0]] || { notes: '' }; notaHtml(el) }
+        } catch (e) { parte.forEach(el => { NOTAS[el.dataset.oid] = NOTAS[el.dataset.oid] || { notes: '' }; notaHtml(el) }) }
+      }
+    }
+  }
   function porDia(L, f) {
     let dia = '', h = '';
     for (const v of L) { const d = new Date(v.fecha).toLocaleDateString('es-AR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Argentina/Buenos_Aires' }); if (d !== dia) { dia = d; h += `<h4 style="margin:14px 0 6px;color:#2d3277;text-transform:capitalize">${esc(d)}</h4>` } h += f(v) }
@@ -134,6 +175,7 @@
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
       <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>
       ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}
+      <div class="pa-nota" data-oid="${esc(v.order_id)}" data-acc="${esc(v.account_id)}" data-ids="${esc([v.order_id, ...(v.order_ids || [])].filter(Boolean).join(','))}" style="margin-top:6px"></div>
       ${v.acordar && v.acordar.datos ? `<div style="font-size:12px;background:#f5f3ff;border-radius:6px;padding:6px 8px;margin-top:6px">📦 ${esc(['nombre', 'dni', 'telefono', 'direccion', 'localidad', 'provincia', 'cp'].map(k => v.acordar.datos[k]).filter(Boolean).join(' · '))}</div>` : ''}
       ${v.recibido && v.recibido.length ? `<div style="font-size:12px;color:#0f766e;margin-top:4px">Recibido: ${esc(v.recibido.map(i => i.codigo + ' ' + i.recibido + '/' + i.cantidad).join(' · '))}</div>` : ''}
       ${v.acordar && v.acordar.ultima ? `<div style="font-size:12px;color:#475569;margin-top:4px">Última respuesta: “${esc(v.acordar.ultima.slice(0, 200))}”</div>` : ''}

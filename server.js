@@ -5181,7 +5181,7 @@ route('GET', '/api/sales', async (req, res) => {
           if (logType === 'self_service' || shippingName.includes('flex')) sType = 'flex';
           else if (logType === 'drop_off' || logType === 'xd_drop_off' || logType === 'cross_docking' || logType === 'fulfillment') sType = 'drop_off';
           else if (logType === 'custom' || logType === 'not_specified' || logType === '') sType = 'agreement';
-          return { id: sid, type: sType, status: shipment.status || '', substatus: shipment.substatus || '' };
+          return { id: sid, type: sType, status: shipment.status || '', substatus: shipment.substatus || '', libera: shipment.substatus === 'buffered' ? (((shipment.shipping_option || {}).buffering || {}).date || '') : '' };
         }));
         for (const r of shipResults) {
           if (r.status === 'fulfilled') shipmentCacheGlobal[r.value.id] = r.value;
@@ -5211,13 +5211,14 @@ route('GET', '/api/sales', async (req, res) => {
       }
       // Step 3: Build orders using cached data (no more API calls)
       for (const order of orders) {
-        let shippingType = 'agreement', shippingStatus = '', shippingSubstatus = '';
+        let shippingType = 'agreement', shippingStatus = '', shippingSubstatus = ''; var etiquetaDesde = '';
         const shippingId = order.shipping?.id || null;
         if (shippingId && shipmentCacheGlobal[shippingId]) {
           const cached = shipmentCacheGlobal[shippingId];
           shippingType = cached.type;
           shippingStatus = cached.status;
           shippingSubstatus = cached.substatus;
+          etiquetaDesde = cached.libera || '';
         }
         // Fallback para ventas "a acordar": a veces el estado de entrega viene en la propia orden
         // (order.shipping.status) o en order.tags, sin un envío fetcheable. Lo usamos si aplica.
@@ -5253,7 +5254,7 @@ route('GET', '/api/sales', async (req, res) => {
         rawOrders.push({
           order_id: order.id, pack_id: order.pack_id || null,
           date_created: order.date_created, status: displayStatus,
-          shipping_type: shippingType, shipping_id: shippingId,
+          shipping_type: shippingType, shipping_id: shippingId, etiqueta_desde: (etiquetaDesde && Date.parse(etiquetaDesde) > Date.now()) ? etiquetaDesde : '',
           total_amount: order.total_amount || 0,
           buyer_name: order.buyer?.nickname || 'Comprador', buyer_id: order.buyer?.id || '',
           account_name: account.name, account_id: account.id, seller_id: account.seller_id,
@@ -19356,7 +19357,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const out = [];
     for (const v of ventas) {
       v.key = paKey(v); const acc = accs[v.account_id] || {}; const hoja = _hojaDeCuenta(acc.name || v.account_name) || '';
-      const r = { key: v.key, order_id: v.order_id, account_id: v.account_id, cuenta: hoja, fecha: v.date_created, comprador: v.buyer_name, envio: v.shipping_type, status: v.status, titulo: (v.items || []).map(i => i.title).join(' + '), comps: [], motivo: '' };
+      const r = { key: v.key, order_id: v.order_id, account_id: v.account_id, cuenta: hoja, fecha: v.date_created, comprador: v.buyer_name, envio: v.shipping_type, etiqueta_desde: v.etiqueta_desde || '', status: v.status, titulo: (v.items || []).map(i => i.title).join(' + '), comps: [], motivo: '' };
       const ord = ordDe(v.key);
       const cancel = v.status === 'cancelled' || reclamos.has(String(v.order_id)) || (v.order_ids || []).some(x => reclamos.has(String(x)));
       if (cancel) {
@@ -19456,6 +19457,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       else r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo';
       out.push(r);
     }
+    // Etiqueta que ML todavía no habilita (envío programado): queda en "Revisar" hasta 24 h antes de que se libere
+    for (const r of out) { const t = Date.parse(r.etiqueta_desde || ''); if (!t || t <= Date.now()) continue;
+      const cuando = new Date(t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      if (r.estado === 'listo' && !r.manual && t - 864e5 > Date.now()) { r.estado = 'revisar'; r.etiqueta_espera = true; r.motivo = '🕒 La etiqueta se habilita el ' + cuando + ' hs: pasa a "Listo para pedir" 24 h antes' + (r.motivo ? ' · ' + r.motivo : '') }
+      else r.motivo = '🕒 Etiqueta habilitada recién el ' + cuando + ' hs' + (r.motivo ? ' · ' + r.motivo : '') }
     // limpiar cache vieja
     for (const k in d.cache) if (Date.now() - d.cache[k].t > 864e5) delete d.cache[k];
     paSave(d);
