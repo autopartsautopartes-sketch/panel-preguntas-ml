@@ -12,6 +12,12 @@ window.PUBLICADOR = (() => {
     const main = await FOTOSML.subir(await FOTOSML.info(x.prod[0], x.otroFoto ? x.otroFoto[0] : null, d), 'L_' + n + '_0');
     return [main].concat(x.juego ? x.prod : x.prod.slice(1)).concat(x.placas || []);
   }
+  const CATS = {};
+  async function atributosCat(cu, cat) {
+    if (CATS[cat]) return CATS[cat];
+    try { const d = await post('/api/pub/ml', { cuenta: cu, paths: ['/categories/' + cat + '/attributes'] }); CATS[cat] = ((d.out && d.out[0] && d.out[0].r) || []).map(a => ({ id: a.id, name: a.name, value_type: a.value_type, values: (a.values || []).map(v => ({ id: v.id, name: v.name })) })) } catch (e) { CATS[cat] = [] }
+    return CATS[cat];
+  }
   async function una(x, key, n) {
     const r = { key, cu: x.cu, cod: x.cod, codigo: x.listado.codigo, proveedor: x.listado.proveedor, tipo: x.tipo === 'P' ? (x.juego ? 'Juego 3 cuotas' : '3 cuotas') : (x.juego ? 'Juego clásica' : 'Clásica'), titulo: x.titulo, sin_stock: x.sin_stock };
     try {
@@ -27,10 +33,31 @@ window.PUBLICADOR = (() => {
         const modelo = String((x.info && x.info.marca) || '').split(' ').slice(1).join(' ') || String((x.info && x.info.marca) || '') || x.cod;
         const pos = /tras/i.test(x.titulo) ? 'Trasero' : /del/i.test(x.titulo) ? 'Delantero' : null;
         const DEF = { VALUE_ADDED_TAX: '21 %', IMPORT_DUTY: '0 %', IS_COMPLETE_SET: 'No', MODEL: modelo, BRAND: 'Genérica', VEHICLE_TYPE: 'Auto/Camioneta', VEHICLE_PLACEMENT_SITE: pos };
+        for (const m of er.matchAll(/\[([A-Z_,\s]+)\] (?:are|is) (?:conditionally )?required/g)) m[1].split(',').map(a => a.trim()).filter(Boolean).forEach(a => faltan.add(a));
         for (const a of faltan) if (DEF[a] && !item.attributes.some(z => z.id === a)) { item.attributes.push({ id: a, value_name: DEF[a] }); cambio = true }
+        // lo que falta y no tiene valor fijo: se busca en la ficha de la categoría (valor que aparezca en el título, si no el más común)
+        const nombres = [...er.matchAll(/El campo \\?['"]([^'"\\]+)\\?['"] es obligatorio/g)].map(m => m[1]);
+        const resto = [...faltan].filter(a => !item.attributes.some(z => z.id === a));
+        if ((resto.length || nombres.length) && item.category_id) {
+          const A = await atributosCat(x.cu, item.category_id); const sinTilde = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+          const tit = sinTilde(x.titulo + ' ' + ((x.info && x.info.desc) || ''));
+          const defs = A.filter(a => resto.includes(a.id) || nombres.some(n => sinTilde(n) === sinTilde(a.name)));
+          for (const a of defs) {
+            if (item.attributes.some(z => z.id === a.id)) continue; const vs = a.values || [];
+            let v = vs.find(z => { const w = sinTilde(z.name); return w.length > 2 && (tit.includes(w) || (w.length > 5 && tit.includes(w.slice(0, 5)))) });
+            if (!v && vs.length === 2 && vs.some(z => /^no$/i.test(z.name))) v = vs.find(z => /^no$/i.test(z.name));
+            if (!v && a.id === 'MATERIAL') v = vs.find(z => /pl[aá]stico/i.test(z.name));
+            if (!v) v = vs[0];
+            if (v) { item.attributes.push({ id: a.id, value_id: v.id, value_name: v.name }); cambio = true; faltan.add(a.id) }
+            else if (a.value_type === 'string') { item.attributes.push({ id: a.id, value_name: 'Genérico' }); cambio = true; faltan.add(a.id) }
+          }
+        }
+        if (/condition mapping/i.test(er)) { item.attributes = item.attributes.filter(z => z.id !== 'ITEM_CONDITION').concat([{ id: 'ITEM_CONDITION', value_id: '2230284', value_name: 'Nuevo' }]); item.condition = 'new'; cambio = true }
+        if (/\[available_quantity\]/.test(er) && !('available_quantity' in item)) { item.available_quantity = x.sin_stock ? 1 : 20; cambio = true }
         if (/multi warehouse/i.test(er) && 'available_quantity' in item) { delete item.available_quantity; cambio = true }
         if (/Oops|internal_error|timeout/i.test(er)) cambio = true;
         if (cambio) { await esperar(1500); c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }); r.arreglado = [...faltan].join(',') || 'reintento' }
+        if (cambio && !(c.id || (c.item && c.item.id)) && /\[available_quantity\]/.test(String(c.error)) && !('available_quantity' in item)) { item.available_quantity = x.sin_stock ? 1 : 20; await esperar(1500); c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }) }
       }
       if (!(c.id || (c.item && c.item.id)) && /\[BRAND\] are required/.test(String(c.error))) {   // la ficha de Cromosol no trae fabricante: marca genérica
         item.attributes = item.attributes.filter(a => a.id !== 'BRAND').concat([{ id: 'BRAND', value_name: 'Genérica' }]); r.marca_generica = true;
