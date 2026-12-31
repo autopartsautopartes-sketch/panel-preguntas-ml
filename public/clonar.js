@@ -43,7 +43,10 @@ window.CLONAR = (() => {
     if ((it.variations || []).length) {   // variantes: ML ya no las acepta, se crea una publicación por variante (mismo family_name)
       const ids = [], errs = [];
       for (const v of it.variations) {
-        const comb = (v.attribute_combinations || []).map(a => a.value_id ? { id: a.id, value_id: a.value_id } : { id: a.id, value_name: a.value_name });
+        const comb = (v.attribute_combinations || []).map(a => { const def = okA.get(a.id), vs = (def && def.values) || [];
+          if (a.value_id && vs.some(x => x.id === a.value_id)) return { id: a.id, value_id: a.value_id };
+          const x = vs.find(x => sinT(x.name) === sinT(a.value_name)) || vs.find(x => sinT(x.name).startsWith(sinT(a.value_name).slice(0, 3)));
+          if (x) return { id: a.id, value_id: x.id }; if (def && vs.length && def.value_type === 'list') return null; return { id: a.id, value_name: a.value_name } }).filter(Boolean);
         const sku = (v.attributes || []).filter(a => a.id === 'SELLER_SKU' && a.value_name).map(a => ({ id: a.id, value_name: a.value_name }));
         const iv = { ...item, price: v.price || it.price, available_quantity: Math.max(1, v.available_quantity || 1),
           attributes: [...item.attributes.filter(a => !comb.some(b => b.id === a.id) && !(sku.length && a.id === 'SELLER_SKU')), ...comb, ...sku],
