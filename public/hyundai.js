@@ -37,7 +37,13 @@ window.HYUNDAI = (() => {
       sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: !!(it.shipping || {}).local_pick_up, free_shipping: !!(it.shipping || {}).free_shipping } };
     if ((it.tags || []).includes('pcj-co-funded')) item.tags = ['pcj-co-funded'];
-    const c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true });
+    let c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true });
+    if (!c.id) {   // ML pide atributos que faltan: valores por defecto y un reintento
+      const er = String(c.error || ''); const sku = ((it.attributes || []).find(a => a.id === 'SELLER_SKU') || {}).value_name || '';
+      const DEF = { BRAND: 'Genérica', PART_NUMBER: sku.replace(/_.*$/, '') || id, MODEL: fam.replace(/^.*Adaptable A\s*/i, '').split(' ')[0] || 'Universal', VALUE_ADDED_TAX: '21 %', IMPORT_DUTY: '0 %', IS_COMPLETE_SET: 'No', VEHICLE_TYPE: 'Auto/Camioneta' };
+      let cambio = false; for (const m of er.matchAll(/\[([A-Z_,\s]+)\] (?:are|is) (?:conditionally )?required/g)) for (const a of m[1].split(',').map(x => x.trim())) if (DEF[a] && !item.attributes.some(z => z.id === a)) { item.attributes.push({ id: a, value_name: DEF[a] }); cambio = true }
+      if (cambio) c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true });
+    }
     if (!c.id) { E.err.push([cu, id, String(c.error || '').slice(0, 300)]); return }
     // compatibilidades
     try { const cp = await ml(cu, '/items/' + id + '/compatibilities'); const L = ((cp && (cp.products || cp.compatibilities)) || []).map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean); if (L.length) await post('/api/compat/cargar', { items: [{ id: c.id, productos: L }], aplicar: true }) } catch (e) { }
