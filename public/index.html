@@ -8561,6 +8561,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   let PEDINFO = {};
   // Completa los recuadros "Qué preparar" aunque la info llegue después de dibujar las tarjetas
   async function llenarPedSlots() {
+    try { const ne = document.querySelectorAll('.noenv-slot'); if (ne.length) { const N = await fetch('/api/pedauto/noenviar', { cache: 'no-store' }).then(r => r.ok ? r.json() : {}); ne.forEach(el => { const k = String(el.dataset.k || '').split(',').find(x => N[x]); const n = k && N[k]; el.innerHTML = n ? `<div style="margin:8px 0;padding:14px 16px;border-radius:10px;background:#dc2626;color:#fff;border:3px solid #7f1d1d;font-size:22px;font-weight:900;letter-spacing:.5px;text-align:center">⛔ DECISIÓN: NO ENVIAR<div style="font-size:13px;font-weight:600;letter-spacing:0;margin-top:4px">${escapeHtml(n.motivo || '')}${n.motivo ? ' · ' : ''}marcado por ${escapeHtml(n.por || '')} el ${new Date(n.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' })}</div></div>` : ''; if (n) { const card = el.closest('.sale-card'); if (card) card.style.outline = '3px solid #dc2626' } }) } } catch (e) { }
     const slots = document.querySelectorAll('.pedinfo-slot'); if (!slots.length) return;
     try { const r = await fetch('/api/pedidos/info', { cache: 'no-store' }); if (r.ok) PEDINFO = await r.json() || {} } catch (e) { }
     document.querySelectorAll('.pedinfo-slot').forEach(el => { const k = String(el.dataset.k || '').split(',').find(x => PEDINFO[x]); el.innerHTML = k ? pedidoHtml(PEDINFO[k]) : '' });
@@ -8791,6 +8792,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
               </div>
             `).join('')}
             ${sale.etiqueta_desde ? `<div style="margin:6px 0;font-size:12px">${etiquetaDesdeHtml(sale.etiqueta_desde)}</div>` : ''}
+            <div class="noenv-slot" data-k="${escapeHtml([sale.pack_id, sale.order_id, ...(sale.order_ids || [])].filter(Boolean).join(','))}"></div>
             <div class="pedinfo-slot" data-k="${escapeHtml([sale.pack_id, sale.order_id, (sale.order_ids || [])[0]].filter(Boolean).join(','))}">${pedidoHtml(PEDINFO[String(sale.pack_id || '')] || PEDINFO[String(sale.order_id)] || PEDINFO[String((sale.order_ids || [])[0] || '')])}</div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:12px;flex-wrap:wrap">
               <div class="sale-actions" style="margin-top:0">
@@ -16163,7 +16165,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="BBA">
   <option value="CROMOSOL">
 </datalist>
-<script src="/pedauto.js?v=24"></script>
+<script src="/pedauto.js?v=25"></script>
 <script src="/reemplazo.js?v=2"></script>
 </body>
 </html>

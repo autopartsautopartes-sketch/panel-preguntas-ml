@@ -19361,6 +19361,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       v.key = paKey(v); const acc = accs[v.account_id] || {}; const hoja = _hojaDeCuenta(acc.name || v.account_name) || '';
       const r = { key: v.key, order_id: v.order_id, account_id: v.account_id, cuenta: hoja, fecha: v.date_created, comprador: v.buyer_name, envio: v.shipping_type, etiqueta_desde: v.etiqueta_desde || '', status: v.status, titulo: (v.items || []).map(i => i.title).join(' + '), comps: [], motivo: '' };
       const ord = ordDe(v.key);
+      const noe = (d.noenviar || {})[v.key]; if (noe) { r.estado = 'no_enviar'; r.noenviar = noe; r.motivo = 'Decisión: NO ENVIAR' + (noe.motivo ? ' · ' + noe.motivo : '') + ' (por ' + (noe.por || '') + ', ' + new Date(noe.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' }) + ')'; out.push(r); continue }
       const cancel = v.status === 'cancelled' || reclamos.has(String(v.order_id)) || (v.order_ids || []).some(x => reclamos.has(String(x)));
       if (cancel) {
         d.cancel = d.cancel || {}; if (!d.cancel[v.key]) d.cancel[v.key] = Date.now();
@@ -19413,6 +19414,10 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
           } else if (!(a && a.etapa === 'retiro')) {
             r.estado = 'faltan_datos'; r.motivo = 'Están todos los productos, faltan los datos de envío' + (a && a.faltan && a.faltan.length ? ': ' + a.faltan.map(k => PA_NOMCAMPO[k]).join(', ') : '') + (a && a.etapa ? ' · ' + ({ esperando_opcion: 'le preguntamos si retira o se envía', esperando_datos: 'le pedimos los datos', revisar: 'revisar la conversación', nuevo: 'todavía no se le escribió' }[a.etapa] || '') : '');
           }
+        }
+        // todo sale de stock (sin renglones de proveedor) y ya se confirmó: pasa sola a Preparación (las "acordar" las maneja el bloque de arriba)
+        if (r.estado === 'recibido' && v.shipping_type !== 'agreement' && !(ord.items || []).length) {
+          try { const pr = await paAPrep([v.key], 'automático (stock)', d); if ((pr[0] || {}).ok || (pr[0] || {}).ya) { r.estado = 'en_preparacion'; r.motivo = 'Sale de stock: pasó sola a Preparación' } } catch (e) { }
         }
         out.push(r); continue;
       }
@@ -19753,6 +19758,18 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); const d = paLoad(); const it = (d.rojo || []).find(x => x.id === String(b.id)); if (!it) return sendJSON(res, 404, { error: 'No está' });
     if (b.despintado) { it.estado = 'liberado'; it.liberado_por = sess.username; it.liberado = new Date().toISOString() } else { it.estado = b.deshacer ? 'pendiente' : 'marcado'; it.marcado_por = sess.username; it.marcado = new Date().toISOString() }
     paSave(d); sendJSON(res, 200, { ok: true });
+  });
+  // ---- "No enviar": la venta no se manda (error de precio o stock en la publicación) ----
+  route('POST', '/api/pedauto/noenviar', async (req, res) => {
+    const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
+    const b = await parseBody(req); const key = String(b.key || ''); if (!key) return sendJSON(res, 400, { error: 'Falta la venta' });
+    const d = paLoad(); d.noenviar = d.noenviar || {};
+    if (b.quitar) delete d.noenviar[key]; else d.noenviar[key] = { por: sess.username, at: new Date().toISOString(), order_id: String(b.order_id || ''), cuenta: String(b.cuenta || ''), motivo: String(b.motivo || '').slice(0, 200) };
+    paSave(d); sendJSON(res, 200, { ok: true });
+  });
+  route('GET', '/api/pedauto/noenviar', async (req, res) => {
+    if (!requireAuth(req)) return sendJSON(res, 401, { error: 'No autorizado' });
+    const d = paLoad(); const o = {}; for (const [k, v] of Object.entries(d.noenviar || {})) { o[k] = v; if (v.order_id) o[v.order_id] = v } sendJSON(res, 200, o);
   });
   // ---- Pasar a Preparación A MANO (desde Sin preparar): ¿algún código sale de stock? (mismo criterio: JORGE todas las sucursales, el resto San Martín)
   route('POST', '/api/pedauto/stock-check', async (req, res) => {

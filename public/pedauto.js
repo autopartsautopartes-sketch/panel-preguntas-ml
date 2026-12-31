@@ -14,6 +14,7 @@
     ['devolver', 'Para devolver o a stock', '#b91c1c'],
     ['rojo', 'Marcar en rojo en el Excel', '#dc2626'],
     ['en_preparacion', 'Ya en preparación', '#94a3b8'],
+    ['no_enviar', 'No enviar', '#7f1d1d'],
   ];
   const NOM = Object.fromEntries(ESTADOS.map(e => [e[0], e[1]]));
   const COL = Object.fromEntries(ESTADOS.map(e => [e[0], e[2]]));
@@ -110,6 +111,14 @@
     }
     box.querySelectorAll('.pa-probar').forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = 'Enviando…'; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prueba: b.dataset.k }) }); cargar(box) });
     const tg = box.querySelector('#pa-toggle'); if (tg) tg.onclick = async () => { if (!CFG.mensajes_activo && !confirmar2(tg)) return; await fetch('/api/pedauto/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes_activo: !CFG.mensajes_activo }) }); cargar(box) };
+    box.querySelectorAll('.pa-noenv').forEach(b => b.onclick = async () => {
+      const quitar = !!b.dataset.quitar; let motivo = '';
+      if (!quitar) { motivo = prompt('Venta ' + b.dataset.o + ': este producto NO se va a enviar.\n\n¿Por qué? (error de precio, sin stock, etc.)\n\nAceptar = confirmar "NO ENVIAR" · Cancelar = no hacer nada', ''); if (motivo === null) return }
+      else if (!confirm('¿Sacarle "No enviar" a la venta ' + b.dataset.o + '? Vuelve a clasificarse normal.')) return;
+      b.disabled = true; const r = await fetch('/api/pedauto/noenviar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: b.dataset.k, order_id: b.dataset.o, cuenta: b.dataset.c, motivo, quitar }) });
+      if (!r.ok) { b.disabled = false; return toast('No se pudo guardar', 'error') }
+      toast(quitar ? 'Listo: vuelve a clasificarse' : 'Marcada "NO ENVIAR"'); cargar(box);
+    });
     cargarNotas(box);
   }
   function confirmar2(b) { if (b.dataset.ok) return true; b.dataset.ok = 1; b.textContent = '¿Seguro? Se manda a todas las ventas "acordar". Tocá de nuevo'; setTimeout(() => { delete b.dataset.ok; b.textContent = 'Prender para todas' }, 5000); return false }
@@ -200,6 +209,8 @@
         <div class="pa-filas">${(v.comps && v.comps.length ? v.comps : [{ codigo: '', cantidad: 1, proveedor: 'DM' }]).map(filaCod).join('')}</div>
         <button style="${BTN}" class="pa-mas">+ Agregar código</button><span style="font-size:11px;color:#64748b;margin-left:4px">Lo que cargues acá reemplaza lo que dice la publicación, solo para esta venta. Marcá "Pedirlo" si el de stock está roto o no sirve.</span>${lst ? `<div><button style="${BTN};border-color:#1a7f37;color:#1a7f37;font-weight:600" class="pa-listo" data-k="${esc(v.key)}">Guardar cambios</button></div>` : ''}</div>`;
     if (v.manual) h += `<button style="${BTN}" class="pa-volver" data-k="${esc(v.key)}">↩ Volver a revisar</button>`;
+    if (v.estado === 'no_enviar') h += `<button style="${BTN}" class="pa-noenv" data-quitar="1" data-k="${esc(v.key)}" data-o="${esc(v.order_id)}">↩ Quitar "No enviar"</button>`;
+    else if (v.estado !== 'en_preparacion') h += `<button style="${BTN};border-color:#b91c1c;color:#b91c1c;font-weight:700" class="pa-noenv" data-k="${esc(v.key)}" data-o="${esc(v.order_id)}" data-c="${esc(v.cuenta)}">✖ No enviar</button>`;
     return h ? `<div>${h}</div>` : '';
   }
   function filaCod(c) {
