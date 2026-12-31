@@ -19053,6 +19053,22 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { out.error = fmErr(e) }
     sendJSON(res, 200, out);
   });
+  route('POST', '/api/pub/relist', async (req, res) => {   // vuelve a publicar una vencida (relist: mismo contenido, número nuevo) y borra la vieja
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase(); if (!/^MLA\d+$/.test(id) || !b.confirmar) return sendJSON(res, 400, { error: 'falta id o confirmar' });
+    try {
+      const { token, acc } = await cpDueno(id);
+      const it = await mlGet(`https://api.mercadolibre.com/items/${id}`, token, { attributes: 'id,title,status,sub_status,price,available_quantity,listing_type_id,variations,sold_quantity' });
+      if (it.status !== 'closed') return sendJSON(res, 200, { ok: false, id, error: 'no está cerrada (' + it.status + ')' });
+      const body = { price: it.price, listing_type_id: it.listing_type_id || 'gold_special' };
+      if ((it.variations || []).length) body.variations = it.variations.map(v => ({ id: v.id, price: v.price || it.price, quantity: Math.max(1, v.available_quantity || 1) }));
+      else body.quantity = Math.max(1, it.available_quantity || 1);
+      const r = await mlPost(`https://api.mercadolibre.com/items/${id}/relist`, body, token);
+      if (!r || !r.id) return sendJSON(res, 200, { ok: false, id, error: 'ML no devolvió número nuevo: ' + JSON.stringify(r).slice(0, 300) });
+      let borrada = false; try { await mlPut(`https://api.mercadolibre.com/items/${id}`, { deleted: 'true' }, token); borrada = true } catch (e) { }
+      sendJSON(res, 200, { ok: true, id, nuevo: r.id, cuenta: acc.name, titulo: r.title, status: r.status, borrada });
+    } catch (e) { sendJSON(res, 200, { ok: false, id, error: fmErr(e) + ' ' + (e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 300) : '') }) }
+  });
   route('POST', '/api/pub/item/put', async (req, res) => {   // cambio puntual de una publicación (envío, estado, categoría, atributos)
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const id = String(b.id || '').toUpperCase(); if (!/^MLA\d+$/.test(id) || !b.confirmar || !b.body) return sendJSON(res, 400, { error: 'falta id, body o confirmar' });
