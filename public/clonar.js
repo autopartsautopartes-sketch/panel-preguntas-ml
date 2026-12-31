@@ -24,7 +24,7 @@ window.CLONAR = (() => {
     for (const c of [cu0, ...CUS.filter(x => x !== cu0)].filter(Boolean)) { try { const r = await ml(c, '/items/' + id); if (r && r.id) { it = r; cu = c; break } } catch (e) { } }
     if (!it) { E.saltadas.push([cu0, id, 'no la pude leer']); return }
     if (it.status === 'active' || (it.sub_status || []).includes('deleted') || it.deleted) { E.saltadas.push([cu, id, 'está ' + it.status + ' ' + (it.sub_status || []).join(',')]); return }
-    if ((it.variations || []).length) { E.saltadas.push([cu, id, 'tiene variantes']); return }
+
     const fam = String(it.family_name || it.title || '').slice(0, 60);
     let desc = ''; try { desc = (await ml(cu, '/items/' + id + '/description')).plain_text || '' } catch (e) { }
     const ca = await ml(cu, '/categories/' + it.category_id + '/attributes'); const okA = new Map(ca.map(a => [a.id, a]));
@@ -40,6 +40,10 @@ window.CLONAR = (() => {
       sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
       shipping: { mode: (it.shipping || {}).mode || 'me2', local_pick_up: !!(it.shipping || {}).local_pick_up, free_shipping: !!(it.shipping || {}).free_shipping } };
     if ((it.tags || []).includes('pcj-co-funded')) item.tags = ['pcj-co-funded'];
+    if ((it.variations || []).length) {   // variantes: se copian con sus fotos, precio, stock y SKU
+      item.variations = it.variations.map(v => ({ attribute_combinations: (v.attribute_combinations || []).map(a => a.value_id ? { id: a.id, value_id: a.value_id } : { id: a.id, value_name: a.value_name }), price: v.price || it.price, available_quantity: Math.max(1, v.available_quantity || 1), picture_ids: v.picture_ids || [], attributes: (v.attributes || []).filter(a => a.id === 'SELLER_SKU' && a.value_name).map(a => ({ id: a.id, value_name: a.value_name })) }));
+      delete item.available_quantity;
+    }
     let c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true });
     if (!c.id) {   // ML pide atributos que faltan: valores por defecto y un reintento
       const er = String(c.error || ''); const sku = ((it.attributes || []).find(a => a.id === 'SELLER_SKU') || {}).value_name || '';
