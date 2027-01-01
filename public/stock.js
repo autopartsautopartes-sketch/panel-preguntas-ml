@@ -86,6 +86,8 @@ window.STOCKPUB = (() => {
       if (pct == null) { try { const r = await ml(cu, '/sites/MLA/listing_prices?price=' + Math.round(P) + '&listing_type_id=gold_pro&category_id=' + cat); const o = Array.isArray(r) ? r[0] : r; pct = (o.sale_fee_amount || 0) / Math.round(P) } catch (e) { pct = .22 } feeCache.set(k, pct) }
       P = U / (1 - pct - .04 - .05 - Q) }
     return Math.round(P * (M[cu] || 1)) }
+  function limpiarDesc(d) {   // saca datos de contacto y links que Mercado Libre no deja publicar
+    return String(d || '').split('\n').filter(l => !/(whats|wsp|wpp|tel[eé]f|celular|@|www\.|https?:|\.com|instagram|facebook|\d{4}[\s-]?\d{4})/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n') }
   async function plantilla(t) {
     for (const [cu, id] of t.tpl) {
       try { const it = await ml(cu, '/items/' + id); if (!it || !it.id || it.deleted || (it.sub_status || []).includes('deleted') || !['active', 'paused'].includes(it.status)) continue;
@@ -102,6 +104,8 @@ window.STOCKPUB = (() => {
       .map(a => { const d = okA.get(a.id), vs = d.values || []; if (a.value_id && vs.some(v => v.id === a.value_id)) return { id: a.id, value_id: a.value_id };
         if (vs.length && d.value_type === 'list') { const v = vs.find(v => sinT(v.name) === sinT(a.value_name)); return v ? { id: a.id, value_id: v.id } : null } return { id: a.id, value_name: a.value_name } }).filter(Boolean);
     for (const x of medidas(it.title)) if (!attrs.some(a => a.id === x.id)) attrs.push(x);
+    for (const [aid, nom] of [['VALUE_ADDED_TAX', '21 %'], ['IMPORT_DUTY', '0 %']]) { const d = okA.get(aid); if (d && !attrs.some(a => a.id === aid)) { const v = (d.values || []).find(v => v.name === nom); if (v) attrs.push({ id: aid, value_id: v.id }) } }
+    if (okA.has('ITEM_CONDITION') && !attrs.some(a => a.id === 'ITEM_CONDITION')) { const v = (okA.get('ITEM_CONDITION').values || []).find(v => /nuevo/i.test(v.name)); if (v) attrs.push({ id: 'ITEM_CONDITION', value_id: v.id }) }
     for (let k = attrs.length - 1; k >= 0; k--) if (!attrs[k].value_id && !String(attrs[k].value_name || '').trim()) attrs.splice(k, 1);
     const Tbase = String(it.title || it.family_name || '').replace(/\s*(Izq \+ Der)?$/, m => m);
     const tits = titulos(Tbase, t.n, t.evitar);
@@ -116,12 +120,14 @@ window.STOCKPUB = (() => {
         sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
         shipping: { mode: 'me2', local_pick_up: t.cu !== 'ANTO', free_shipping: true } };
       if (prem) item.tags = ['pcj-co-funded'];
-      const c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: desc, aplicar: true }); const id = c.id || (c.item && c.item.id);
+      let c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: desc, aplicar: true });
+      if (!(c.id || (c.item && c.item.id)) && /Borr. o modific/i.test(String(c.error || ''))) c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: limpiarDesc(desc), aplicar: true });
+      const id = c.id || (c.item && c.item.id);
       if (!id) { E.err.push([t.cu, t.cod, String(c.error || 'error').slice(0, 300)]); continue }
       try { await post('/api/compat/copiar', { items: [{ a: id, de: [it.id] }], aplicar: true }) } catch (e) { }
       try { await post('/api/listado/agregar', { hoja: t.cu, filas: [[id, 'not_available', 'No', 'MERCADO ENVIO', tits[i], tits[i], ...t.filas]] }) } catch (e) { }
       E.ok.push([t.cu, t.cod, id, tits[i], tipo]); E.ultimo = t.cu + ' ' + t.cod + ' ' + id;
-      try { localStorage.setItem('stockpub_' + LISTA, JSON.stringify(E.ok.map(x => x[0] + '|' + x[1] + '|' + x[4] + '|' + x[3]))) } catch (e) { }
+      try { const k = 'stockpub_' + LISTA; const prev = JSON.parse(localStorage.getItem(k) || '[]'); prev.push(t.cu + '|' + t.cod + '|' + tipo + '|' + tits[i]); localStorage.setItem(k, JSON.stringify(prev)) } catch (e) { }
     }
   }
   let LISTA = '';
