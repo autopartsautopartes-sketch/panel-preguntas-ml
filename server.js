@@ -18837,8 +18837,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     let n = 0, b = 0; try { for (const f of fs.readdirSync(PUBIMG)) { n++; try { b += fs.statSync(path.join(PUBIMG, f)).size } catch (e) { } } } catch (e) { }
     let df = null; try { df = require('child_process').execSync('df -h ' + JSON.stringify(PUBIMG)).toString() } catch (e) { }
+    let du = null; try { du = require('child_process').execSync('du -sm ' + JSON.stringify(path.dirname(PUBIMG)) + '/* 2>/dev/null | sort -rn | head -25').toString() } catch (e) { }
     const lim = new URL(req.url, 'http://x').searchParams.get('limpiar'); const r = lim ? pubimgLimpiar(Number(lim) * 60e3) : null;
-    sendJSON(res, 200, { archivos: n, mb: Math.round(b / 1e6), df, limpieza: r });
+    sendJSON(res, 200, { archivos: n, mb: Math.round(b / 1e6), df, du, limpieza: r });
   });
   route('POST', '/api/pub/img', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
