@@ -19980,7 +19980,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   let LC = (() => { try { return JSON.parse(fs.readFileSync(cjP('listado_control.json'), 'utf8')) } catch (e) { return { corriendo: false, hojas: {} } } })();
   const lcG = () => { try { fs.writeFileSync(cjP('listado_control.json'), JSON.stringify(LC)) } catch (e) { } };
   async function lcHoja(h) {
-    const acc = cjCuenta(h); if (!acc) throw new Error('sin cuenta ' + h); const token = await getValidToken(acc);
+    const LCN = { MARA: 'MARA_PRATO_8', EXPRESS: 'REPUESTOSEXPRESS_1', MARCOS: 'AUTOCHAPAUTOPARTES07', DARIO: 'RUIZDARIO20220906163653', ANTO: 'AUTOPARTESARG', JORGE: 'SAEZJORGE34' }; const acc = (loadDB().ml_accounts || []).find(a => String(a.name || '').trim().toUpperCase() === LCN[h]); if (!acc) throw new Error('sin cuenta ' + h); const token = await getValidToken(acc);
     const R = LC.hojas[h] = { fase: 'leyendo hoja', inicio: new Date().toISOString() };
     const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!A:F'))).values || [];
     const filas = []; v.forEach((r, i) => { const id = String(r[0] || '').trim(); if (i && /^MLA\d+$/.test(id)) filas.push([i + 1, id, r[4] || '']) });
