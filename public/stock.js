@@ -87,7 +87,7 @@ window.STOCKPUB = (() => {
       P = U / (1 - pct - .04 - .05 - Q) }
     return Math.round(P * (M[cu] || 1)) }
   function limpiarDesc(d) {   // saca datos de contacto y links que Mercado Libre no deja publicar
-    return String(d || '').split('\n').filter(l => !/(whats|wsp|wpp|tel[eé]f|celular|@|www\.|https?:|\.com|instagram|facebook|\d{4}[\s-]?\d{4})/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n') }
+    return String(d || '').split('\n').filter(l => !/(whats|wsp|wpp|tel[eé]f|celular|@|www\.|https?:|\.com|instagram|facebook|\b\d{8,}\b|\d{2,4}-\d{3,4}-\d{4})/i.test(l)).join('\n').replace(/\n{3,}/g, '\n\n') }
   async function plantilla(t) {
     for (const [cu, id] of t.tpl) {
       try { const it = await ml(cu, '/items/' + id); if (!it || !it.id || it.deleted || (it.sub_status || []).includes('deleted') || !['active', 'paused'].includes(it.status)) continue;
