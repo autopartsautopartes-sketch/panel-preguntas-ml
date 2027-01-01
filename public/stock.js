@@ -125,6 +125,7 @@ window.STOCKPUB = (() => {
       let c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: desc, aplicar: true });
       if (!(c.id || (c.item && c.item.id)) && /Borr. o modific/i.test(String(c.error || ''))) c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: limpiarDesc(desc), aplicar: true });
       if (!(c.id || (c.item && c.item.id)) && /"Modelo"/.test(String(c.error || '')) && !item.attributes.some(a => a.id === 'MODEL')) { item.attributes.push({ id: 'MODEL', value_name: t.cod }); c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: limpiarDesc(desc), aplicar: true }) }
+      if (!(c.id || (c.item && c.item.id)) && /universal/i.test(String(c.error || ''))) { item.attributes = item.attributes.filter(a => a.id !== 'GTIN' && a.id !== 'EMPTY_GTIN_REASON'); item.attributes.push({ id: 'EMPTY_GTIN_REASON', value_id: '17055160' }); c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: limpiarDesc(desc), aplicar: true }) }
       const id = c.id || (c.item && c.item.id);
       if (!id) { E.err.push([t.cu, t.cod, String(c.error || 'error').slice(0, 300)]); continue }
       try { await post('/api/compat/copiar', { items: [{ a: id, de: [it.id] }], aplicar: true }) } catch (e) { }
