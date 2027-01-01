@@ -22,24 +22,27 @@ window.STOCKPUB = (() => {
   const COL = [['#ffd400', '#111'], ['#d7191c', '#fff'], ['#0a7d32', '#fff'], ['#1446d8', '#fff']];
   const cacheImg = new Map(), cacheFoto = new Map();
   function cargar(picId) { if (cacheImg.has(picId)) return cacheImg.get(picId);
-    const p = new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => er(new Error('foto ' + picId)); i.src = '/api/fotosml/mini?id=' + encodeURIComponent(picId) + '&t=O' }); cacheImg.set(picId, p); return p }
+    const src = /^https?:/.test(picId) ? '/api/pub/proxy?u=' + encodeURIComponent(picId) : '/api/fotosml/mini?id=' + encodeURIComponent(picId) + '&t=O';
+    const p = new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => er(new Error('foto ' + picId)); i.src = src }); cacheImg.set(picId, p); return p }
   function analizar(img) {   // cuánto fondo blanco tiene y dónde está el producto
     const c = document.createElement('canvas'), W = 120, H = Math.round(120 * img.height / img.width); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(img, 0, 0, W, H);
-    const d = g.getImageData(0, 0, W, H).data; let bl = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; const w = d[k] > 235 && d[k + 1] > 235 && d[k + 2] > 235; if (w) bl++; else { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y } }
-    const s = img.width / W; return { blanco: bl / (W * H), box: x1 > x0 ? [x0 * s, y0 * s, (x1 - x0 + 1) * s, (y1 - y0 + 1) * s] : [0, 0, img.width, img.height] } }
+    const d = g.getImageData(0, 0, W, H).data; let bl = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, sat = 0, nb = 0; const bw_ = W * .15, bh_ = H * .15;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; const w = d[k] > 235 && d[k + 1] > 235 && d[k + 2] > 235; if (w) bl++; else { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+      if (x < bw_ || x > W - bw_ || y < bh_ || y > H - bh_) { nb++; if (Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 60) sat++ } }
+    const s = img.width / W; return { blanco: bl / (W * H), marco: sat / nb, box: x1 > x0 ? [x0 * s, y0 * s, (x1 - x0 + 1) * s, (y1 - y0 + 1) * s] : [0, 0, img.width, img.height] } }
   const rr = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath() };
   function texto(g, t, x, y, maxW, peso, tam) { let f = tam; do { g.font = peso + ' ' + f + 'px Arial, sans-serif'; f -= 2 } while (g.measureText(t).width > maxW && f > 18); g.fillText(t, x, y) }
   function dibujar(g, img, box, x, y, w, h, zoom) {   // el producto centrado en el rectángulo, con zoom sobre su caja
     let [bx, by, bw, bh] = box; const pad = .06; bx -= bw * pad; by -= bh * pad; bw *= 1 + 2 * pad; bh *= 1 + 2 * pad;
     const s = Math.min(w / bw, h / bh) * zoom; const dw = bw * s, dh = bh * s; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
     g.drawImage(img, bx, by, bw, bh, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); g.restore() }
-  async function portada(pics, i, titulo) {
+  async function portada(pics, i, titulo, raw) {
     const k = pics.join(',') + '|' + i; if (cacheFoto.has(k)) return cacheFoto.get(k);
-    // foto del producto limpia (la que más fondo blanco tiene, sin contar placas), alternando entre las que hay
-    const info = []; for (const id of pics.slice(0, 6)) { try { const im = await cargar(id); info.push({ id, im, ...analizar(im) }) } catch (e) { } }
+    // fotos del producto limpias: primero las del proveedor (DM / Otero), después las de la publicación sin marco ni placas
+    const info = []; for (const id of [...(raw || []).slice(0, 3), ...pics.slice(1, 8)]) { try { const im = await cargar(id); const a = analizar(im); if (a.marco < .04 && a.blanco > .2) info.push({ id, im, ...a }) } catch (e) { } }
+    if (!info.length) { try { const im = await cargar(pics[0]); info.push({ id: pics[0], im, ...analizar(im) }) } catch (e) { } }
     if (!info.length) throw new Error('sin fotos');
-    const limpias = info.filter(x => x.blanco > .35).sort((a, b) => b.blanco - a.blanco); const L = limpias.length ? limpias : info;
+    const L = info;
     const F = L[i % L.length], F2 = L[(i + 1) % L.length];
     const c = document.createElement('canvas'); c.width = c.height = 1200; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1200, 1200);
     const [bg, fg] = COL[i % COL.length]; const estilo = i % 4; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -64,7 +67,7 @@ window.STOCKPUB = (() => {
       if (F2 !== F) { g.fillStyle = '#fff'; rr(g, 860, 760, 250, 250, 24); g.fill(); g.lineWidth = 6; g.strokeStyle = bg; g.stroke(); dibujar(g, F2.im, F2.box, 870, 770, 230, 230, 1) }
       g.fillStyle = fg; texto(g, 'Entrega inmediata · ' + prod, 600, 1120, 1100, '800', 52);
     }
-    const url = await FOTOSML.subir(c, 'STK_' + F.id.replace(/[^A-Za-z0-9]/g, '') + '_' + i); cacheFoto.set(k, url); return url;
+    const url = await FOTOSML.subir(c, 'STK_' + String(F.id).replace(/^https?:\/\/[^/]+\//, '').replace(/[^A-Za-z0-9]/g, '').slice(-40) + '_' + i); cacheFoto.set(k, url); return url;
   }
   const feeCache = new Map();
   async function precioPro(U, cu, cat) {   // U = costo final + envío; busca el precio que deja el mismo margen con la comisión Premium
@@ -96,7 +99,7 @@ window.STOCKPUB = (() => {
     const pics = (it.pictures || []).slice(0, 10).map(p => p.id);
     for (let i = 0; i < t.n; i++) {
       if (E.parar) return; const tipo = ['C', 'CF', 'PR'][(i + (t.k0 || 0)) % 3]; const prem = tipo === 'CF';
-      let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i]) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
+      let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i], t.raw) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
       const orden = pics.slice(i % pics.length).concat(pics.slice(0, i % pics.length)).slice(1, 9);
       const item = { family_name: tits[i], category_id: it.category_id, price: tipo === 'PR' ? await precioPro(U, t.cu, it.category_id) : Math.round(U / den(t.cu, prem) * (M[t.cu] || 1)), currency_id: 'ARS', available_quantity: Math.max(1, Math.round(t.q || 1)),
         buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...orden.map(id => ({ id }))], attributes: attrs,
