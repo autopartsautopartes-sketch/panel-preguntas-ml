@@ -1,6 +1,9 @@
 // Publicaciones de STOCK: por cada código en stock crea N publicaciones en la cuenta, copiando una publicación existente del código
 // (atributos, descripción, compatibilidades), con títulos distintos, mitad Clásica / mitad Premium y la foto principal con el sello "EN STOCK · ENTREGA INMEDIATA".
 window.STOCKPUB = (() => {
+  const DIMS = {"FARO TRASERO":[39,18,26,1245],"PARAGOLPE TRASERO":[41,12,21,1036],"RADIADOR":[44,13,26,2000],"FARO AUXILIAR":[32,16,21,1000],"SOPORTE DE PARAGOLPE TRASERO":[34,9,17,400],"MAQUINA LEVANTA CRISTAL":[55,9,25,1530],"MANIJA EXTERIOR":[25,7,15,275],"MANIJA INTERIOR":[23,7,14,182],"SPOILER DE PARAGOLPE DELANTERO":[46,12,23,990],"OPTICA":[45,21,29,2180],"FARO DELANTERO":[30,13,18,580],"PARAGOLPE DELANTERO":[45,14,25,1260],"PARRILLA SUPERIOR":[50,9,19,890],"ZOCALOS PLASTICOS":[44,9,24,1269],"PUNTERA DE PARAGOLPE TRASERO":[35,12,19,738],"FARO LUZ ESPEJO":[25,9,15,220],"MOLDURA DE PARAGOLPE":[48,8,20,652],"TAPA DE TANQUE":[24,9,17,220],"MOLDURA LATERAL":[38,10,22,900],"GUARDAPLAST DELANTERO":[58,25,37,1156],"FARO GIRO LATERAL":[22,9,15,307],"RIENDA DE PORTON":[25,7,15,270],"TAPA DE ESPEJO":[28,11,18,300],"SOPORTE DE PARAGOLPE DELANTERO":[31,8,17,380],"RADIADOR DE CALEFACCION":[33,11,21,850],"OJO DE GATO":[27,8,14,210],"GUARDAPLAST TRASERO":[53,24,36,1300],"GUARDABARRO DELANTERO":[48,19,30,1825],"VIDRIO DE ESPEJO CON BASE":[22,7,16,290],"REJILLA/GRILLA LATERAL":[37,10,18,400],"PASTILLA DE FRENO":[20,8,14,1400],"VIDRIO DE ESPEJO SIN BASE":[24,7,18,260],"VIDRIO DE OPTICA":[41,15,24,1452],"TECLA BALIZA":[21,8,16,211],"ESPEJO EXTERIOR":[32,16,23,1125],"TECLA LEVANTA CRISTAL":[26,9,18,810],"FARO LATERAL":[25,10,16,392],"MANIJA PORTON":[24,8,14,360],"LENTE DELANTERO":[34,13,22,1325],"MANIJA LEVANTA CRISTAL":[20,6,13,130],"ZOCALO CHAPA":[41,11,21,1300],"FARO PATENTE":[24,9,16,250],"PUNTERA DE PARAGOLPE DELANTERO":[48,15,25,1337],"MANIJA APERTURA BAUL":[17,9,15,250],"TAPA DE DISTRIBUCION":[37,9,25,500],"GUARDABARRO TRASERO/LATERAL":[42,16,26,1900],"LLAVE CONMUTADORA DE LUCES":[29,10,17,400],"REJILLA/GRILLA CENTRAL":[52,9,17,997],"ARO DE FARO":[30,11,21,490],"PANEL DE PUERTA EXTERIOR":[32,8,18,1555],"ACCESORIOS":[31,11,17,1975],"MANIJA APERTURA CAPOT":[23,6,14,140],"PEDALIN":[21,6,14,247],"MOLDURA":[40,10,20,650],"RETEN DE PUERTA":[23,8,15,379],"GANCHO DE CAJA":[49,16,21,552],"INTERRUPTOR DE IGNICION":[23,8,14,238],"PUERTA":[43,10,27,996],"RESORTE NEUMATICO PORTON/BAUL":[34,7,16,560],"TAZAS DE RUEDA":[24,7,15,720],"MOLDURA DE PASARRUEDA":[50,9,20,444],"FARO PLAFON INTERIOR":[26,12,18,586],"TAPA REMOLQUE":[25,8,18,280],"TECLA ESPEJOS":[32,10,19,352],"VISERA PARASOL":[39,6,18,570],"RIENDA DE PUERTA":[26,7,15,614],"PORTAPATENTE":[64,11,27,1072],"CIRCUITO IMPRESO":[30,10,18,673],"MARCO DE REJILLA":[34,9,19,1110],"TAPICERIA":[30,11,22,838],"FRENTE":[60,30,56,3225],"TRABA DIRECCION":[42,12,22,1539],"PORTON":[46,13,25,7912],"RETEN DE OPTICA":[29,10,18,380],"PASARRUEDA":[58,26,38,1464],"CILINDRO DE IGNICION":[23,8,16,658],"PALETA ELECTROVENTILADOR":[37,9,30,746],"SOPORTE FARO AUXILIAR":[22,10,16,272],"TAPA DE BAUL":[40,11,30,2110],"BANDA DE PARAGOLPE DELANTERO":[35,9,17,500],"FENDERS":[48,10,25,705],"FUNDA ASIENTO":[54,11,39,1702],"REJILLA SOBRE CAPOT":[23,9,14,686],"LENTE TRASERO":[34,14,22,606],"FARO STOP":[39,14,20,572],"LAMPARAS LED":[20,6,12,333],"TAPA DE PARAGOLPE":[30,7,16,200],"GUIA DE VIDRIO":[40,10,22,878],"ADHESIVO":[24,8,14,1526],"KIT CIERRE CENTRALIZADO":[31,10,21,1485],"RETEN DE BAUL":[21,7,14,265],"LIMPIEZA":[32,13,20,1000],"TECLA FARO AUXILIAR":[24,8,17,300],"SPOILER DE PARAGOLPE TRASERO":[42,12,20,818],"SOPORTE DE FRENTE":[36,7,17,556],"PANEL DE COLA":[37,15,32,850],"MOLDURA DE ZOCALO":[41,14,24,1300],"RESORTE NEUMATICO CAPOT":[24,5,12,412],"ANTENA":[45,8,18,503],"BANDEAU":[40,19,28,1254],"ELECTROVENTILADOR":[37,12,25,2000],"CERRADURA DE PUERTA":[24,8,16,520],"CADENA PARA NIEVE":[38,9,33,1848],"CERRADURA DE PORTON":[21,7,15,300],"BISAGRA DE CAPOT":[26,8,17,592],"CAPOT":[43,14,26,1760],"BISAGRA DE PUERTA":[23,7,16,274],"DEFLECTOR DE VENTANILLA":[35,10,21,883],"BANDEJA LUNETA":[62,12,24,3195],"ESCOBILLA DELANTERA":[61,7,10,425],"CERRADURA DE BAUL":[21,7,15,300],"CONDENSADOR":[38,12,22,1917],"CABLE DE BUJIA":[24,6,19,500],"ALMA DE PARAGOLPE DELANTERO":[54,16,29,15000],"BRAZO DE ESCOBILLA DELANTERO":[48,7,12,325],"CUBRECARTER":[42,12,26,1775],"CERRADURA DE CAPOT":[24,8,17,300],"ENCAUZADOR":[36,11,22,1246],"PERILLA PALANCA DE CAMBIO":[20,6,15,200],"LLAVE RUEDA":[21,8,19,300],"FARO AGRICOLA":[32,14,20,835],"ESCOBILLA TRASERA":[45,5,12,250],"CUBRE ALFOMBRA":[48,8,35,2875],"DEFLECTOR DE CAPOT":[33,8,20,554],"CUNA DE MOTOR":[29,13,23,2202],"CUBRERUEDA":[51,35,48,4890],"CRIQUE":[42,11,14,2300],"GUANTERA/GAVETA/CONSOLA":[52,14,35,935],"CUBREVOLANTE":[39,5,38,513],"CILINDRO DE PUERTA":[23,8,15,658],"CILINDRO DE BAUL":[19,7,12,324],"CASCO DE OPTICA":[36,16,23,573],"BURLETE DE PORTON/BAUL":[36,7,36,1400],"COMANDO DE CAPOT":[30,8,20,748],"BISAGRA DE GUANTERA":[22,6,16,165],"BISAGRA DE PORTON":[24,10,16,285],"BOMBA DE AGUA":[21,8,16,280],"BARRERO":[56,8,33,1953],"BANDA DE PARAGOLPE TRASERO":[34,10,19,1000],"APOYABRAZO":[41,9,14,635],"ALTERNADOR":[27,15,20,3502],"ALMA DE PARAGOLPE TRASERO":[46,16,31,5350],"ALERON":[53,19,31,3050],"SEDE DE OPTICA":[24,9,17,1114],"PISO":[45,10,31,2260],"LAMPARA":[24,7,18,220],"BISAGRA BAUL":[24,9,9,500],"APOYA CRIQUE":[30,5,17,2100],"KIT DE DISTRIBUCION":[27,6,19,242],"CINTA REFLECTIVA":[21,7,20,1710],"CINTURON DE SEGURIDAD":[23,9,13,1250],"BANDA PROTECTORAS DE PARAGOLPE":[48,8,25,606],"JUEGO DE MOLDURAS":[44,8,22,770],"CILINDRO DE PORTON":[20,8,14,324],"MINI COMPRESOR":[43,16,38,6100],"BURLETE DE PUERTA":[41,8,37,2550],"RODILLO DE PORTON":[24,7,16,225],"BOCINA":[24,8,15,553],"ESPEJO INTERIOR":[34,14,24,532],"LLAVE CONMUTADORA DE LIMPIAPARABRISAS":[23,10,14,1048],"CERRADURA DE CABINA":[22,12,17,1400],"TUERCA ANTIRROBO":[22,6,18,485],"TECLA LUZ":[21,8,16,340],"REFUERZO DE CARROCERIA":[59,12,25,800],"PERNO DE PUERTA":[18,7,11,186],"MOLDURA BAUL/PORTON":[35,10,18,1152],"JUEGO DE CILINDROS":[22,9,16,210],"COMANDO DE PUERTA":[30,7,19,240],"REPARACION MAQUINA LEVANTA CRISTAL":[58,9,27,1450],"BATERIA":[23,12,18,875],"TRAVESAÑO":[60,30,46,15000],"SOPORTE BAJO OPTICA":[37,15,22,636],"PORTA FILTRO":[48,30,36,2500],"INTERRUPTOR":[18,5,14,287],"MANIJA REGULADOR/ALTURA/TRABA RESPALDO":[24,9,12,160],"ESTRIBERAS":[45,22,33,3219],"MOTOR APERTURA DE PUERTA":[22,8,16,492],"FARO TECHO":[27,13,20,657],"DEPOSITO RECUPERADOR DE AGUA":[28,16,22,856],"DEFLECTOR DE PARAGOLPE INFERIOR":[60,31,39,600],"BRAZO DE ESCOBILLA TRASERO":[20,5,12,300]};
+  function medidas(titulo) { const T = ' ' + sinT(titulo) + ' '; let best = null; for (const r in DIMS) if (T.includes(' ' + sinT(r) + ' ') && (!best || r.length > best.length)) best = r; const d = best ? DIMS[best] : [30, 25, 15, 1000];
+    return [{ id: 'SELLER_PACKAGE_HEIGHT', value_name: d[0] + ' cm' }, { id: 'SELLER_PACKAGE_LENGTH', value_name: d[1] + ' cm' }, { id: 'SELLER_PACKAGE_WIDTH', value_name: d[2] + ' cm' }, { id: 'SELLER_PACKAGE_WEIGHT', value_name: Math.round(d[3]) + ' g' }] }
   const E = { hechos: 0, total: 0, ok: [], err: [], saltadas: [], corriendo: false, parar: false, ultimo: '' };
   const post = async (u, b) => { for (let t = 0; t < 5; t++) { try { const r = await fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); if (r.status >= 500 || r.status === 404) throw new Error('http ' + r.status); return await r.json() } catch (e) { await new Promise(z => setTimeout(z, 8000 * (t + 1))) } } return { error: 'sin respuesta' } };
   const ml = async (cu, p) => { const j = await post('/api/pub/ml', { cuenta: cu, paths: [p] }); const o = (j.out || [])[0] || {}; if (o.error) throw new Error(o.error); return o.r };
@@ -16,18 +19,60 @@ window.STOCKPUB = (() => {
     while (out.length < n) out.push(fit(T + ' ' + (out.length + 1)));
     return out;
   }
-  const SELLO = [['#ffd400', '#111'], ['#0a7d32', '#fff'], ['#d7191c', '#fff'], ['#111', '#ffd400']];
-  const cacheFoto = new Map();
-  async function sellada(picId, estilo) {
-    const k = picId + '|' + estilo; if (cacheFoto.has(k)) return cacheFoto.get(k);
-    const img = await new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => er(new Error('foto ' + picId)); i.src = '/api/fotosml/mini?id=' + encodeURIComponent(picId) + '&t=O' });
+  const COL = [['#ffd400', '#111'], ['#d7191c', '#fff'], ['#0a7d32', '#fff'], ['#1446d8', '#fff']];
+  const cacheImg = new Map(), cacheFoto = new Map();
+  function cargar(picId) { if (cacheImg.has(picId)) return cacheImg.get(picId);
+    const p = new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => er(new Error('foto ' + picId)); i.src = '/api/fotosml/mini?id=' + encodeURIComponent(picId) + '&t=O' }); cacheImg.set(picId, p); return p }
+  function analizar(img) {   // cuánto fondo blanco tiene y dónde está el producto
+    const c = document.createElement('canvas'), W = 120, H = Math.round(120 * img.height / img.width); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(img, 0, 0, W, H);
+    const d = g.getImageData(0, 0, W, H).data; let bl = 0, x0 = W, y0 = H, x1 = 0, y1 = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; const w = d[k] > 235 && d[k + 1] > 235 && d[k + 2] > 235; if (w) bl++; else { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y } }
+    const s = img.width / W; return { blanco: bl / (W * H), box: x1 > x0 ? [x0 * s, y0 * s, (x1 - x0 + 1) * s, (y1 - y0 + 1) * s] : [0, 0, img.width, img.height] } }
+  const rr = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath() };
+  function texto(g, t, x, y, maxW, peso, tam) { let f = tam; do { g.font = peso + ' ' + f + 'px Arial, sans-serif'; f -= 2 } while (g.measureText(t).width > maxW && f > 18); g.fillText(t, x, y) }
+  function dibujar(g, img, box, x, y, w, h, zoom) {   // el producto centrado en el rectángulo, con zoom sobre su caja
+    let [bx, by, bw, bh] = box; const pad = .06; bx -= bw * pad; by -= bh * pad; bw *= 1 + 2 * pad; bh *= 1 + 2 * pad;
+    const s = Math.min(w / bw, h / bh) * zoom; const dw = bw * s, dh = bh * s; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    g.drawImage(img, bx, by, bw, bh, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); g.restore() }
+  async function portada(pics, i, titulo) {
+    const k = pics.join(',') + '|' + i; if (cacheFoto.has(k)) return cacheFoto.get(k);
+    // foto del producto limpia (la que más fondo blanco tiene, sin contar placas), alternando entre las que hay
+    const info = []; for (const id of pics.slice(0, 6)) { try { const im = await cargar(id); info.push({ id, im, ...analizar(im) }) } catch (e) { } }
+    if (!info.length) throw new Error('sin fotos');
+    const limpias = info.filter(x => x.blanco > .35).sort((a, b) => b.blanco - a.blanco); const L = limpias.length ? limpias : info;
+    const F = L[i % L.length], F2 = L[(i + 1) % L.length];
     const c = document.createElement('canvas'); c.width = c.height = 1200; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1200, 1200);
-    const s = Math.min(1200 / img.width, 1200 / img.height); const w = img.width * s, h = img.height * s; g.drawImage(img, (1200 - w) / 2, (1200 - h) / 2, w, h);
-    const [bg, fg] = SELLO[estilo % SELLO.length]; const H = 118, y = estilo % 2 ? 0 : 1200 - H;
-    g.fillStyle = bg; g.globalAlpha = .94; g.fillRect(0, y, 1200, H); g.globalAlpha = 1;
-    g.fillStyle = fg; let fs = 64; do { g.font = '900 ' + fs + 'px Arial, sans-serif'; fs -= 2 } while (g.measureText('EN STOCK · ENTREGA INMEDIATA').width > 1080 && fs > 30); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EN STOCK · ENTREGA INMEDIATA', 600, y + H / 2 + 2);
-    const url = await FOTOSML.subir(c, 'STK_' + picId.replace(/[^A-Za-z0-9]/g, '') + '_' + estilo); cacheFoto.set(k, url); return url;
+    const [bg, fg] = COL[i % COL.length]; const estilo = i % 4; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const prod = String(titulo || '').split(' ').slice(0, 4).join(' ');
+    if (estilo === 0) {   // producto grande + franja inferior
+      dibujar(g, F.im, F.box, 40, 40, 1120, 1000, 1);
+      g.fillStyle = bg; g.fillRect(0, 1060, 1200, 140); g.fillStyle = fg; texto(g, 'EN STOCK · ENTREGA INMEDIATA', 600, 1132, 1100, '900', 66);
+    } else if (estilo === 1) {   // zoom al producto + cinta en diagonal
+      dibujar(g, F.im, F.box, 0, 0, 1200, 1200, 1.28);
+      g.save(); g.translate(1200, 0); g.rotate(Math.PI / 4); g.fillStyle = bg; g.fillRect(-380, 170, 760, 120); g.fillStyle = fg; texto(g, 'EN STOCK', 0, 232, 560, '900', 74); g.restore();
+      g.fillStyle = 'rgba(0,0,0,.78)'; rr(g, 40, 1060, 760, 100, 50); g.fill(); g.fillStyle = '#fff'; texto(g, 'ENTREGA INMEDIATA', 420, 1112, 700, '800', 54);
+    } else if (estilo === 2) {   // producto + dos detalles ampliados
+      g.fillStyle = bg; g.fillRect(0, 0, 1200, 120); g.fillStyle = fg; texto(g, 'ENTREGA INMEDIATA · EN STOCK', 600, 62, 1120, '900', 62);
+      dibujar(g, F.im, F.box, 30, 150, 800, 1020, 1);
+      const [bx, by, bw, bh] = F.box; const det = [[bx + bw * .08, by + bh * .08], [bx + bw * .55, by + bh * .55]];
+      det.forEach(([dx, dy], n) => { const cx = 1015, cy = 390 + n * 450, R = 170; g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.clip(); g.fillStyle = '#fff'; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+        g.drawImage(F.im, dx, dy, bw * .37, bh * .37, cx - R, cy - R, 2 * R, 2 * R); g.restore(); g.lineWidth = 12; g.strokeStyle = bg; g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.stroke() });
+      g.fillStyle = '#333'; texto(g, 'Detalles', 1015, 1110, 300, '700', 44);
+    } else {   // marco de color + tarjeta blanca con el producto (y una segunda vista chica si hay)
+      g.fillStyle = bg; g.fillRect(0, 0, 1200, 1200); g.fillStyle = fg; texto(g, 'EN STOCK', 600, 100, 1100, '900', 110);
+      g.fillStyle = '#fff'; rr(g, 60, 190, 1080, 860, 36); g.fill(); dibujar(g, F.im, F.box, 90, 220, 1020, 800, 1);
+      if (F2 !== F) { g.fillStyle = '#fff'; rr(g, 860, 760, 250, 250, 24); g.fill(); g.lineWidth = 6; g.strokeStyle = bg; g.stroke(); dibujar(g, F2.im, F2.box, 870, 770, 230, 230, 1) }
+      g.fillStyle = fg; texto(g, 'Entrega inmediata · ' + prod, 600, 1120, 1100, '800', 52);
+    }
+    const url = await FOTOSML.subir(c, 'STK_' + F.id.replace(/[^A-Za-z0-9]/g, '') + '_' + i); cacheFoto.set(k, url); return url;
   }
+  const feeCache = new Map();
+  async function precioPro(U, cu, cat) {   // U = costo final + envío; busca el precio que deja el mismo margen con la comisión Premium
+    const Q = cu === 'MARCOS' || cu === 'DARIO' ? .18 : .17; let P = U / (1 - .22 - .04 - .05 - Q);
+    for (let n = 0; n < 4; n++) { const k = cat + '|' + Math.round(P / 5000); let pct = feeCache.get(k);
+      if (pct == null) { try { const r = await ml(cu, '/sites/MLA/listing_prices?price=' + Math.round(P) + '&listing_type_id=gold_pro&category_id=' + cat); const o = Array.isArray(r) ? r[0] : r; pct = (o.sale_fee_amount || 0) / Math.round(P) } catch (e) { pct = .22 } feeCache.set(k, pct) }
+      P = U / (1 - pct - .04 - .05 - Q) }
+    return Math.round(P * (M[cu] || 1)) }
   async function plantilla(t) {
     for (const [cu, id] of t.tpl) {
       try { const it = await ml(cu, '/items/' + id); if (!it || !it.id || it.deleted || (it.sub_status || []).includes('deleted') || !['active', 'paused'].includes(it.status)) continue;
@@ -43,16 +88,18 @@ window.STOCKPUB = (() => {
     const attrs = (it.attributes || []).filter(a => okA.has(a.id) && !(okA.get(a.id).tags || {}).read_only && (a.value_id || a.value_name))
       .map(a => { const d = okA.get(a.id), vs = d.values || []; if (a.value_id && vs.some(v => v.id === a.value_id)) return { id: a.id, value_id: a.value_id };
         if (vs.length && d.value_type === 'list') { const v = vs.find(v => sinT(v.name) === sinT(a.value_name)); return v ? { id: a.id, value_id: v.id } : null } return { id: a.id, value_name: a.value_name } }).filter(Boolean);
+    for (const x of medidas(it.title)) if (!attrs.some(a => a.id === x.id)) attrs.push(x);
+    for (let k = attrs.length - 1; k >= 0; k--) if (!attrs[k].value_id && !String(attrs[k].value_name || '').trim()) attrs.splice(k, 1);
     const Tbase = String(it.title || it.family_name || '').replace(/\s*(Izq \+ Der)?$/, m => m);
     const tits = titulos(Tbase, t.n, t.evitar);
     const P0 = (it.tags || []).includes('pcj-co-funded'); const U = it.price / (M[P.cu] || 1) * den(P.cu, P0);
     const pics = (it.pictures || []).slice(0, 10).map(p => p.id);
     for (let i = 0; i < t.n; i++) {
-      if (E.parar) return; const prem = (i + (t.k0 || 0)) % 2 === 1;
-      let main; try { main = await sellada(pics[i % pics.length], i) } catch (e) { try { main = await sellada(pics[0], i) } catch (z) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue } }
+      if (E.parar) return; const tipo = ['C', 'CF', 'PR'][(i + (t.k0 || 0)) % 3]; const prem = tipo === 'CF';
+      let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i]) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
       const orden = pics.slice(i % pics.length).concat(pics.slice(0, i % pics.length)).slice(1, 9);
-      const item = { family_name: tits[i], category_id: it.category_id, price: Math.round(U / den(t.cu, prem) * (M[t.cu] || 1)), currency_id: 'ARS', available_quantity: Math.max(1, Math.round(t.q || 1)),
-        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: 'gold_special', pictures: [{ source: main }, ...orden.map(id => ({ id }))], attributes: attrs,
+      const item = { family_name: tits[i], category_id: it.category_id, price: tipo === 'PR' ? await precioPro(U, t.cu, it.category_id) : Math.round(U / den(t.cu, prem) * (M[t.cu] || 1)), currency_id: 'ARS', available_quantity: Math.max(1, Math.round(t.q || 1)),
+        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...orden.map(id => ({ id }))], attributes: attrs,
         sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
         shipping: { mode: 'me2', local_pick_up: t.cu !== 'ANTO', free_shipping: true } };
       if (prem) item.tags = ['pcj-co-funded'];
@@ -60,7 +107,7 @@ window.STOCKPUB = (() => {
       if (!id) { E.err.push([t.cu, t.cod, String(c.error || 'error').slice(0, 300)]); continue }
       try { await post('/api/compat/copiar', { items: [{ a: id, de: [it.id] }], aplicar: true }) } catch (e) { }
       try { await post('/api/listado/agregar', { hoja: t.cu, filas: [[id, 'not_available', 'No', 'MERCADO ENVIO', tits[i], tits[i], ...t.filas]] }) } catch (e) { }
-      E.ok.push([t.cu, t.cod, id, tits[i], prem ? 'P' : 'C']); E.ultimo = t.cu + ' ' + t.cod + ' ' + id;
+      E.ok.push([t.cu, t.cod, id, tits[i], tipo]); E.ultimo = t.cu + ' ' + t.cod + ' ' + id;
       try { localStorage.setItem('stockpub_' + LISTA, JSON.stringify(E.ok.map(x => x[0] + '|' + x[1] + '|' + x[4] + '|' + x[3]))) } catch (e) { }
     }
   }
@@ -74,5 +121,5 @@ window.STOCKPUB = (() => {
     await Promise.all(Object.values(porCu).map(async L => { for (const t of L) { if (E.parar) break; try { await una(t) } catch (e) { E.err.push([t.cu, t.cod, String(e.message || e).slice(0, 200)]) } E.hechos++ } }));
     E.corriendo = false;
   }
-  return { E, iniciar, parar: () => { E.parar = true }, titulos };
+  return { E, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
 })();
