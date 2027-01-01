@@ -46,6 +46,12 @@ window.STOCKPUB = (() => {
     for (const [, gx, gy] of cel) { if (out.length && Math.abs(out[0][3] - gx) + Math.abs(out[0][4] - gy) < 2) continue; const cx = bx + (gx + .5) / N * bw, cy = by + (gy + .5) / N * bh;
       out.push([Math.max(0, cx - lado / 2), Math.max(0, cy - lado / 2), lado, gx, gy]); if (out.length === 2) break }
     while (out.length < 2) out.push([bx, by, lado]); return out }
+  const PLACAS = cu => ['ubicacion', 'vendemos', 'logo'].map(n => 'https://yeqzkqcoahrhpcmoyzwr.supabase.co/storage/v1/object/public/publico/ml/placas2/' + cu + '__' + n + '.jpg');
+  const cacheLimp = new Map();
+  async function limpiasML(pics) {   // fotos de la publicación que son del producto (fondo blanco, sin marco de color)
+    const k = pics.join(','); if (cacheLimp.has(k)) return cacheLimp.get(k); const out = [];
+    for (const id of pics.slice(1, 10)) { try { const a = analizar(await cargar(id)); if (a.marco < .04 && a.blanco > .2) out.push(id) } catch (e) { } }
+    cacheLimp.set(k, out); return out }
   async function portada(pics, i, titulo, raw) {
     const k = pics.join(',') + '|' + i; if (cacheFoto.has(k)) return cacheFoto.get(k);
     // fotos del producto limpias: primero las del proveedor (DM / Otero), después las de la publicación sin marco ni placas
@@ -116,9 +122,10 @@ window.STOCKPUB = (() => {
     for (let i = 0; i < t.n; i++) {
       if (E.parar) return; const tipo = ['C', 'CF', 'PR'][(i + (t.k0 || 0)) % 3]; const prem = tipo === 'CF';
       let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i], t.raw) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
-      const orden = pics.slice(i % pics.length).concat(pics.slice(0, i % pics.length)).slice(1, 9);
+      const limp = await limpiasML(pics); const rot = limp.length ? limp.slice(i % limp.length).concat(limp.slice(0, i % limp.length)) : [];
+      const orden = rot.slice(0, 6);   // fotos del producto (sin la portada vieja ni las placas de otra cuenta)
       const item = { family_name: tits[i], category_id: it.category_id, price: tipo === 'PR' ? await precioPro(U, t.cu, it.category_id) : Math.round(U / den(t.cu, prem) * (M[t.cu] || 1)), currency_id: 'ARS', available_quantity: Math.max(1, Math.round(t.q || 1)),
-        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...orden.map(id => ({ id }))], attributes: attrs,
+        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...orden.map(id => ({ id })), ...PLACAS(t.cu).map(source => ({ source }))], attributes: attrs,
         sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
         shipping: { mode: 'me2', local_pick_up: t.cu !== 'ANTO', free_shipping: true } };
       if (prem) item.tags = ['pcj-co-funded'];
