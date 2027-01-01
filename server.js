@@ -20039,6 +20039,23 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); if (!/^[A-Za-z0-9_-]{20,}$/.test(String(b.id || ''))) return sendJSON(res, 400, { error: 'id' });
     try { await SP.driveSubir(b.id, Buffer.from(JSON.stringify(b.datos ?? null))); sendJSON(res, 200, { ok: true }) } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  // Análisis: códigos de un proveedor con costo >= mínimo y en qué hojas del LISTADOS ya están publicados; lo vuelca a un archivo de Drive
+  route('POST', '/api/analisis/faltan', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const PROV = String(b.prov || 'DM').toUpperCase(), MIN = Number(b.min || 30000);
+    if (!/^[A-Za-z0-9_-]{20,}$/.test(String(b.drive || ''))) return sendJSON(res, 400, { error: 'drive' });
+    sendJSON(res, 200, { ok: true });
+    try {
+      const st = loadCotizadorCostos(); const cods = {};
+      for (const [c, rec] of Object.entries(st.codigos || {})) { const L = _cotProvList(rec).filter(e => e.p.toUpperCase() === PROV); if (!L.length) continue; const e = L.sort((x, y) => x.cost - y.cost)[0]; if (e.cost >= MIN) cods[c] = { cost: e.cost, stock: L.some(x => x.stock), en: [] } }
+      for (const h of ['MARA', 'EXPRESS', 'MARCOS', 'DARIO', 'ANTO', 'JORGE']) {
+        const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!G:L'))).values || []; const ya = new Set();
+        v.forEach(r => { for (let k = 0; k < 6; k += 2) { const c = String(r[k] || '').trim().toUpperCase().replace(/\s*X\s*\d+$/, ''), pv = String(r[k + 1] || '').trim().toUpperCase(); if (!c) continue; if (pv === PROV) ya.add(c); else if (pv === 'COMBOS') c.split('+').forEach(z => { const m = z.trim().match(/^(.+?)_([A-Z]+)$/); if (m && m[2] === PROV) ya.add(m[1].trim()) }) } });
+        for (const c in cods) if (ya.has(c)) cods[c].en.push(h);
+      }
+      await SP.driveSubir(b.drive, Buffer.from(JSON.stringify({ updated: st.updated, prov: PROV, min: MIN, cods })));
+    } catch (e) { try { await SP.driveSubir(b.drive, Buffer.from(JSON.stringify({ error: e.message }))) } catch (z) { } }
+  });
   route('GET', '/api/listado/control', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const full = new URL(req.url, 'http://x').searchParams.get('full');
