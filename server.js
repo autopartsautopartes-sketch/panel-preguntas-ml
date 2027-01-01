@@ -20065,6 +20065,23 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       await SP.driveSubir(b.drive, Buffer.from(JSON.stringify({ updated: st.updated, prov: PROV, min: MIN, cods, combos: out_combos })));
     } catch (e) { try { await SP.driveSubir(b.drive, Buffer.from(JSON.stringify({ error: e.message }))) } catch (z) { } }
   });
+  // Stock: para cada código del stock, las filas del LISTADOS donde es el único código (publicación suelta), por hoja; lo vuelca a Drive
+  route('POST', '/api/stock/mapa', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!/^[A-Za-z0-9_-]{20,}$/.test(String(b.drive || ''))) return sendJSON(res, 400, { error: 'drive' });
+    sendJSON(res, 200, { ok: true });
+    try {
+      const S = JSON.parse(fs.readFileSync(path.join(__dirname, 'attr', 'stock_cods.json'), 'utf8')); const want = new Map(S.map(x => [x.c + '|' + x.p, x]));
+      const out = {};
+      for (const h of ['MARA', 'EXPRESS', 'MARCOS', 'DARIO', 'ANTO', 'JORGE']) {
+        const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!A:L'))).values || [];
+        v.forEach((r, i) => { if (!i) return; const id = String(r[0] || '').trim(); if (!/^MLA\d+$/.test(id)) return;
+          const c = String(r[6] || '').trim().toUpperCase(), pv = String(r[7] || '').trim().toUpperCase(); if (!c || String(r[8] || '').trim()) return;
+          const k = c + '|' + pv; if (!want.has(k)) return; ((out[k] = out[k] || {})[h] = out[k][h] || []).push([id, r[4] || '', r[5] || '']) });
+      }
+      await SP.driveSubir(b.drive, Buffer.from(JSON.stringify(out)));
+    } catch (e) { try { await SP.driveSubir(b.drive, Buffer.from(JSON.stringify({ error: e.message }))) } catch (z) { } }
+  });
   route('GET', '/api/listado/control', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const full = new URL(req.url, 'http://x').searchParams.get('full');
