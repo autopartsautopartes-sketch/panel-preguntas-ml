@@ -107,7 +107,7 @@ window.STOCKPUB = (() => {
     for (const [aid, nom] of [['VALUE_ADDED_TAX', '21 %'], ['IMPORT_DUTY', '0 %']]) { const d = okA.get(aid); if (d && !attrs.some(a => a.id === aid)) { const v = (d.values || []).find(v => v.name === nom); if (v) attrs.push({ id: aid, value_id: v.id }) } }
     if (okA.has('ITEM_CONDITION') && !attrs.some(a => a.id === 'ITEM_CONDITION')) { const v = (okA.get('ITEM_CONDITION').values || []).find(v => /nuevo/i.test(v.name)); if (v) attrs.push({ id: 'ITEM_CONDITION', value_id: v.id }) }
     for (let k = attrs.length - 1; k >= 0; k--) if (!attrs[k].value_id && !String(attrs[k].value_name || '').trim()) attrs.splice(k, 1);
-    const Tbase = String(it.title || it.family_name || '').replace(/\s*(Izq \+ Der)?$/, m => m);
+    const Tbase = String(it.title || it.family_name || '').replace(/(?<!\d)\.|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();   // ML no acepta puntos sueltos en el título
     const tits = titulos(Tbase, t.n, t.evitar);
     const P0 = (it.tags || []).includes('pcj-co-funded'); const U = it.price / (M[P.cu] || 1) * den(P.cu, P0);
     const pics = (it.pictures || []).slice(0, 10).map(p => p.id);
