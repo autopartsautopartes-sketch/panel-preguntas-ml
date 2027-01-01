@@ -18829,13 +18829,25 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     sendJSON(res, 200, { out });
   });
   const PUBIMG = cjP('pubimg'); try { fs.mkdirSync(PUBIMG, { recursive: true }) } catch (e) { }
+  function pubimgLimpiar(edad) {   // borra las fotos temporales que Mercado Libre ya bajó
+    let n = 0, b = 0; try { const ahora = Date.now(); for (const f of fs.readdirSync(PUBIMG)) { const q = path.join(PUBIMG, f); try { const st = fs.statSync(q); if (ahora - st.mtimeMs > edad) { b += st.size; fs.unlinkSync(q); n++ } } catch (e) { } } } catch (e) { }
+    if (n) console.log('[pubimg] borradas', n, Math.round(b / 1e6) + ' MB'); return { n, mb: Math.round(b / 1e6) } }
+  setInterval(() => pubimgLimpiar(6 * 3600e3), 20 * 60e3); setTimeout(() => pubimgLimpiar(6 * 3600e3), 60e3);
+  route('GET', '/api/pub/img/estado', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    let n = 0, b = 0; try { for (const f of fs.readdirSync(PUBIMG)) { n++; try { b += fs.statSync(path.join(PUBIMG, f)).size } catch (e) { } } } catch (e) { }
+    let df = null; try { df = require('child_process').execSync('df -h ' + JSON.stringify(PUBIMG)).toString() } catch (e) { }
+    const lim = new URL(req.url, 'http://x').searchParams.get('limpiar'); const r = lim ? pubimgLimpiar(Number(lim) * 60e3) : null;
+    sendJSON(res, 200, { archivos: n, mb: Math.round(b / 1e6), df, limpieza: r });
+  });
   route('POST', '/api/pub/img', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const n = String(b.n || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 80);
     if (!n || !b.data) return sendJSON(res, 400, { error: 'falta n o data' });
     const buf = Buffer.from(String(b.data).replace(/^data:image\/\w+;base64,/, ''), 'base64');
     if (buf.length < 1000 || buf.length > 8e6) return sendJSON(res, 400, { error: 'tamaño inválido' });
-    fs.writeFileSync(path.join(PUBIMG, n + '.jpg'), buf);
+    try { fs.writeFileSync(path.join(PUBIMG, n + '.jpg'), buf) }
+    catch (e) { pubimgLimpiar(60 * 60e3); try { fs.writeFileSync(path.join(PUBIMG, n + '.jpg'), buf) } catch (e2) { return sendJSON(res, 500, { error: 'no pude guardar la foto: ' + e2.code + ' ' + e2.message }) } }
     sendJSON(res, 200, { ok: true, url: 'https://panel-preguntas-ml.onrender.com/pubimg?n=' + encodeURIComponent(n) });
   });
   route('GET', '/pubimg', async (req, res) => {   // público: Mercado Libre baja la foto desde acá
