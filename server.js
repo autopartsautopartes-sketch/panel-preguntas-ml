@@ -19976,6 +19976,49 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { filas: out });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  // Control del LISTADOS: qué MLA de cada hoja ya no existen en su cuenta (eliminadas o inexistentes)
+  let LC = (() => { try { return JSON.parse(fs.readFileSync(cjP('listado_control.json'), 'utf8')) } catch (e) { return { corriendo: false, hojas: {} } } })();
+  const lcG = () => { try { fs.writeFileSync(cjP('listado_control.json'), JSON.stringify(LC)) } catch (e) { } };
+  async function lcHoja(h) {
+    const acc = cjCuenta(h); if (!acc) throw new Error('sin cuenta ' + h); const token = await getValidToken(acc);
+    const R = LC.hojas[h] = { fase: 'leyendo hoja', inicio: new Date().toISOString() };
+    const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!A:F'))).values || [];
+    const filas = []; v.forEach((r, i) => { const id = String(r[0] || '').trim(); if (i && /^MLA\d+$/.test(id)) filas.push([i + 1, id, r[4] || '']) });
+    R.filas = filas.length; R.fase = 'trayendo publicaciones de la cuenta'; const vivos = new Set();
+    for (const status of ['active', 'paused', 'closed', 'inactive', 'under_review', 'pending', 'not_yet_active']) {
+      let scroll = null;
+      for (let k = 0; k < 2000; k++) {
+        const params = { limit: 100, status, search_type: 'scan' }; if (scroll) params.scroll_id = scroll;
+        let d; for (let t = 0; t < 5; t++) { try { d = await mlGet(`https://api.mercadolibre.com/users/${acc.seller_id}/items/search`, token, params); break } catch (e) { if (t === 4) { d = null } else await new Promise(z => setTimeout(z, 3000 * (t + 1))) } }
+        if (!d || !(d.results || []).length) break; d.results.forEach(x => vivos.add(x)); scroll = d.scroll_id;
+      }
+      R['vivos_' + status] = vivos.size;
+    }
+    const dudosas = filas.filter(f => !vivos.has(f[1])); R.fase = 'confirmando ' + dudosas.length + ' que no aparecen'; const no = [];
+    for (let i = 0; i < dudosas.length; i += 20) {
+      const lote = dudosas.slice(i, i + 20); let d = null;
+      for (let t = 0; t < 5 && !d; t++) { try { d = await mlGet('https://api.mercadolibre.com/items', token, { ids: lote.map(f => f[1]).join(','), attributes: 'id,status,sub_status,seller_id' }) } catch (e) { await new Promise(z => setTimeout(z, 3000 * (t + 1))) } }
+      (d || []).forEach((o, j) => { const f = lote[j], b = o && o.body || {};
+        if (o.code === 404 || !b.id) no.push([...f, 'no existe']);
+        else if ((b.sub_status || []).includes('deleted')) no.push([...f, 'eliminada']);
+        else if (String(b.seller_id) !== String(acc.seller_id)) no.push([...f, 'es de otra cuenta']);
+      });
+      if (i % 400 === 0) { R.fase = 'confirmando ' + i + '/' + dudosas.length; lcG() }
+    }
+    R.no = no; R.cant_no = no.length; R.fase = 'listo'; R.fin = new Date().toISOString(); lcG();
+  }
+  route('POST', '/api/listado/control', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (LC.corriendo) return sendJSON(res, 200, { ok: true, ya: true });
+    LC = { corriendo: true, hojas: {}, inicio: new Date().toISOString() }; const H = b.hojas || ['MARA', 'EXPRESS', 'MARCOS', 'DARIO', 'ANTO', 'JORGE'];
+    (async () => { for (const h of H) { try { await lcHoja(h) } catch (e) { LC.hojas[h] = { ...(LC.hojas[h] || {}), error: e.message } } lcG() } LC.corriendo = false; lcG() })();
+    sendJSON(res, 200, { ok: true });
+  });
+  route('GET', '/api/listado/control', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const full = new URL(req.url, 'http://x').searchParams.get('full');
+    sendJSON(res, 200, full ? LC : { corriendo: LC.corriendo, hojas: Object.fromEntries(Object.entries(LC.hojas).map(([h, r]) => [h, { ...r, no: undefined, ej: (r.no || []).slice(0, 3) }])) });
+  });
   // Revisión "título y/o fotos no coinciden": datos + lo que Daniel decide en cada una (se guarda en el servidor)
   const RTF = cjP('revtf.json'), RTFE = cjP('revtf_ed.json');
   route('POST', '/api/revtf/datos', async (req, res) => {
