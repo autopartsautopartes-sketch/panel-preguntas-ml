@@ -25,7 +25,7 @@ window.STOCKPUB = (() => {
     const s = Math.min(1200 / img.width, 1200 / img.height); const w = img.width * s, h = img.height * s; g.drawImage(img, (1200 - w) / 2, (1200 - h) / 2, w, h);
     const [bg, fg] = SELLO[estilo % SELLO.length]; const H = 118, y = estilo % 2 ? 0 : 1200 - H;
     g.fillStyle = bg; g.globalAlpha = .94; g.fillRect(0, y, 1200, H); g.globalAlpha = 1;
-    g.fillStyle = fg; g.font = '900 64px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EN STOCK · ENTREGA INMEDIATA', 600, y + H / 2 + 2);
+    g.fillStyle = fg; let fs = 64; do { g.font = '900 ' + fs + 'px Arial, sans-serif'; fs -= 2 } while (g.measureText('EN STOCK · ENTREGA INMEDIATA').width > 1080 && fs > 30); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('EN STOCK · ENTREGA INMEDIATA', 600, y + H / 2 + 2);
     const url = await FOTOSML.subir(c, 'STK_' + picId.replace(/[^A-Za-z0-9]/g, '') + '_' + estilo); cacheFoto.set(k, url); return url;
   }
   async function plantilla(t) {
