@@ -63,6 +63,15 @@ window.PUBLICADOR = (() => {
       if (!(c.id || (c.item && c.item.id)) && /\[BRAND\] are required/.test(String(c.error))) {   // la ficha de Cromosol no trae fabricante: marca genérica
         item.attributes = item.attributes.filter(a => a.id !== 'BRAND').concat([{ id: 'BRAND', value_name: 'Genérica' }]); r.marca_generica = true;
         c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }) }
+      if (!(c.id || (c.item && c.item.id))) {   // ML pide atributos obligatorios que la ficha no trae: se completan (marca genérica, valor que coincida con el título o el primero)
+        const m = String(c.error || '').match(/attributes \[([A-Z_,\s]+)\] (?:are|is) required/);
+        if (m) { const defs = await atributosCat(x.cu, item.category_id); const T = String(item.title || item.family_name || '').toLowerCase(); let cambio = false;
+          for (const id of m[1].split(',').map(z => z.trim())) { if (item.attributes.some(a => a.id === id)) continue; const d = defs.find(a => a.id === id);
+            if (id === 'BRAND') { item.attributes.push({ id, value_name: 'Genérica' }); cambio = true; continue }
+            if (d && d.values && d.values.length) { const v = d.values.find(v => T.includes(String(v.name).toLowerCase())) || d.values[0]; item.attributes.push({ id, value_id: v.id }); cambio = true }
+            else if (d) { item.attributes.push({ id, value_name: id === 'MATERIAL' ? 'Plástico' : 'Genérico' }); cambio = true } }
+          if (cambio) { await esperar(1200); c = await post('/api/items/crear', { cuenta: x.cu, item, descripcion: x.desc, flex: false, aplicar: true }) } }
+      }
       r.id = c.id || (c.item && c.item.id);
       if (!r.id) { r.error = String(c.error || JSON.stringify(c)).slice(0, 400); return r }
       if (x.veh && x.veh.length) { try { const k = await post('/api/compat/cargar', { aplicar: true, items: [{ id: r.id, productos: x.veh }] }); const z = (k.resultados || [])[0] || {}; r.compat = z.despues || z.error || z.estado } catch (e) { r.compat = 'error' } }
