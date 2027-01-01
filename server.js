@@ -18396,6 +18396,24 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     }
     return n;
   }
+  // copiar compatibilidades: a cada destino le carga las de la primera fuente que tenga alguna
+  route('POST', '/api/compat/copiar', async (req, res) => {
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const out = [];
+    for (const x of (b.items || []).slice(0, 10)) {
+      const id = String(x.a || '').toUpperCase(); const r = { id };
+      try {
+        const { it, token } = await cpDueno(id); const ya = cpIds(await cpLeer(id, token, it)); r.tenia = ya.length;
+        for (const de of (x.de || []).slice(0, 8)) { const f = String(de).toUpperCase(); if (f === id) continue;
+          try { const o = await cpDueno(f); const L = cpIds(await cpLeer(f, o.token, o.it)); if (!L.length) continue;
+            const nuevos = L.filter(z => !ya.includes(z)); r.de = f; r.fuente = L.length; r.cargadas = b.aplicar && nuevos.length ? await cpCargar(id, nuevos, token, it) : 0; r.nuevas = nuevos.length; break } catch (e) { }
+        }
+        if (!r.de) r.sin_fuente = true;
+      } catch (e) { r.error = fmErr(e) + ' ' + (e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 200) : '') }
+      out.push(r);
+    }
+    sendJSON(res, 200, { resultados: out });
+  });
   // posiciones de las compatibilidades (ML pide "Agregar las posiciones"): prueba varias formas y devuelve lo que contesta ML
   route('POST', '/api/compat/posicion', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
