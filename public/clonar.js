@@ -67,6 +67,7 @@ window.CLONAR = (() => {
       let cambio = false; for (const m of er.matchAll(/\[([A-Z_,\s]+)\] (?:are|is) (?:conditionally )?required/g)) for (const a of m[1].split(',').map(x => x.trim())) if (DEF[a] && !item.attributes.some(z => z.id === a)) { item.attributes.push({ id: a, value_name: DEF[a] }); cambio = true }
       if (cambio) c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true });
     }
+    if (!c.id && /universal/i.test(String(c.error || ''))) { item.attributes = item.attributes.filter(a => a.id !== 'GTIN' && a.id !== 'EMPTY_GTIN_REASON'); item.attributes.push({ id: 'EMPTY_GTIN_REASON', value_id: '17055160' }); c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true }) }
     if (!c.id) { E.err.push([cu, id, String(c.error || '').slice(0, 300)]); return }
     // compatibilidades
     try { const cp = await ml(cu, '/items/' + id + '/compatibilities'); const L = ((cp && (cp.products || cp.compatibilities)) || []).map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean); if (L.length) await post('/api/compat/cargar', { items: [{ id: c.id, productos: L }], aplicar: true }) } catch (e) { }
@@ -77,10 +78,10 @@ window.CLONAR = (() => {
     E.ok.push([cu, id, c.id, fam, de.estado || 'error al eliminar', (it.attributes.find(a => a.id === 'SELLER_SKU') || {}).value_name || '']); try { localStorage.setItem('clonar_' + LISTA, JSON.stringify(E.ok)) } catch (e) { }
   }
   let LISTA = '';
-  async function iniciar(lista) {
+  async function iniciar(lista, arr) {
     LISTA = lista; try { E.ok = JSON.parse(localStorage.getItem('clonar_' + LISTA) || '[]') } catch (e) { }
     const hechos = new Set(E.ok.map(x => x[1]));
-    const L = (await (await fetch('/api/atributos/archivo?n=' + lista)).json()).filter(x => !hechos.has(x[1])); E.total = L.length; E.corriendo = true;
+    const L = (arr || await (await fetch('/api/atributos/archivo?n=' + lista)).json()).filter(x => !hechos.has(x[1])); E.total = L.length; E.corriendo = true;
     for (const x of L) { if (E.parar) break; try { await una(x) } catch (e) { E.err.push([x[0], x[1], String(e.message || e).slice(0, 200)]) } E.hechos++ }
     E.corriendo = false;
   }
