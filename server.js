@@ -20033,6 +20033,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, borradas: rows.length, falta });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  // vuelca datos a un archivo de Drive compartido con la cuenta de servicio (para pasarlos al artefacto)
+  route('POST', '/api/drive/volcar', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (!/^[A-Za-z0-9_-]{20,}$/.test(String(b.id || ''))) return sendJSON(res, 400, { error: 'id' });
+    try { await SP.driveSubir(b.id, Buffer.from(JSON.stringify(b.datos ?? null))); sendJSON(res, 200, { ok: true }) } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
   route('GET', '/api/listado/control', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const full = new URL(req.url, 'http://x').searchParams.get('full');
