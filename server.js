@@ -20079,6 +20079,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { try { await SP.driveSubir(b.drive, Buffer.from(JSON.stringify({ error: e.message }))) } catch (z) { } }
   });
   // Stock: para cada código del stock, las filas del LISTADOS donde es el único código (publicación suelta), por hoja; lo vuelca a Drive
+  route('POST', '/api/costos/codigos', async (req, res) => {   // costo de lista del panel por código y proveedor
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); let st = {}; try { st = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'cotizador_costos.json'), 'utf8')) } catch (e) { }
+    const out = {}; for (const c of (b.codigos || []).slice(0, 2000)) { const rec = (st.codigos || {})[String(c).toUpperCase()] || (st.codigos || {})[String(c)]; out[c] = (Array.isArray(rec) ? rec : rec ? [rec] : []).map(e => ({ p: e.p, cost: e.cost, stock: !!e.stock })) }
+    sendJSON(res, 200, { updated: st.updated, costos: out });
+  });
   route('POST', '/api/stock/mapa', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); if (!/^[A-Za-z0-9_-]{20,}$/.test(String(b.drive || ''))) return sendJSON(res, 400, { error: 'drive' });
