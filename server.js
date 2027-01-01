@@ -20046,8 +20046,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (!/^[A-Za-z0-9_-]{20,}$/.test(String(b.drive || ''))) return sendJSON(res, 400, { error: 'drive' });
     sendJSON(res, 200, { ok: true });
     try {
-      const st = loadCotizadorCostos(); const cods = {};
-      for (const [c, rec] of Object.entries(st.codigos || {})) { const L = _cotProvList(rec).filter(e => e.p.toUpperCase() === PROV); if (!L.length) continue; const e = L.sort((x, y) => x.cost - y.cost)[0]; if (e.cost >= MIN) cods[c] = { cost: e.cost, stock: L.some(x => x.stock), en: [] } }
+      const st = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'cotizador_costos.json'), 'utf8')); const cods = {};
+      const pl = rec => (Array.isArray(rec) ? rec : rec ? [rec] : []).map(e => ({ p: String((e && e.p) || '').trim(), cost: Number(e && e.cost) || 0, stock: !!(e && e.stock) })).filter(e => e.cost > 0);
+      for (const [c, rec] of Object.entries(st.codigos || {})) { const L = pl(rec).filter(e => e.p.toUpperCase() === PROV); if (!L.length) continue; const e = L.sort((x, y) => x.cost - y.cost)[0]; if (e.cost >= MIN) cods[c] = { cost: e.cost, stock: L.some(x => x.stock), en: [] } }
       for (const h of ['MARA', 'EXPRESS', 'MARCOS', 'DARIO', 'ANTO', 'JORGE']) {
         const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!G:L'))).values || []; const ya = new Set();
         v.forEach(r => { for (let k = 0; k < 6; k += 2) { const c = String(r[k] || '').trim().toUpperCase().replace(/\s*X\s*\d+$/, ''), pv = String(r[k + 1] || '').trim().toUpperCase(); if (!c) continue; if (pv === PROV) ya.add(c); else if (pv === 'COMBOS') c.split('+').forEach(z => { const m = z.trim().match(/^(.+?)_([A-Z]+)$/); if (m && m[2] === PROV) ya.add(m[1].trim()) }) } });
