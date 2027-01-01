@@ -19097,6 +19097,12 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try { const { token } = await cpDueno(id); const r = await mlPut(`https://api.mercadolibre.com/items/${id}`, body, token); sendJSON(res, 200, { ok: true, status: r && r.status, sub: r && r.sub_status, shipping: r && r.shipping && r.shipping.mode }) }
     catch (e) { sendJSON(res, 200, { ok: false, error: fmErr(e) + ' ' + (e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 400) : '') }) }
   });
+  route('POST', '/api/pub/item/desc', async (req, res) => {   // reemplaza la descripción de una publicación
+    if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const id = String(b.id || '').toUpperCase(); if (!/^MLA\d+$/.test(id) || !b.confirmar || !b.texto) return sendJSON(res, 400, { error: 'falta id, texto o confirmar' });
+    try { const { token } = await cpDueno(id); await mlPut(`https://api.mercadolibre.com/items/${id}/description`, { plain_text: String(b.texto) }, token); sendJSON(res, 200, { ok: true }) }
+    catch (e) { try { const { token } = await cpDueno(id); await mlPost(`https://api.mercadolibre.com/items/${id}/description`, { plain_text: String(b.texto) }, token); sendJSON(res, 200, { ok: true, via: 'post' }) } catch (e2) { sendJSON(res, 200, { ok: false, error: fmErr(e2) }) } }
+  });
   route('POST', '/api/pub/moderacion', async (req, res) => {   // estado + última moderación (motivo y solución) de publicaciones
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const ids = (b.ids || []).slice(0, 100).map(x => String(x).toUpperCase()); const acc = cjCuenta(b.cuenta || 'JORGE');
