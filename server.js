@@ -19982,8 +19982,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   async function lcHoja(h) {
     const LCN = { MARA: 'MARA_PRATO_8', EXPRESS: 'REPUESTOSEXPRESS_1', MARCOS: 'AUTOCHAPAUTOPARTES07', DARIO: 'RUIZDARIO20220906163653', ANTO: 'AUTOPARTESARG', JORGE: 'SAEZJORGE34' }; const acc = (loadDB().ml_accounts || []).find(a => String(a.name || '').trim().toUpperCase() === LCN[h]); if (!acc) throw new Error('sin cuenta ' + h); const token = await getValidToken(acc);
     const R = LC.hojas[h] = { fase: 'leyendo hoja', inicio: new Date().toISOString() };
-    const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!A:F'))).values || [];
-    const filas = []; v.forEach((r, i) => { const id = String(r[0] || '').trim(); if (i && /^MLA\d+$/.test(id)) filas.push([i + 1, id, r[4] || '']) });
+    const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!A:L'))).values || [];
+    const filas = [], sinc = []; v.forEach((r, i) => { const id = String(r[0] || '').trim(); if (i && /^MLA\d+$/.test(id)) { filas.push([i + 1, id, r[4] || '']); if (!String(r[6] || '').trim()) sinc.push([i + 1, id, r[4] || '', r[5] || '', r[1] || '', r[2] || '', r[3] || '']) } });
+    R.sin_codigo = sinc;
     R.filas = filas.length; R.fase = 'trayendo publicaciones de la cuenta'; const vivos = new Set();
     for (const status of ['active', 'paused', 'closed', 'inactive', 'under_review', 'pending', 'not_yet_active']) {
       let scroll = null;
@@ -20005,7 +20006,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       });
       if (i % 400 === 0) { R.fase = 'confirmando ' + i + '/' + dudosas.length; lcG() }
     }
-    R.no = no; R.cant_no = no.length; R.fase = 'listo'; R.fin = new Date().toISOString(); lcG();
+    R.no = no; R.cant_no = no.length; const nos = new Set(no.map(x => x[1])); R.sin_codigo = R.sin_codigo.filter(x => !nos.has(x[1])); R.cant_sin_codigo = R.sin_codigo.length; R.fase = 'listo'; R.fin = new Date().toISOString(); lcG();
   }
   route('POST', '/api/listado/control', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
@@ -20017,7 +20018,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('GET', '/api/listado/control', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const full = new URL(req.url, 'http://x').searchParams.get('full');
-    sendJSON(res, 200, full ? LC : { corriendo: LC.corriendo, hojas: Object.fromEntries(Object.entries(LC.hojas).map(([h, r]) => [h, { ...r, no: undefined, ej: (r.no || []).slice(0, 3) }])) });
+    sendJSON(res, 200, full ? LC : { corriendo: LC.corriendo, hojas: Object.fromEntries(Object.entries(LC.hojas).map(([h, r]) => [h, { ...r, no: undefined, sin_codigo: undefined, ej: (r.no || []).slice(0, 3) }])) });
   });
   // Revisión "título y/o fotos no coinciden": datos + lo que Daniel decide en cada una (se guarda en el servidor)
   const RTF = cjP('revtf.json'), RTFE = cjP('revtf_ed.json');
