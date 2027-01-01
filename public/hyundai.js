@@ -46,7 +46,7 @@ window.HYUNDAI = (() => {
     }
     if (!c.id) { E.err.push([cu, id, String(c.error || '').slice(0, 300)]); return }
     // compatibilidades
-    try { const cp = await ml(cu, '/items/' + id + '/compatibilities'); const L = ((cp && (cp.products || cp.compatibilities)) || []).map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean); if (L.length) await post('/api/compat/cargar', { items: [{ id: c.id, productos: L }], aplicar: true }) } catch (e) { }
+    try { await post('/api/compat/copiar', { items: [{ a: c.id, de: [id] }], aplicar: true }) } catch (e) { }
     // mismo estado que la vieja
     if (it.status === 'paused' && !REF[cu]) { try { await post('/api/pub/pausar', { ids: [c.id], confirmar: true }) } catch (e) { } }
     if (REF[cu] && it.status === 'active') { try { await post('/api/pub/stock', { ids: [c.id], qty: it.available_quantity || 20, confirmar: true, activar: true, ref: REF[cu] }) } catch (e) { } }

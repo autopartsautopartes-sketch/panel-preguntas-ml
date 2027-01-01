@@ -55,7 +55,7 @@ window.CLONAR = (() => {
         if (r.id) ids.push(r.id); else errs.push(String(r.error || '').slice(0, 200));
       }
       if (!ids.length) { E.err.push([cu, id, 'variantes: ' + errs.join(' | ')]); return }
-      try { const cp = await ml(cu, '/items/' + id + '/compatibilities'); const L = ((cp && (cp.products || cp.compatibilities)) || []).map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean); if (L.length) await post('/api/compat/cargar', { items: ids.map(n => ({ id: n, productos: L })), aplicar: true }) } catch (e) { }
+      try { await post('/api/compat/copiar', { items: ids.map(n => ({ a: n, de: [id] })), aplicar: true }) } catch (e) { }
       const d = await post('/api/items/eliminar', { ids: [id], confirmar: true }); const de = (d.resultados || [])[0] || {};
       E.ok.push([cu, id, ids[0], fam, de.estado || 'error al eliminar', '', ids.slice(1)]); try { localStorage.setItem('clonar_' + LISTA, JSON.stringify(E.ok)) } catch (e) { }
       return;
@@ -70,7 +70,7 @@ window.CLONAR = (() => {
     if (!c.id && /universal/i.test(String(c.error || ''))) { item.attributes = item.attributes.filter(a => a.id !== 'GTIN' && a.id !== 'EMPTY_GTIN_REASON'); item.attributes.push({ id: 'EMPTY_GTIN_REASON', value_id: '17055160' }); c = await post('/api/items/crear', { cuenta: cu, item, descripcion: sinHy(desc), aplicar: true }) }
     if (!c.id) { E.err.push([cu, id, String(c.error || '').slice(0, 300)]); return }
     // compatibilidades
-    try { const cp = await ml(cu, '/items/' + id + '/compatibilities'); const L = ((cp && (cp.products || cp.compatibilities)) || []).map(x => x.catalog_product_id || x.product_id || x.id).filter(Boolean); if (L.length) await post('/api/compat/cargar', { items: [{ id: c.id, productos: L }], aplicar: true }) } catch (e) { }
+    try { await post('/api/compat/copiar', { items: [{ a: c.id, de: [id] }], aplicar: true }) } catch (e) { }
     // mismo estado que la vieja
     if (REF[cu]) { try { await post('/api/pub/stock', { ids: [c.id], qty: it.available_quantity || 20, confirmar: true, activar: true, ref: REF[cu] }) } catch (e) { } }
     // recién ahora se elimina la vieja
