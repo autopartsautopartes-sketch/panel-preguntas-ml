@@ -106,7 +106,9 @@ window.STOCKPUB = (() => {
     for (const x of medidas(it.title)) if (!attrs.some(a => a.id === x.id)) attrs.push(x);
     for (const [aid, nom] of [['VALUE_ADDED_TAX', '21 %'], ['IMPORT_DUTY', '0 %']]) { const d = okA.get(aid); if (d && !attrs.some(a => a.id === aid)) { const v = (d.values || []).find(v => v.name === nom); if (v) attrs.push({ id: aid, value_id: v.id }) } }
     if (okA.has('ITEM_CONDITION') && !attrs.some(a => a.id === 'ITEM_CONDITION')) { const v = (okA.get('ITEM_CONDITION').values || []).find(v => /nuevo/i.test(v.name)); if (v) attrs.push({ id: 'ITEM_CONDITION', value_id: v.id }) }
-    for (let k = attrs.length - 1; k >= 0; k--) if (!attrs[k].value_id && !String(attrs[k].value_name || '').trim()) attrs.splice(k, 1);
+    for (let k = attrs.length - 1; k >= 0; k--) if (!attrs[k].value_id && !/[A-Za-z0-9]/.test(String(attrs[k].value_name || ''))) attrs.splice(k, 1);   // vacíos o solo signos (".")
+    { const b = attrs.find(a => a.id === 'BRAND'); if (b && !b.value_id && (/^\d+$/.test(String(b.value_name).trim()) || String(b.value_name).trim().length < 2)) b.value_name = 'Genérica';
+      if (okA.has('MODEL') && ((okA.get('MODEL').tags || {}).required || (okA.get('MODEL').tags || {}).conditional_required) && !attrs.some(a => a.id === 'MODEL')) attrs.push({ id: 'MODEL', value_name: t.cod }) }
     const Tbase = String(it.title || it.family_name || '').replace(/(?<!\d)\.|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();   // ML no acepta puntos sueltos en el título
     const tits = titulos(Tbase, t.n, t.evitar);
     const P0 = (it.tags || []).includes('pcj-co-funded'); const U = it.price / (M[P.cu] || 1) * den(P.cu, P0);
@@ -122,6 +124,7 @@ window.STOCKPUB = (() => {
       if (prem) item.tags = ['pcj-co-funded'];
       let c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: desc, aplicar: true });
       if (!(c.id || (c.item && c.item.id)) && /Borr. o modific/i.test(String(c.error || ''))) c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: limpiarDesc(desc), aplicar: true });
+      if (!(c.id || (c.item && c.item.id)) && /"Modelo"/.test(String(c.error || '')) && !item.attributes.some(a => a.id === 'MODEL')) { item.attributes.push({ id: 'MODEL', value_name: t.cod }); c = await post('/api/items/crear', { cuenta: t.cu, item, descripcion: limpiarDesc(desc), aplicar: true }) }
       const id = c.id || (c.item && c.item.id);
       if (!id) { E.err.push([t.cu, t.cod, String(c.error || 'error').slice(0, 300)]); continue }
       try { await post('/api/compat/copiar', { items: [{ a: id, de: [it.id] }], aplicar: true }) } catch (e) { }
