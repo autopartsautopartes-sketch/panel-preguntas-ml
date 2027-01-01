@@ -11,12 +11,14 @@ window.STOCKPUB = (() => {
   const M = { MARA: 1.0, EXPRESS: 1.004, MARCOS: .997, DARIO: 1.003, ANTO: .998, JORGE: 1.002 };
   const den = (cu, P) => 1 - .143 - (P ? .05 : 0) - .04 - .05 - (cu === 'MARCOS' || cu === 'DARIO' ? .18 : .17);
   const EXTRA = ['Nuevo', 'Primera Calidad', 'Excelente Calidad', 'Repuesto Nuevo', 'Alta Calidad', 'Con Garantia', 'Calidad Premium', 'Nueva Linea'];
-  function titulos(T, n, evitar) {
-    const out = [], usados = new Set((evitar || []).map(sinT));
-    const fit = s => { s = s.replace(/\s+/g, ' ').trim(); while (s.length > 60) { const w = s.split(' '); if (w.length < 3) return s.slice(0, 60); w.splice(w.length - 2, 1); s = w.join(' ') } return s };
-    const cand = [T, ...EXTRA.map(x => fit(T + ' ' + x)), ...EXTRA.map(x => fit(T.split(' ').slice(0, -1).join(' ') + ' ' + x))];
+  function titulos(T, n, evitar) {   // variantes que no cortan el título original: solo se suma una palabra si entra en 60
+    const out = [], usados = new Set((evitar || []).map(sinT)); T = T.replace(/\s+/g, ' ').trim();
+    const corto = T.replace(/\b(De|Del|Para|Con)\b\s*/g, '').replace(/\s+/g, ' ').trim();
+    const cand = [T];
+    for (const base of [T, corto]) for (const x of EXTRA) { if ((base + ' ' + x).length <= 60) cand.push(base + ' ' + x); if ((x + ' ' + base).length <= 60) cand.push(x + ' ' + base) }
+    cand.push(corto);
     for (const c of cand) { if (out.length >= n) break; const k = sinT(c); if (!usados.has(k)) { usados.add(k); out.push(c) } }
-    while (out.length < n) out.push(fit(T + ' ' + (out.length + 1)));
+    let m = 2; while (out.length < n) { const c = (T.length <= 57 ? T : corto.slice(0, 57)) + ' ' + String(m++).padStart(2, '0'); if (!usados.has(sinT(c))) { usados.add(sinT(c)); out.push(c) } }
     return out;
   }
   const COL = [['#ffd400', '#111'], ['#d7191c', '#fff'], ['#0a7d32', '#fff'], ['#1446d8', '#fff']];
