@@ -20015,6 +20015,24 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     (async () => { for (const h of H) { try { await lcHoja(h) } catch (e) { LC.hojas[h] = { ...(LC.hojas[h] || {}), error: e.message } } lcG() } LC.corriendo = false; lcG() })();
     sendJSON(res, 200, { ok: true });
   });
+  // borra filas del LISTADOS: solo las que todavía tienen ese MLA en la columna A (se re-verifica antes de borrar)
+  route('POST', '/api/listado/borrar-filas', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); const hoja = String(b.hoja || ''); const L = (b.filas || []).filter(x => x && x.id && x.fila > 1);
+    if (!b.confirmar || !hoja || !L.length) return sendJSON(res, 400, { error: 'falta hoja, filas o confirmar' });
+    try {
+      const meta = await SP.sheets(LT_ID + '?fields=sheets.properties'); const sh = (meta.sheets || []).find(x => x.properties.title === hoja); if (!sh) throw new Error('no está la hoja ' + hoja);
+      const A = ((await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(hoja) + '!A:A'))).values || []).map(x => String(x[0] || '').trim());
+      const pos = new Map(); A.forEach((id, i) => { if (id) (pos.get(id) || pos.set(id, []).get(id)).push(i) });
+      const idx = new Set(); const falta = [];
+      for (const x of L) { const i = x.fila - 1; if (A[i] === String(x.id)) idx.add(i); else { const p = (pos.get(String(x.id)) || []).filter(k => k > 0); if (p.length) p.forEach(k => idx.add(k)); else falta.push(x.id) } }
+      const rows = [...idx].sort((a, b) => b - a); const rangos = [];
+      for (const r of rows) { const u = rangos[rangos.length - 1]; if (u && u.s === r + 1) u.s = r; else rangos.push({ s: r, e: r + 1 }) }
+      if (b.probar) return sendJSON(res, 200, { ok: true, probar: true, borraria: rows.length, rangos: rangos.length, falta });
+      for (let i = 0; i < rangos.length; i += 500) await SP.sheets(LT_ID + ':batchUpdate', { method: 'POST', body: JSON.stringify({ requests: rangos.slice(i, i + 500).map(r => ({ deleteDimension: { range: { sheetId: sh.properties.sheetId, dimension: 'ROWS', startIndex: r.s, endIndex: r.e } } })) }) });
+      sendJSON(res, 200, { ok: true, borradas: rows.length, falta });
+    } catch (e) { sendJSON(res, 500, { error: e.message }) }
+  });
   route('GET', '/api/listado/control', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const full = new URL(req.url, 'http://x').searchParams.get('full');
