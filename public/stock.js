@@ -36,6 +36,14 @@ window.STOCKPUB = (() => {
     let [bx, by, bw, bh] = box; const pad = .06; bx -= bw * pad; by -= bh * pad; bw *= 1 + 2 * pad; bh *= 1 + 2 * pad;
     const s = Math.min(w / bw, h / bh) * zoom; const dw = bw * s, dh = bh * s; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
     g.drawImage(img, bx, by, bw, bh, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh); g.restore() }
+  function detalles(img, box) {   // las dos zonas del producto con más "cosas" (menos fondo), en cuadrados para ampliar
+    const [bx, by, bw, bh] = box; const lado = Math.max(Math.min(bw, bh) * .45, Math.max(bw, bh) * .22);
+    const c = document.createElement('canvas'), N = 5; c.width = c.height = 100; const g = c.getContext('2d'); g.drawImage(img, bx, by, bw, bh, 0, 0, 100, 100); const d = g.getImageData(0, 0, 100, 100).data;
+    const cel = []; for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) { let n = 0; for (let y = gy * 20; y < gy * 20 + 20; y++) for (let x = gx * 20; x < gx * 20 + 20; x++) { const k = (y * 100 + x) * 4; if (!(d[k] > 235 && d[k + 1] > 235 && d[k + 2] > 235)) n++ } cel.push([n, gx, gy]) }
+    cel.sort((a, b) => b[0] - a[0]); const out = [];
+    for (const [, gx, gy] of cel) { if (out.length && Math.abs(out[0][3] - gx) + Math.abs(out[0][4] - gy) < 2) continue; const cx = bx + (gx + .5) / N * bw, cy = by + (gy + .5) / N * bh;
+      out.push([Math.max(0, cx - lado / 2), Math.max(0, cy - lado / 2), lado, gx, gy]); if (out.length === 2) break }
+    while (out.length < 2) out.push([bx, by, lado]); return out }
   async function portada(pics, i, titulo, raw) {
     const k = pics.join(',') + '|' + i; if (cacheFoto.has(k)) return cacheFoto.get(k);
     // fotos del producto limpias: primero las del proveedor (DM / Otero), después las de la publicación sin marco ni placas
@@ -57,9 +65,9 @@ window.STOCKPUB = (() => {
     } else if (estilo === 2) {   // producto + dos detalles ampliados
       g.fillStyle = bg; g.fillRect(0, 0, 1200, 120); g.fillStyle = fg; texto(g, 'ENTREGA INMEDIATA · EN STOCK', 600, 62, 1120, '900', 62);
       dibujar(g, F.im, F.box, 30, 150, 800, 1020, 1);
-      const [bx, by, bw, bh] = F.box; const det = [[bx + bw * .08, by + bh * .08], [bx + bw * .55, by + bh * .55]];
-      det.forEach(([dx, dy], n) => { const cx = 1015, cy = 390 + n * 450, R = 170; g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.clip(); g.fillStyle = '#fff'; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
-        g.drawImage(F.im, dx, dy, bw * .37, bh * .37, cx - R, cy - R, 2 * R, 2 * R); g.restore(); g.lineWidth = 12; g.strokeStyle = bg; g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.stroke() });
+      const det = detalles(F.im, F.box);
+      det.forEach(([dx, dy, lado], n) => { const cx = 1015, cy = 390 + n * 450, R = 170; g.save(); g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.clip(); g.fillStyle = '#fff'; g.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+        g.drawImage(F.im, dx, dy, lado, lado, cx - R, cy - R, 2 * R, 2 * R); g.restore(); g.lineWidth = 12; g.strokeStyle = bg; g.beginPath(); g.arc(cx, cy, R, 0, 2 * Math.PI); g.stroke() });
       g.fillStyle = '#333'; texto(g, 'Detalles', 1015, 1110, 300, '700', 44);
     } else {   // marco de color + tarjeta blanca con el producto (y una segunda vista chica si hay)
       g.fillStyle = bg; g.fillRect(0, 0, 1200, 1200); g.fillStyle = fg; texto(g, 'EN STOCK', 600, 100, 1100, '900', 110);
