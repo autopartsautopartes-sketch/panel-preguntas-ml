@@ -28,10 +28,11 @@ window.STOCKPUB = (() => {
     const p = new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => er(new Error('foto ' + picId)); i.src = src }); cacheImg.set(picId, p); return p }
   function analizar(img) {   // cuánto fondo blanco tiene y dónde está el producto
     const c = document.createElement('canvas'), W = 120, H = Math.round(120 * img.height / img.width); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(img, 0, 0, W, H);
-    const d = g.getImageData(0, 0, W, H).data; let bl = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, sat = 0, nb = 0; const bw_ = W * .15, bh_ = H * .15;
+    const d = g.getImageData(0, 0, W, H).data; let bl = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, sat = 0, nb = 0, az = 0; const bw_ = W * .15, bh_ = H * .15;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y * W + x) * 4; const w = d[k] > 235 && d[k + 1] > 235 && d[k + 2] > 235; if (w) bl++; else { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+      if (d[k + 2] > d[k] + 45 && d[k + 2] > d[k + 1] + 20) az++;
       if (x < bw_ || x > W - bw_ || y < bh_ || y > H - bh_) { nb++; if (Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 60) sat++ } }
-    const s = img.width / W; return { blanco: bl / (W * H), marco: sat / nb, box: x1 > x0 ? [x0 * s, y0 * s, (x1 - x0 + 1) * s, (y1 - y0 + 1) * s] : [0, 0, img.width, img.height] } }
+    const s = img.width / W; return { blanco: bl / (W * H), marco: Math.max(sat / nb, az / (W * H) > .008 ? 1 : 0), box: x1 > x0 ? [x0 * s, y0 * s, (x1 - x0 + 1) * s, (y1 - y0 + 1) * s] : [0, 0, img.width, img.height] } }
   const rr = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath() };
   function texto(g, t, x, y, maxW, peso, tam) { let f = tam; do { g.font = peso + ' ' + f + 'px Arial, sans-serif'; f -= 2 } while (g.measureText(t).width > maxW && f > 18); g.fillText(t, x, y) }
   function dibujar(g, img, box, x, y, w, h, zoom) {   // el producto centrado en el rectángulo, con zoom sobre su caja
