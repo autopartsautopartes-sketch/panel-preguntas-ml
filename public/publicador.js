@@ -10,7 +10,7 @@ window.PUBLICADOR = (() => {
   async function fotos(x, n) {   // solo la principal se aloja en el panel; el resto son las fotos originales y las placas
     const d = Object.assign({ delantero: x.del, cuenta: x.cu }, x.info);
     const main = await FOTOSML.subir(await FOTOSML.info(x.prod[0], x.otroFoto ? x.otroFoto[0] : null, d), 'L_' + n + '_0');
-    return [main].concat(x.juego ? x.prod : x.prod.slice(1)).concat(x.placas || []);
+    return [main].concat(x.juego ? x.prod : x.prod.slice(1)).concat(x.placas || []).map(u => String(u).startsWith('/') ? location.origin + u : u);
   }
   const CATS = {};
   async function atributosCat(cu, cat) {
@@ -19,6 +19,7 @@ window.PUBLICADOR = (() => {
     return CATS[cat];
   }
   async function una(x, key, n) {
+    { const ov = (window.FOTO_OV || {})[x.cod]; if (ov && ov.length) x = Object.assign({}, x, { prod: ov }) }   // fotos propias cuando la de Cromosol no existe
     const r = { key, cu: x.cu, cod: x.cod, codigo: x.listado.codigo, proveedor: x.listado.proveedor, tipo: x.tipo === 'P' ? (x.juego ? 'Juego 3 cuotas' : '3 cuotas') : (x.juego ? 'Juego clásica' : 'Clásica'), titulo: x.titulo, sin_stock: x.sin_stock };
     try {
       const item = Object.assign({}, x.item, { pictures: (await fotos(x, n)).map(u => ({ source: u })) });
@@ -80,7 +81,7 @@ window.PUBLICADOR = (() => {
       }
       if (!lote) { E.ultimo[cu] = 'no pude leer ' + nombre; continue }
       for (let i = 0; i < lote.length && !E.parar; i++) {
-        const key = nombre + '|' + i; if (E.hechos[key] || (E.errados[key] && !E.reintentar)) continue;
+        const key = nombre + '|' + i; if (E.hechos[key] || (E.errados[key] && !E.reintentar)) continue; if ((window.PUB_SALTAR || []).includes(lote[i].cod)) continue;
         const hoy = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);   // tope de Mercado Libre: 9.500 por cuenta por día (hora Argentina)
         if (E.diaTope !== hoy) { E.diaTope = hoy; E.hoy = await contarHoy(hoy) }
         while ((E.hoy[cu] || 0) >= TOPE && !E.parar) { E.ultimo[cu] = 'tope diario alcanzado (' + TOPE + '), espero al día siguiente'; await esperar(10 * 60e3);
