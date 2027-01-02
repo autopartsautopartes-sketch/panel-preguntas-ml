@@ -103,7 +103,7 @@ module.exports = function montarMarcas(ctx) {
 
   route('POST', '/api/marcas/iniciar', async (req, res) => {
     if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
-    const b = await parseBody(req); const marcas = (b.marcas || ['hyundai', 'kia', 'iveco']).map(m => String(m).toLowerCase().replace(/[^a-z]/g, '')).filter(Boolean);
+    const b = await parseBody(req); const marcas = (b.marcas || ['hyundai', 'kia', 'iveco', 'scania']).map(m => String(m).toLowerCase().replace(/[^a-z]/g, '')).filter(Boolean);
     if (J && J.corriendo === 'si' && J._vivo) return sendJSON(res, 409, { error: 'Ya está corriendo' });
     const lista = await candidatos(marcas); const por = {}; for (const x of lista) por[x.cu] = (por[x.cu] || 0) + 1;
     if (b.probar) return sendJSON(res, 200, { probar: true, total: lista.length, por_cuenta: por, ejemplos: lista.slice(0, 15).map(x => ({ ...x, nuevo: nuevoTitulo(x.t, marcas) })) });

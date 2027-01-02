@@ -56,7 +56,7 @@
 - Marca del vehículo larga se abrevia.
 - Años: siempre rango, nunca un solo año. Rango abierto: `2017/`. Del 2000 en adelante no van cortos sueltos (02 03 04); los anteriores sí (95 96 97).
 - Productos universales: sin años.
-- **Hyundai, Kia e Iveco**: nunca la marca en el título (las denuncian), ni en la descripción. Se publica como "Adaptable A" + el modelo, sin la marca (ej. "Optica Adaptable A Tucson 2016/2019 Derecha"). Las publicaciones que tengan la marca se eliminan y se vuelven a publicar así.
+- **Hyundai, Kia, Iveco y Scania**: nunca la marca en el título (las denuncian), ni en la descripción. Se publica como "Adaptable A" + el modelo, sin la marca (ej. "Optica Adaptable A Tucson 2016/2019 Derecha"). Las publicaciones que tengan la marca se eliminan y se vuelven a publicar así.
 - Cada cuenta tiene su propio modelo de título (al menos un dígito distinto entre cuentas).
 
 ### Atributos

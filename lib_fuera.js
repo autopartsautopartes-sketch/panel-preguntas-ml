@@ -20,7 +20,7 @@ module.exports = function montarFuera(ctx) {
   const guardar = () => { try { fs.writeFileSync(FE, JSON.stringify(E)) } catch (e) { } };
   const api = async (u, b) => { for (let t = 0; t < 4; t++) { try { const r = await fetch('http://127.0.0.1:' + PORT + u, { method: 'POST', headers: { 'x-interno': INTERNO_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); if (r.status >= 500) throw new Error('http ' + r.status); return await r.json() } catch (e) { await new Promise(z => setTimeout(z, 5000)) } } throw new Error('sin respuesta ' + u) };
   const N = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  const MARCAS = /\b(hyundai|kia|iveco)\b/i;
+  const MARCAS = /\b(hyundai|kia|iveco|scania)\b/i;
   const PROVS = ['DM', 'CROMOSOL', 'OTERO', 'BBA'];
 
   // código: simple o combo ("A - B", "A + B", "819/I 819/d", "135/D-I + 136/D -I")

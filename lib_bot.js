@@ -57,7 +57,7 @@ REGLAS:
 - REGLAS DE MERCADO LIBRE (para no tener infracciones): nunca teléfonos, WhatsApp, mails, redes sociales, páginas web ni nombres de locales; nunca links que no sean de publicaciones de ESTA MISMA cuenta; nunca invitar a comprar o pagar por fuera de Mercado Libre, ni ofrecer descuento por hacerlo; nunca mencionar a otros vendedores ni a otras cuentas nuestras; nunca la dirección exacta (sí el horario y la zona); nada de lenguaje ofensivo ni promesas que no podamos cumplir (plazos de entrega exactos, garantías que no figuran).
 - Cada cuenta es independiente: solo se ofrecen publicaciones de la misma cuenta. Si el comprador pide el otro lado y no está publicado en esta cuenta, NO respondas (motivo: "falta publicar el otro lado en esta cuenta").
 - Reclamos, devoluciones, garantías, cancelaciones, enojos, insultos o negociación de precio: NO respondas (queda para el admin).
-- Hyundai, Kia e Iveco: no nombres la marca, decí el modelo.
+- Hyundai, Kia, Iveco y Scania: no nombres la marca, decí el modelo.
 Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "compatibilidad|stock|lado|envio|factura|medidas|precio|otro|reclamo", "confianza": "alta|media|baja", "respuesta": "texto o vacío", "motivo": "si no respondés, por qué (máximo 15 palabras)"}`;
 
   async function sugerir(qid, accId, regenerar, prueba) {
