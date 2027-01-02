@@ -25,7 +25,7 @@ window.STOCKPUB = (() => {
   const cacheImg = new Map(), cacheFoto = new Map();
   function cargar(picId) { if (cacheImg.has(picId)) return cacheImg.get(picId);
     const src = /^https?:/.test(picId) ? '/api/pub/proxy?u=' + encodeURIComponent(picId) : '/api/fotosml/mini?id=' + encodeURIComponent(picId) + '&t=O';
-    const p = new Promise((ok, er) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => er(new Error('foto ' + picId)); i.src = src }); cacheImg.set(picId, p); return p }
+    const p = new Promise((ok, er) => { const i = new Image(); const to = setTimeout(() => { i.src = ''; er(new Error('tiempo foto ' + picId)) }, 20000); i.onload = () => { clearTimeout(to); ok(i) }; i.onerror = () => { clearTimeout(to); er(new Error('foto ' + picId)) }; i.src = src }); cacheImg.set(picId, p); return p }
   function analizar(img) {   // cuánto fondo blanco tiene y dónde está el producto
     const c = document.createElement('canvas'), W = 120, H = Math.round(120 * img.height / img.width); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(img, 0, 0, W, H);
     const d = g.getImageData(0, 0, W, H).data; let bl = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, sat = 0, nb = 0, az = 0; const bw_ = W * .15, bh_ = H * .15;
@@ -230,7 +230,7 @@ window.STOCKPUB = (() => {
     A.corriendo = true; A.total = items.length; const TT = new Map((await (await fetch('/api/atributos/archivo?n=' + (lista || 'tareas_stock2'))).json()).map(t => [t.cu + '|' + t.cod, t]));
     try { for (const t of await (await fetch('/api/atributos/archivo?n=tareas_stock')).json()) if (!TT.has(t.cu + '|' + t.cod)) TT.set(t.cu + '|' + t.cod, t) } catch (e) { }
     const porCu = {}; for (const x of items) (porCu[x.cu] = porCu[x.cu] || []).push(x);
-    await Promise.all(Object.values(porCu).map(async L => { for (const x of L) { if (E.parar) break; try { await arreglarUna(x, TT) } catch (e) { A.err.push([x.id, String(e.message || e).slice(0, 200)]) } A.hechos++ } }));
+    await Promise.all(Object.values(porCu).map(async L => { for (const x of L) { if (E.parar) break; try { await Promise.race([arreglarUna(x, TT), new Promise((_, er) => setTimeout(() => er(new Error('tiempo')), 180000))]) } catch (e) { A.err.push([x.id, String(e.message || e).slice(0, 200)]) } A.hechos++ } }));
     A.corriendo = false }
   async function iniciar(lista, cuentas) {
     LISTA = lista; E.parar = false; E.corriendo = true;
