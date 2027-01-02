@@ -20018,7 +20018,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     const b = await parseBody(req); const N = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); const q = N(b.texto); if (q.length < 4) return sendJSON(res, 400, { error: 'texto muy corto' });
     try { const out = [];
       for (const h of (b.hojas || ['MARA', 'EXPRESS', 'MARCOS', 'DARIO', 'ANTO', 'JORGE'])) { const v = (await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(h) + '!A:L'))).values || [];
-        v.forEach((r, i) => { if (i && (N(r[4]).includes(q) || N(r[5]).includes(q))) out.push({ hoja: h, fila: i + 1, id: r[0], tc: r[4], tl: r[5], c: r.slice(6, 12) }) }) }
+        v.forEach((r, i) => { if (i && (N(r[4]).includes(q) || N(r[5]).includes(q) || (b.codigo && [r[6], r[8], r[10]].some(x => N(x).startsWith(q))))) out.push({ hoja: h, fila: i + 1, id: r[0], tc: r[4], tl: r[5], c: r.slice(6, 12) }) }) }
       sendJSON(res, 200, { filas: out });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
