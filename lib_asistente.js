@@ -19,6 +19,13 @@ module.exports = function montarAsistente(ctx) {
   // ---------- manual ----------
   const MAN_DIR = path.join(__dirname, 'data_manual');
   const manPath = n => path.join(DATA_DIR, 'asistente_' + n + '.md');
+  // si el admin ya había guardado su versión del manual, se le suman las secciones nuevas (juegos completos, reglas por cuenta, permisos) sin pisar sus cambios
+  try { const f = manPath('manual_asistente'); if (fs.existsSync(f)) { let t = fs.readFileSync(f, 'utf8'); const R = fs.readFileSync(path.join(MAN_DIR, 'manual_asistente.md'), 'utf8');
+    if (!t.includes('## 5 bis.')) { fs.writeFileSync(f + '.antes_' + Date.now(), t);
+      const tramo = (x, a, b) => { const i = x.indexOf(a), j = b ? x.indexOf(b, i + 1) : x.length; return i >= 0 && j > i ? [i, j] : null };
+      const r1 = tramo(R, '### Juegos (izquierdo + derecho)', '## 6.'), t1 = tramo(t, '### Juegos (izquierdo + derecho)', '## 6.'); if (r1 && t1) t = t.slice(0, t1[0]) + R.slice(r1[0], r1[1]) + t.slice(t1[1]); else if (r1) { const k = t.indexOf('## 6.'); if (k >= 0) t = t.slice(0, k) + R.slice(r1[0], r1[1]) + t.slice(k) }
+      const r2 = tramo(R, '## 10. Permisos', null), t2 = tramo(t, '## 10. Permisos', null); if (r2 && t2) t = t.slice(0, t2[0]) + R.slice(r2[0]); else if (r2) t += '\n\n' + R.slice(r2[0]);
+      fs.writeFileSync(f, t); console.log('[ASIS] manual del admin actualizado con las secciones nuevas') } } } catch (e) { console.error('[ASIS] manual', e.message) }
   function manual(n) { try { return fs.readFileSync(manPath(n), 'utf8') } catch (e) { } try { return fs.readFileSync(path.join(MAN_DIR, n + '.md'), 'utf8') } catch (e) { return '' } }
 
   // ---------- catálogo ----------
@@ -135,6 +142,88 @@ module.exports = function montarAsistente(ctx) {
     return null;
   }
 
+  // ---------- descripción con el formato de cada cuenta (el mismo de la carga masiva) ----------
+  const PIE = '---------------------------------------------------------\nDEVOLUCIONES:\nRevise la mercadería al retirarla. Plazo para devolución: 10 días de la entrega del producto. Será necesario que el producto esté en su empaque original y en perfectas condiciones, con accesorios y manuales completos.\n---------------------------------------------------------\nHORARIOS:\nLunes a Viernes de 9:00hs a 16:30hs\n---------------------------------------------------------\nPARA RETIRAR DEBÉS ACORDAR PREVIAMENTE.';
+  const cap = t => String(t || '').charAt(0).toUpperCase() + String(t || '').slice(1).toLowerCase();
+  async function prodDe(cod) { try { const C = await cargarCatalogo(); const ids = C.COD.get(N(cod)); return ids ? C.P.get([...ids][0]) : null } catch (e) { return null } }
+  function ladoDe(txt, cod) { const l = N(txt); if (/acomp|derech/.test(l)) return 'D'; if (/conduc|izq/.test(l)) return 'I'; const m = String(cod || '').trim().match(/(T?)([ID])$/i); return m ? m[2].toUpperCase() : null }
+  function datosDesc(titulo, ps, juego) {   // ps: productos del catálogo (1, o 2 en juegos)
+    const p = ps.find(Boolean) || null; const low = N(titulo);
+    const pos = /delanter/.test(low) ? 'delantero' : /traser|porton/.test(low) ? 'trasero' : /lateral/.test(low) ? 'lateral' : '';
+    const car = []; if (p) for (const [a, b] of p.car || []) if (!/^(lado|marca)$/i.test(a)) car.push(cap(a) + ': ' + cap(b));
+    const oems = [...new Set(ps.filter(Boolean).map(x => x.oem).filter(Boolean))]; if (oems.length) car.push('Código OEM: ' + oems.join(' / '));
+    const comp = []; const vistos = new Set();
+    for (const x of ps.filter(Boolean)) for (const [m, mo, ve, d, h] of x.apl || []) { const k = [m, mo, d, h].join('|'); if (vistos.has(k)) continue; vistos.add(k); comp.push({ m: String(m || '').toUpperCase(), mo: String(mo || '').toUpperCase(), anios: d ? (h && h !== d ? d + ' a ' + h : d + (h ? '' : ' en adelante')) : '' }) }
+    const L = juego ? null : ladoDe(p ? p.lado : '', '') || ladoDe(titulo, '');
+    return { L, pos, car, comp, juego };
+  }
+  function descCuenta(cu, titulo, d, linkOtro) {
+    const T = String(titulo).toUpperCase().replace(/\bIZQ\b/g, 'IZQUIERDO').replace(/\bDER\b/g, 'DERECHO'); const Tn = String(titulo).replace(/\bIzq\b/g, 'Izquierdo').replace(/\bDer\b/g, 'Derecho');
+    const lt = d.L === 'D' ? 'derecho (lado acompañante)' : d.L === 'I' ? 'izquierdo (lado conductor)' : null, otro = d.L === 'D' ? 'izquierdo (conductor)' : d.L === 'I' ? 'derecho (acompañante)' : null;
+    const comp = d.comp.map(c => (c.m + ' ' + c.mo + ' ' + c.anios).trim()), compA = d.comp.map(c => (c.m + ' - ' + c.mo + ' ' + c.anios).trim());
+    const otroTxt = link => link ? 'Miralo acá: ' + link : 'solicitá el link en preguntas.';
+    const inc = 'INCLUYE: LADO IZQUIERDO (CONDUCTOR) + LADO DERECHO (ACOMPAÑANTE). SE VENDE EL JUEGO.';
+    let s = '';
+    if (cu === 'MARA') {
+      s = 'AUTOCHAP, líder en autopartes\n15 años vendiendo en Mercado Libre\n\n' + T + '\n\n';
+      if (d.juego) s += inc + '\n'; else if (lt) s += 'LADO: ' + lt.toUpperCase() + '\n';
+      if (d.pos) s += 'POSICIÓN: ' + d.pos.toUpperCase() + '\n'; if (d.juego || lt || d.pos) s += '\n';
+      if (d.car.length) s += 'CARACTERÍSTICAS\n' + d.car.join(' · ') + '\n\n';
+      if (otro) s += '¿Necesitás el lado ' + otro + '? También lo tenemos: ' + otroTxt(linkOtro) + '\n\n';
+      s += 'Ante cualquier duda, consultanos antes de comprar y te confirmamos si es para tu vehículo.\n\n';
+      if (comp.length) s += 'COMPATIBILIDADES\n' + comp.join('\n') + '\n\n';
+      s += 'Hacemos factura A y B.\nRealizamos envíos a todo el país.\nEstamos en Villa Ballester, San Martín, a metros del Factory.\n\n';
+    } else if (cu === 'EXPRESS') {
+      s = '* AUTOCHAP AUTOPARTES *\n+15 años en Mercado Libre\n\n> ' + T + '\n'; const pr = [];
+      if (d.juego) pr.push('Incluye lado izquierdo (conductor) + derecho (acompañante)'); else if (lt) pr.push('Lado ' + lt); if (d.pos) pr.push('Posición ' + d.pos);
+      if (pr.length) s += pr.join(' | ') + '\n'; s += '\n';
+      if (comp.length) s += 'APTO PARA:\n' + comp.map(x => '+ ' + x).join('\n') + '\n\n';
+      if (d.car.length) s += 'DATOS DEL PRODUCTO\n' + d.car.map(x => '- ' + x).join('\n') + '\n\n';
+      if (otro) s += 'Lado ' + otro + ': también lo tenemos, ' + otroTxt(linkOtro) + '\n\n';
+      s += 'Cualquier duda, preguntá antes de comprar. Respondemos rápido.\n\nFactura A y B · Envíos a todo el país\nVilla Ballester, San Martín (a metros del Factory)\n\n';
+    } else if (cu === 'DARIO') {
+      s = '=== AUTOCHAP ===\nTu casa de repuestos de confianza · 15 años en Mercado Libre\n\n' + T + '\n\n';
+      if (comp.length) s += '=== COMPATIBLE CON ===\n' + comp.join('\n') + '\n\n';
+      if (d.juego) s += '=== LADO ===\nINCLUYE IZQUIERDO (CONDUCTOR) + DERECHO (ACOMPAÑANTE)' + (d.pos ? ' / ' + d.pos.toUpperCase() : '') + '\n\n';
+      else if (lt) s += '=== LADO ===\n' + lt.toUpperCase() + (d.pos ? ' / ' + d.pos.toUpperCase() : '') + '\n\n';
+      if (d.car.length) s += '=== DETALLES ===\n' + d.car.join(' / ') + '\n\n';
+      if (otro) s += '=== LADO OPUESTO ===\nTenemos el ' + otro + ': ' + otroTxt(linkOtro) + '\n\n';
+      s += 'Te respondemos cualquier consulta antes de la compra.\n\nFacturamos A y B. Enviamos a todo el país\nVilla Ballester, San Martín, a metros del Factory.\n\n';
+    } else if (cu === 'MARCOS') {
+      s = 'AUTOCHAP - Calidad y confianza en cada repuesto\nHace 15 años en Mercado Libre\n\n' + Tn + '\n--------------------\n';
+      if (d.juego) s += 'Incluye: lado izquierdo (conductor) + lado derecho (acompañante)\n'; else if (lt) s += 'Lado: ' + cap(lt.split(' ')[0]) + ' ' + lt.split(' ').slice(1).join(' ') + '\n';
+      if (d.pos) s += 'Posición: ' + cap(d.pos) + '\n'; s += '\n';
+      if (d.car.length) s += 'Ficha técnica:\n' + d.car.map(x => '- ' + x).join('\n') + '\n\n';
+      if (otro) s += 'El lado ' + otro + ': ' + otroTxt(linkOtro) + '\n\n';
+      if (comp.length) s += 'Vehículos compatibles:\n' + comp.map(x => '- ' + x).join('\n') + '\n\n';
+      s += '¿Dudas? Hacé tu pregunta antes de comprar y te confirmamos.\n\n--------------------\nFactura A y B · Envíos a todo el país\nVilla Ballester, San Martín, a metros del Factory\n\n';
+    } else if (cu === 'ANTO') {
+      s = 'AUTOCHAP · Repuestos con la atención de siempre\nMás de 15 años vendiendo en Mercado Libre\n\n* ' + T + ' *\n\n'; const ls = [];
+      if (d.juego) ls.push('Incluye: lado izquierdo (conductor) + lado derecho (acompañante)'); else if (lt) ls.push('Lado: ' + lt); if (d.pos) ls.push('Posición: ' + d.pos); ls.push(...d.car);
+      if (ls.length) s += ls.map(x => '> ' + x).join('\n') + '\n\n';
+      if (compA.length) s += 'Sirve para:\n' + compA.join('\n') + '\n\n';
+      if (otro) s += '¿Buscás el ' + otro + '? ' + (linkOtro ? 'Miralo acá: ' + linkOtro : 'Solicitá el link en preguntas.') + '\n\n';
+      s += 'Preguntanos lo que necesites antes de comprar.\n\nFactura A / B. Envíos a todo el país.\nNos encontrás en Villa Ballester, San Martín, a metros del Factory.\n\n';
+    } else {   // JORGE
+      s = 'AUTOCHAP: Atención personalizada, como en el mostrador.\nHace 15 años que vendemos en Mercado Libre.\n\n' + T + '\n\n\n';
+      if (d.juego) s += 'Se vende el juego: incluye el lado izquierdo (conductor) y el derecho (acompañante)' + (d.pos ? ', posición ' + d.pos : '') + '.\n\n';
+      else if (lt) s += 'Este repuesto es del lado ' + lt + (d.pos ? ', posición ' + d.pos : '') + '.\n\n';
+      if (d.car.length) s += 'Información técnica: ' + d.car.join('; ') + '.\n\n';
+      if (otro) s += 'El lado ' + otro + ' también lo vendemos: ' + otroTxt(linkOtro) + '\n\n';
+      if (comp.length) s += 'Compatibilidad:\n' + comp.map(x => '· ' + x).join('\n') + '\n\n';
+      s += 'Consultanos cualquier duda antes de comprar.\n\nFactura A y B. Envíos a todo el país.\nEstamos en Villa Ballester, San Martín, a metros del Factory.\n\n';
+    }
+    return s + PIE;
+  }
+  async function linkOtroLado(cu, cod) {   // publicación del lado contrario en la MISMA cuenta (Cromosol/Otero: I<->D, TI<->TD)
+    const m = String(cod || '').trim().match(/^(.*?)(T?)([ID])$/i); if (!m) return null; const otro = m[1] + m[2] + (m[3].toUpperCase() === 'I' ? 'D' : 'I');
+    const f = (await listados()).find(x => alias(x.cuenta) === cu && N(x.c[0]) === N(otro)); return f ? link(f.id) : null;
+  }
+  function validarTitulo(t) {
+    t = String(t || '').replace(/\s+/g, ' ').trim(); if (!t) return 'Falta el título'; if (t.length > 60) return 'El título tiene ' + t.length + ' caracteres (máximo 60)';
+    if (/hyundai/i.test(t)) return 'No se puede usar "Hyundai" en el título: va "Adaptable A" + el modelo'; return null;
+  }
+
   // ---------- herramientas ----------
   const HERR = [
     { name: 'buscar_catalogo', description: 'Busca en el catálogo completo de AUTOCHAP por código de proveedor (DM, Cromosol, BBA, Otero), OEM o texto (producto + vehículo + años). Devuelve productos con equivalencias, lado, OEM, características y compatibilidades.', input_schema: { type: 'object', properties: { codigo: { type: 'string' }, texto: { type: 'string', description: 'ej: "optica gol trend 2012 izquierda"' }, max: { type: 'integer' } } } },
@@ -146,8 +235,8 @@ module.exports = function montarAsistente(ctx) {
     { name: 'proponer_modificacion', description: 'Prepara un cambio en una publicación existente (título, descripción, stock publicado, pausar o activar). NO lo ejecuta: el usuario lo confirma con un botón.', input_schema: { type: 'object', properties: { id: { type: 'string' }, titulo: { type: 'string', description: 'máx. 60 caracteres' }, descripcion: { type: 'string' }, stock: { type: 'integer' }, estado: { type: 'string', enum: ['pausar', 'activar'] } }, required: ['id'] } },
     { name: 'proponer_precio', description: 'Recalcula el precio de una publicación con la fórmula de AUTOCHAP (según su código, proveedor, cuenta y tipo de publicación) y prepara el cambio. No se puede poner un precio a mano. NO lo ejecuta: el usuario lo confirma.', input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
     { name: 'proponer_borrar', description: 'Prepara borrar una publicación. modo "finalizar" = se cierra y se puede volver a publicar; "eliminar" = se cierra y se elimina de Mercado Libre, no se puede deshacer. Antes de usarla preguntale al usuario qué modo quiere, salvo que ya lo haya dicho. NO lo ejecuta: el usuario lo confirma.', input_schema: { type: 'object', properties: { id: { type: 'string' }, modo: { type: 'string', enum: ['finalizar', 'eliminar'] } }, required: ['id', 'modo'] } },
-    { name: 'proponer_crear', description: 'Prepara una publicación NUEVA de un código en una cuenta: copia atributos, descripción y compatibilidades de una publicación existente del código, arma las fotos con el diseño de la cuenta (portada, placa de lado, fotos del producto y placas) y calcula el precio con la fórmula. NO la crea: el usuario la confirma.', input_schema: { type: 'object', properties: { cuenta: { type: 'string', enum: ['MARA', 'EXPRESS', 'MARCOS', 'RUIZ', 'ANTO', 'JORGE'] }, codigo: { type: 'string' }, tipo: { type: 'string', enum: ['C', 'CF', 'PR'], description: 'C clásica, CF clásica co-financiada 3 cuotas, PR premium 6 cuotas. Si no lo dice, preguntá.' }, cantidad: { type: 'integer', description: 'stock publicado, por defecto 1' }, titulo: { type: 'string', description: 'opcional, máx. 60' }, plantilla_id: { type: 'string', description: 'opcional: MLA a copiar' } }, required: ['cuenta', 'codigo', 'tipo'] } },
-    { name: 'proponer_copiar', description: 'Prepara copiar una publicación existente a otra cuenta (publicación nueva en la cuenta destino, con las fotos en el diseño de esa cuenta y el precio de la fórmula para esa cuenta). NO la crea: el usuario la confirma.', input_schema: { type: 'object', properties: { id: { type: 'string', description: 'MLA de origen' }, cuenta_destino: { type: 'string', enum: ['MARA', 'EXPRESS', 'MARCOS', 'RUIZ', 'ANTO', 'JORGE'] }, tipo: { type: 'string', enum: ['C', 'CF', 'PR'], description: 'opcional: por defecto el mismo tipo que la de origen' } }, required: ['id', 'cuenta_destino'] } },
+    { name: 'proponer_crear', description: 'Prepara una publicación NUEVA de un código en una cuenta: copia atributos, descripción y compatibilidades de una publicación existente del código, arma las fotos con el diseño de la cuenta (portada, placa de lado, fotos del producto y placas) y calcula el precio con la fórmula. NO la crea: el usuario la confirma.', input_schema: { type: 'object', properties: { cuenta: { type: 'string', enum: ['MARA', 'EXPRESS', 'MARCOS', 'RUIZ', 'ANTO', 'JORGE'] }, codigo: { type: 'string' }, tipo: { type: 'string', enum: ['C', 'CF', 'PR'], description: 'C clásica, CF clásica co-financiada 3 cuotas, PR premium 6 cuotas. Si no lo dice, preguntá.' }, cantidad: { type: 'integer', description: 'stock publicado, por defecto 1' }, codigo_otro_lado: { type: 'string', description: 'solo para JUEGOS izquierdo + derecho: el código del otro lado (ej. codigo 36122/2I y codigo_otro_lado 36122/2D)' }, titulo: { type: 'string', description: 'OBLIGATORIO: título armado con el modelo de título de ESA cuenta (ver manual), máx. 60; en juegos empieza con "Juego" y termina "Izq + Der" (MARCOS "Izq+Der")' }, plantilla_id: { type: 'string', description: 'opcional: MLA a copiar' } }, required: ['cuenta', 'codigo', 'tipo', 'titulo'] } },
+    { name: 'proponer_copiar', description: 'Prepara copiar una publicación existente a otra cuenta (publicación nueva en la cuenta destino, con las fotos en el diseño de esa cuenta y el precio de la fórmula para esa cuenta). NO la crea: el usuario la confirma.', input_schema: { type: 'object', properties: { id: { type: 'string', description: 'MLA de origen' }, cuenta_destino: { type: 'string', enum: ['MARA', 'EXPRESS', 'MARCOS', 'RUIZ', 'ANTO', 'JORGE'] }, tipo: { type: 'string', enum: ['C', 'CF', 'PR'], description: 'opcional: por defecto el mismo tipo que la de origen' }, titulo: { type: 'string', description: 'OBLIGATORIO: el título reescrito con el modelo de título de la cuenta DESTINO (ver manual), máx. 60' } }, required: ['id', 'cuenta_destino', 'titulo'] } },
   ];
   const HERR_VENTAS = [
     { name: 'buscar_ventas', description: 'Busca ventas de Mercado Libre de las cuentas: por número de venta, comprador (apodo), texto del producto, cuenta y/o rango de fechas. Devuelve fecha, cuenta, comprador, productos, total, estado, tipo de envío y link.', input_schema: { type: 'object', properties: { numero: { type: 'string' }, comprador: { type: 'string' }, texto: { type: 'string' }, cuenta: { type: 'string', enum: ['MARA', 'EXPRESS', 'MARCOS', 'RUIZ', 'ANTO', 'JORGE'] }, desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' }, max: { type: 'integer' } } } },
@@ -188,7 +277,7 @@ module.exports = function montarAsistente(ctx) {
       return { propuesta: resumen, nota: 'Preparado; falta que el usuario confirme.' };
     }
     if (nombre === 'proponer_crear' || nombre === 'proponer_copiar') {
-      let cu, tpl, cod, prov, fila, tipo;
+      let cu, tpl, cod, prov, fila, tipo, juego = null; const et = validarTitulo(inp.titulo); if (et) return { error: et };
       if (nombre === 'proponer_copiar') {
         const v = await itemVivo(inp.id); if (!v) return { error: 'No encontré la publicación de origen' }; if ((v.it.variations || []).length) return { error: 'La publicación de origen tiene variantes: no la puedo copiar' };
         cu = alias(inp.cuenta_destino); if (cu === v.cu) return { error: 'La cuenta destino es la misma que la de origen' };
@@ -196,20 +285,33 @@ module.exports = function montarAsistente(ctx) {
         tpl = { cu: v.cu, it: v.it }; cod = fila.c[0]; prov = fila.c[1]; tipo = inp.tipo || tipoDe(v.it);
       } else {
         cu = alias(inp.cuenta); cod = String(inp.codigo || '').trim(); tipo = inp.tipo || 'C';
+        if (inp.codigo_otro_lado) {   // JUEGO izquierdo + derecho: combo con un solo envío, portada con los dos lados y fotos de un solo lado
+          const a = cod, b = String(inp.codigo_otro_lado).trim(); const pa = await prodDe(a), pb = await prodDe(b);
+          let la = ladoDe(pa ? pa.lado : '', a), lb = ladoDe(pb ? pb.lado : '', b); if (!la || !lb || la === lb) return { error: 'No pude saber cuál es el izquierdo y cuál el derecho de ' + a + ' y ' + b };
+          const izq = la === 'I' ? a : b, der = la === 'I' ? b : a; const cc = costos(); const ci = costoCodigo(izq, null, cc), cd = costoCodigo(der, null, cc);
+          if (!ci || !cd) return { error: 'Alguno de los dos códigos no está en las listas actuales de proveedores' };
+          juego = { izq, der, combo: izq + '_' + ci.prov + ' x1 + ' + der + '_' + cd.prov + ' x1' }; cod = juego.combo; prov = 'COMBOS';
+          const ya = (await listados()).find(x => N(x.c[0]) === N(juego.combo)); if (ya && !inp.plantilla_id) inp.plantilla_id = ya.id;
+          if (!inp.plantilla_id) { const t = await plantillaDe(izq, cu) || await plantillaDe(der, cu); if (!t) return { error: 'No hay ninguna publicación de ' + izq + ' ni ' + der + ' para copiar atributos y compatibilidades' }; inp.plantilla_id = t.it.id }
+        }
         if (inp.plantilla_id) { const v = await itemVivo(inp.plantilla_id); if (!v) return { error: 'No encontré la publicación modelo' }; tpl = { cu: v.cu, it: v.it }; fila = await filaDe(v.it.id) }
         else { const t = await plantillaDe(cod, cu); if (!t) return { error: 'No hay ninguna publicación activa o pausada de ' + cod + ' para copiar atributos, descripción y compatibilidades. Hay que crearla a mano la primera vez.' }; tpl = { cu: t.cu, it: t.it }; fila = t.fila }
-        if (fila && N(fila.c[0]) === N(cod)) prov = fila.c[1]; else if (fila) { for (const k of [2, 4]) if (N(fila.c[k]) === N(cod)) prov = fila.c[k + 1] }
+        if (!juego) { if (fila && N(fila.c[0]) === N(cod)) prov = fila.c[1]; else if (fila) { for (const k of [2, 4]) if (N(fila.c[k]) === N(cod)) prov = fila.c[k + 1] } }
       }
       if (!CUENTAS[cu]) return { error: 'Cuenta desconocida' };
       const c = costoFila(cod, prov); if (!c) return { error: 'El código ' + cod + ' no está en las listas actuales de proveedores (hay que re-codificarlo): no se publica' };
       if (c.cost < 10000) return { error: 'El producto tiene neto menor a $10.000: no se publica' };
       const precio = await precioFormula(cu, c.cost, tipo, tpl.it.category_id);
       const ya = (await listados()).filter(x => alias(x.cuenta) === cu && [x.c[0], x.c[2], x.c[4]].some(k => N(k) === N(cod)));
-      const titulo = String(inp.titulo || tpl.it.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-      const filas = fila ? fila.c.slice(0, 6) : [cod, c.prov];
+      const titulo = String(inp.titulo).replace(/\s+/g, ' ').trim();
+      if (!juego && /_[A-Z]+\s*x\s*\d/i.test(cod)) { const ps = cod.split('+').map(x => x.trim().replace(/_[A-Za-z]+\s*x\s*\d+$/, '')); if (ps.length === 2) juego = { izq: ps[0], der: ps[1], combo: cod } }
+      if (N(titulo) === N(tpl.it.title) && tpl.cu !== cu) return { error: 'El título tiene que ser distinto al de la otra cuenta: reescribilo con el modelo de la cuenta destino' };
+      const filas = juego ? [juego.combo, 'COMBOS'] : (fila && N(fila.c[0]) === N(cod)) ? fila.c.slice(0, 6) : [cod, c.prov];
+      const ps = juego ? [await prodDe(juego.izq), await prodDe(juego.der)] : [await prodDe(cod)];
+      const descripcion = descCuenta(cu, titulo, datosDesc(titulo, ps, !!juego), juego ? null : await linkOtroLado(cu, cod));
       const q = Math.max(1, Math.min(99, parseInt(inp.cantidad) || 1));
-      const resumen = 'Publicación nueva en ' + (cu === 'DARIO' ? 'RUIZ' : cu) + ' — ' + TIPO_TXT[tipo] + '\n"' + titulo + '"\nCódigo ' + cod + (prov ? ' (' + prov + ')' : '') + ' · ' + $(precio) + ' · stock ' + q + '\nCopia atributos, descripción y compatibilidades de ' + tpl.it.id + ' (' + (tpl.cu === 'DARIO' ? 'RUIZ' : tpl.cu) + '); fotos con el diseño de la cuenta.' + (ya.length ? '\nOjo: esa cuenta ya tiene ' + ya.length + ' publicación(es) del código (' + ya.slice(0, 3).map(x => x.id).join(', ') + ').' : '') + (c.stock ? '' : '\nOjo: el proveedor figura SIN stock.');
-      props.push({ id: nuevaPropuesta(sess, 'crear', resumen, { cu, cod, plantilla: { cu: tpl.cu, id: tpl.it.id }, titulo, precio, tipo, q, filas }), tipo: 'crear', resumen, link: link(tpl.it.id) });
+      const resumen = (juego ? 'JUEGO nuevo' : 'Publicación nueva') + ' en ' + (cu === 'DARIO' ? 'RUIZ' : cu) + ' — ' + TIPO_TXT[tipo] + '\n"' + titulo + '"\nCódigo ' + cod + (prov ? ' (' + prov + ')' : '') + ' · ' + $(precio) + ' · stock ' + q + '\n' + (juego ? 'JUEGO: portada con los dos lados y fotos de un solo lado; un solo paquete y un solo envío.\n' : '') + 'Descripción con el formato de la cuenta. Copia atributos y compatibilidades de ' + tpl.it.id + ' (' + (tpl.cu === 'DARIO' ? 'RUIZ' : tpl.cu) + '); fotos con el diseño de la cuenta.' + (ya.length ? '\nOjo: esa cuenta ya tiene ' + ya.length + ' publicación(es) del código (' + ya.slice(0, 3).map(x => x.id).join(', ') + ').' : '') + (c.stock ? '' : '\nOjo: el proveedor figura SIN stock.');
+      props.push({ id: nuevaPropuesta(sess, 'crear', resumen, { cu, cod, plantilla: { cu: tpl.cu, id: tpl.it.id }, titulo, precio, tipo, q, filas, descripcion, juego, delantero: !/traser|porton/i.test(titulo) }), tipo: 'crear', resumen, link: link(tpl.it.id) });
       return { propuesta: resumen, ...(esAdmin ? { costo: c.cost, proveedor: c.prov } : {}), nota: 'Preparado; falta que el usuario confirme. La creación tarda 1 o 2 minutos (arma las fotos).' };
     }
     if (nombre === 'buscar_ventas') {
@@ -293,7 +395,7 @@ module.exports = function montarAsistente(ctx) {
     const system = `Sos el asistente interno del panel de AUTOCHAP (repuestos de autos). Hoy: ${hoy}. Te consulta ${esAdmin ? 'el ADMINISTRADOR' : 'un empleado (usuario ' + (sess.username || sess.user || '') + ', rol ' + sess.role + ')'}.
 Permisos de este usuario: ${esAdmin ? 'ADMIN (todo)' : roles}. Solo podés ayudar con lo que permiten sus herramientas:
 ${P.preguntas ? '- Preguntas: consultar publicaciones, catálogo, equivalencias, compatibilidades, atributos y stock; y PREPARAR crear, copiar a otra cuenta, modificar, recalcular el precio con la fórmula, o borrar publicaciones.\n' : ''}${P.ventas ? '- Ventas: consultar ventas (buscar_ventas).\n' : ''}${P.pedidos ? '- Pedidos: consultar qué códigos llegaron y cuáles faltan (estado_pedidos).\n' : ''}Si te piden algo fuera de sus permisos, decí que su usuario no tiene acceso a eso.
-${P.preguntas ? `Acciones (crear, copiar, modificar, precio, borrar): las herramientas proponer_* NO ejecutan nada; preparan una tarjeta con botón Confirmar. Nunca digas que algo ya se hizo: decí que quedó preparado para que lo confirme. Usá los datos reales que devuelven. El precio SIEMPRE sale de la fórmula (proponer_precio o el de proponer_crear/copiar): no se pone a mano; si piden un precio puntual, explicá que solo se recalcula con la fórmula. Para borrar, si no dijo el modo, preguntá antes: ¿finalizarla (se puede volver a publicar) o eliminarla (no se puede deshacer)? Para crear, si no dijo el tipo (Clásica, Clásica co-financiada 3 cuotas o Premium 6 cuotas), preguntá. Si pide varias publicaciones, prepará una propuesta por cada una (máximo 5 por mensaje).` : ''}
+${P.preguntas ? `Acciones (crear, copiar, modificar, precio, borrar): las herramientas proponer_* NO ejecutan nada; preparan una tarjeta con botón Confirmar. Nunca digas que algo ya se hizo: decí que quedó preparado para que lo confirme. Usá los datos reales que devuelven. El precio SIEMPRE sale de la fórmula (proponer_precio o el de proponer_crear/copiar): no se pone a mano; si piden un precio puntual, explicá que solo se recalcula con la fórmula. Para borrar, si no dijo el modo, preguntá antes: ¿finalizarla (se puede volver a publicar) o eliminarla (no se puede deshacer)? Para crear, si no dijo el tipo (Clásica, Clásica co-financiada 3 cuotas o Premium 6 cuotas), preguntá. Si pide varias publicaciones, prepará una propuesta por cada una (máximo 5 por mensaje). Al crear o copiar, armá SIEMPRE el título con el modelo de título de la cuenta destino (sección "Reglas por cuenta" del manual) y respetá las reglas de títulos; para juegos usá codigo + codigo_otro_lado. La descripción la arma el sistema con el formato de la cuenta y la fila de LISTADOS_TODOS se agrega sola en la hoja de esa cuenta.` : ''}
 Usá siempre las herramientas para buscar los datos; nunca inventes códigos, compatibilidades, precios ni stock. Si no encontrás algo, decilo.
 Respondé en español de Argentina (voseo), corto y claro. Pasá links de las publicaciones cuando las nombres.
 ${esAdmin ? '' : 'IMPORTANTE: este usuario NO es admin: no le muestres costos de proveedor, márgenes ni la fórmula de precios; si pregunta, respondé que esa información es solo para el administrador.'}
@@ -358,8 +460,8 @@ ${esAdmin ? '\n=== SOLO ADMIN: PRECIOS Y MÁRGENES ===\n' + manual('manual_admin
   route('POST', '/api/asistente/resultado', async (req, res) => {   // el navegador avisa cómo terminó una creación
     const sess = requireAuth(req); if (!sess) return sendJSON(res, 401, { error: 'No autenticado' });
     const b = await parseBody(req); const tk = TICK.get(String(b.ticket || '')); if (!tk || tk.userId !== sess.userId) return sendJSON(res, 404, { error: 'no' });
-    TICK.delete(String(b.ticket)); const x = PROP.get(tk.prop);
-    if (x) { x.estado = b.ok ? 'hecha' : 'pendiente'; log({ t: Date.now(), u: x.usuario, rol: sess.role, accion: 'crear', ok: !!b.ok, r: x.resumen, resultado: b.ok ? 'creada ' + b.id : 'error: ' + String(b.error || '').slice(0, 300) }) }
+    TICK.delete(String(b.ticket)); const x = PROP.get(tk.prop); if (b.ok) LT = null;
+    if (x) { x.estado = b.ok ? 'hecha' : 'pendiente'; log({ t: Date.now(), u: x.usuario, rol: sess.role, accion: 'crear', ok: !!b.ok, r: x.resumen, resultado: b.ok ? 'creada ' + b.id + (b.listado === false ? ' (SIN fila en LISTADOS)' : ' + fila en LISTADOS') : 'error: ' + String(b.error || '').slice(0, 300) }) }
     sendJSON(res, 200, { ok: true });
   });
 

@@ -81,8 +81,58 @@
 - Invitar a consultar antes de comprar.
 - Cierre: factura A y B, envíos a todo el país, ubicación, devoluciones, horario, "para retirar debés acordar previamente".
 
-### Juegos (izquierdo + derecho)
+### Juegos (izquierdo + derecho) — cómo se arma completo
+- **Título**: empieza con "Juego" + el producto en plural + vehículo + años (con el modelo de años de la cuenta) + detalle, y termina en **"Izq + Der"** (en MARCOS "Izq+Der"). Ej.: "Juego Rejillas Laterales Ford Mondeo Mk2 1998/2001 Izq + Der" (RUIZ).
+- **Fotos**: portada con **los dos lados juntos** (en piezas delanteras el izquierdo va a la derecha de la foto; en traseras van como son), después la placa del auto con la pieza pintada, después fotos de **un solo lado** y al final las placas de la cuenta.
+- **Precio**: costo de las dos piezas + **un solo envío**, con la fórmula.
+- **Atributos**: Lado = "Ambos lados"; SKU con los dos códigos (ej. 434/8I+434/8D); **medidas del paquete de una sola pieza** (va en un solo paquete, no se duplican).
+- **Descripción**: dice que incluye el lado izquierdo (conductor) + el derecho (acompañante) y que se vende el juego; compatibilidades de los dos códigos.
+- **LISTADOS_TODOS**: código `IZQ_PROVEEDOR x1 + DER_PROVEEDOR x1` y proveedor `COMBOS`.
+- Se crean activos; si un lado no tiene stock, se pausan.
 - Tandas de juegos que se armaron por cuenta: MARA ópticas · EXPRESS faros traseros y delanteros · MARCOS faros auxiliares · RUIZ rejillas laterales. No es exclusivo: se pueden crear juegos de cualquier rubro en cualquier cuenta cuando el admin lo pide.
+
+## 5 bis. Reglas por cuenta (diseño, títulos y descripciones)
+
+Cada cuenta tiene su propio diseño y su propia forma de escribir. **Nunca mezclar**: una publicación en una cuenta lleva los colores, placas, título y descripción de ESA cuenta, aunque se copie de otra.
+
+### Paleta de colores y diseño de las fotos
+| Cuenta | Color principal | Acento | Fondo suave | Letra | Portada |
+|---|---|---|---|---|---|
+| MARA | Rojo #D7141A | Rojo #D7141A | Rosa claro #FCE4E5 | Arial | Modelo A: título arriba a la izquierda, chips a la izquierda, "Compatible con" abajo |
+| EXPRESS | Azul noche #0F1B2D | Amarillo #F5B700 | Gris azulado #E8EDF5 | Arial Narrow | Modelo B, con banda azul noche |
+| MARCOS | Naranja #E8721C | Naranja #E8721C | Durazno #FDEBDD | Arial Narrow | Modelo C |
+| RUIZ | Azul #2B6FD6 | Azul #2B6FD6 | Celeste #E3EDFB | Verdana | Modelo D, con banda azul |
+| ANTO | Negro #111111 | Verde #16A34A | Verde claro #E6F6EC | Arial | Modelo C, con banda negra |
+| JORGE | Bordó #B83227 | Bordó #B83227 | Gris claro #EEF0F3 | Georgia (serif) | Modelo B |
+
+- Las placas de la cuenta (ubicación, "vendemos" y logo) y la placa del auto con la pieza pintada salen en los colores de la cuenta.
+
+### Modelo de título por cuenta
+Orden general: **Producto + Marca + Modelo + años + detalle + Lado**. Lo que cambia entre cuentas es cómo se escriben los años (y en RUIZ, dónde van):
+
+| Cuenta | Años | Ejemplo |
+|---|---|---|
+| MARA | Rango corto: todos los años ("2014 2015 2016"); rango largo: "2013 2014 Al 2023"; antes del 2000 corto ("99 Al 2007") | Espejo Exterior Ford Ranger 2013 2014 Al 2023 Derecho |
+| EXPRESS | Cortos con barra: "14/16", "13/23" | Espejo Exterior Ford Ranger 13/23 Electrico Negro Derecho |
+| MARCOS | "2014 Al 2016" | Espejo Exterior Ford Ranger 2013 Al 2023 Derecho |
+| RUIZ | El detalle va ANTES de los años, y los años con barra: "… Electrico Negro 2013/2023 Derecho" | Espejo Exterior Ranger Electrico Negro 2013/2023 Derecho |
+| ANTO | Con guion: "2014-2016" | Espejo Exterior Ford Ranger 2013-2023 Izquierdo |
+| JORGE | "2014 A 2016" | Espejo Exterior Ford Ranger 2013 A 2023 Izquierdo |
+
+- Máximo 60 caracteres. Si no entra, se saca primero la marca del vehículo (queda el modelo) y después detalles menores.
+- Rango abierto: "2017/" (en todas las cuentas).
+- Juegos: empiezan con "Juego" y terminan en "Izq + Der" (MARCOS "Izq+Der").
+- Al copiar una publicación a otra cuenta, el título se reescribe con el modelo de la cuenta destino (así siempre queda al menos un dígito distinto).
+
+### Formato de descripción por cuenta
+Todas llevan la misma información (lado, posición, características con el OEM, lado contrario, compatibilidades, invitación a consultar, factura A y B, envíos, ubicación) y terminan con DEVOLUCIONES / HORARIOS / "PARA RETIRAR DEBÉS ACORDAR PREVIAMENTE". Cambia la presentación:
+- **MARA**: "AUTOCHAP, líder en autopartes / 15 años vendiendo en Mercado Libre"; título en mayúsculas; LADO: / POSICIÓN:; CARACTERÍSTICAS en una línea separada por " · "; "¿Necesitás el lado …? También lo tenemos"; COMPATIBILIDADES.
+- **EXPRESS**: "* AUTOCHAP AUTOPARTES * / +15 años en Mercado Libre"; "> TÍTULO"; "Lado … | Posición …"; APTO PARA: con "+ "; DATOS DEL PRODUCTO con "- "; "Respondemos rápido".
+- **MARCOS**: "AUTOCHAP - Calidad y confianza en cada repuesto / Hace 15 años en Mercado Libre"; título normal y línea "--------------------"; Lado: / Posición:; Ficha técnica: con "- "; Vehículos compatibles:.
+- **RUIZ**: "=== AUTOCHAP === / Tu casa de repuestos de confianza · 15 años en Mercado Libre"; bloques "=== COMPATIBLE CON ===", "=== LADO ===", "=== DETALLES ===", "=== LADO OPUESTO ===".
+- **ANTO**: "AUTOCHAP · Repuestos con la atención de siempre / Más de 15 años vendiendo en Mercado Libre"; "* TÍTULO *"; datos con "> "; "Sirve para:" con "MARCA - MODELO años"; "¿Buscás el …? Miralo acá: link".
+- **JORGE**: "AUTOCHAP: Atención personalizada, como en el mostrador. / Hace 15 años que vendemos en Mercado Libre."; frase "Este repuesto es del lado …, posición …"; "Información técnica: …;"; "Compatibilidad:" con "· ".
+- Las publicaciones que crea el asistente ya salen con la descripción en el formato de la cuenta (la arma el sistema).
 
 ## 6. Stock propio y sucursales
 
@@ -125,4 +175,8 @@
 ## 10. Permisos
 
 - **Admin**: ve y edita este manual, la configuración del bot y su registro. Tiene además una parte aparte, solo para él, con la fórmula de precios y los márgenes (el asistente la usa únicamente cuando pregunta el admin).
-- **Demás usuarios**: solo el asistente, para hacerle preguntas. El asistente no crea, no modifica ni borra nada, y no les muestra costos, márgenes ni la fórmula de precios.
+- **Demás usuarios**: el asistente se activa solo si tienen alguno de estos permisos, y puede hacer lo de cada uno:
+  - **Preguntas**: consultar publicaciones, catálogo, equivalencias, compatibilidades, atributos y stock; y preparar crear, copiar a otra cuenta, modificar, recalcular el precio con la fórmula o borrar publicaciones. Nada se ejecuta sin que el usuario toque **Confirmar**.
+  - **Ventas**: consultar ventas.
+  - **Pedidos**: consultar qué códigos llegaron y cuáles faltan.
+- A quien no es admin nunca se le muestran costos, márgenes ni la fórmula de precios. El precio solo se cambia recalculándolo con la fórmula.

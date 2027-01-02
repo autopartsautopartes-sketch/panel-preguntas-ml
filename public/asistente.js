@@ -107,9 +107,9 @@ window.ASISTENTE = (function () {
           const f0 = window.fetch; window.fetch = (u, o) => { if (typeof u === 'string' && u.startsWith('/api/')) { o = Object.assign({}, o); o.headers = Object.assign({}, o.headers, { 'x-asis-ticket': j.ticket }) } return f0(u, o) };
           let res = null, err = null;
           try { res = await Promise.race([STOCKPUB.crearAsis(j.crear), new Promise((_, no) => setTimeout(() => no(new Error('tardó demasiado')), 5 * 60e3))]) } catch (e) { err = e } finally { window.fetch = f0 }
-          try { await fetch('/api/asistente/resultado', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket: j.ticket, ok: !!res, id: res && res.id, error: err && err.message }) }) } catch (e) { }
+          try { await fetch('/api/asistente/resultado', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket: j.ticket, ok: !!res, id: res && res.id, listado: res ? res.listado : undefined, error: err && err.message }) }) } catch (e) { }
           if (err) throw err;
-          p.estado = 'hecha'; p.msg = 'Creada ' + res.id + ' (' + res.fotos + ' fotos)'; p.link = 'https://articulo.mercadolibre.com.ar/' + res.id.replace(/^MLA/, 'MLA-');
+          p.estado = 'hecha'; p.msg = 'Creada ' + res.id + ' (' + res.fotos + ' fotos)' + (res.listado ? ' · agregada a LISTADOS_TODOS' : ' · ⚠️ NO se pudo agregar a LISTADOS_TODOS: avisale al admin'); p.link = 'https://articulo.mercadolibre.com.ar/' + res.id.replace(/^MLA/, 'MLA-');
         } else if (j.ok) { p.estado = 'hecha'; p.msg = j.mensaje } else throw new Error(j.mensaje || 'no se pudo');
       } catch (e) { p.estado = 'pendiente'; p.msg = 'No se pudo: ' + e.message }
       guardar(); pintar() };

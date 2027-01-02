@@ -256,25 +256,39 @@ window.STOCKPUB = (() => {
     if ((it.variations || []).length) throw new Error('la publicación modelo tiene variantes');
     let desc = ''; try { desc = (await ml(j.plantilla.cu, '/items/' + it.id + '/description')).plain_text || '' } catch (e) { }
     const ca = await ml(j.cu, '/categories/' + it.category_id + '/attributes'); const attrs = armarAttrs(it, ca, j.cod);
+    if (j.juego) {   // juego: lado "Ambos lados" y SKU con los dos códigos (el paquete es uno solo: las medidas no se duplican)
+      for (const aid of ['SIDE_POSITION', 'SIDE']) { const def = ca.find(a => a.id === aid); if (!def) continue; const v = (def.values || []).find(v => /ambos/i.test(v.name)); const k = attrs.findIndex(a => a.id === aid); const nv = v ? { id: aid, value_id: v.id } : { id: aid, value_name: 'Ambos lados' }; if (k >= 0) attrs[k] = nv; else attrs.push(nv) }
+      const k = attrs.findIndex(a => a.id === 'SELLER_SKU'); if (k >= 0) attrs.splice(k, 1); if (ca.some(a => a.id === 'SELLER_SKU')) attrs.push({ id: 'SELLER_SKU', value_name: j.juego.izq + '+' + j.juego.der }) }
     const tit = String(j.titulo || it.title || it.family_name || '').replace(/(?<!\d)\.|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
-    const cur = (it.pictures || []).slice(0, 10).map(p => p.id); const web = await fotosWeb(j.cod.split(/[_+ ]/)[0]);
-    const pics = []; const f0 = web[0] || (await limpiasML(cur))[0];
-    if (f0) { try { pics.push({ source: await placaDatos(j.cu, tit, f0) }) } catch (e) { } }
-    try { const l = await placaLado(j.cu, tit); if (l) pics.push({ source: l }) } catch (e) { }
-    pics.push(...(await fotosProducto(web, cur, 0)).slice(0, 9 - pics.length)); pics.push(...PLACAS(j.cu).map(source => ({ source })));
+    const cur = (it.pictures || []).slice(0, 10).map(p => p.id); const pics = [];
+    if (j.juego) {   // portada con los DOS lados (en delanteras el izquierdo va a la derecha de la foto) y después fotos de UN SOLO lado
+      const wi = await fotosWeb(j.juego.izq), wd = await fotosWeb(j.juego.der);
+      if (!wi[0] || !wd[0]) throw new Error('faltan fotos de ' + (!wi[0] ? j.juego.izq : j.juego.der) + ' en el catálogo para armar la portada del juego');
+      const d = Object.assign(await datosTitulo(tit), { cuenta: j.cu, delantero: j.delantero !== false });
+      pics.push({ source: await FOTOSML.subir(await FOTOSML.info(wi[0], wd[0], d), 'JGA_' + j.cu + '_' + String(j.juego.izq).replace(/[^A-Za-z0-9]/g, '')) });
+      try { const l = await placaLado(j.cu, tit); if (l) pics.push({ source: l }) } catch (e) { }
+      pics.push(...(await fotosProducto(wi, [], 0)).slice(0, 9 - pics.length));
+    } else {
+      const web = await fotosWeb(j.cod.split(/[_+ ]/)[0]); const f0 = web[0] || (await limpiasML(cur))[0];
+      if (f0) { try { pics.push({ source: await placaDatos(j.cu, tit, f0) }) } catch (e) { } }
+      try { const l = await placaLado(j.cu, tit); if (l) pics.push({ source: l }) } catch (e) { }
+      pics.push(...(await fotosProducto(web, cur, 0)).slice(0, 9 - pics.length));
+    }
+    pics.push(...PLACAS(j.cu).map(source => ({ source })));
     const item = { family_name: tit, category_id: it.category_id, price: j.precio, currency_id: 'ARS', available_quantity: Math.max(1, j.q || 1), buying_mode: 'buy_it_now', condition: 'new',
       listing_type_id: j.tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: pics.map(p => p.source && p.source.startsWith('/') ? { source: location.origin + p.source } : p), attributes: attrs,
       sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
       shipping: { mode: 'me2', local_pick_up: j.cu !== 'ANTO', free_shipping: true } };
     if (j.tipo === 'CF') item.tags = ['pcj-co-funded'];
+    if (j.descripcion) desc = j.descripcion;   // descripción con el formato de la cuenta (la arma el servidor)
     let c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: desc, aplicar: true });
     if (!(c.id || (c.item && c.item.id)) && /Borr. o modific/i.test(String(c.error || ''))) c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: limpiarDesc(desc), aplicar: true });
     if (!(c.id || (c.item && c.item.id)) && /"Modelo"/.test(String(c.error || '')) && !item.attributes.some(a => a.id === 'MODEL')) { item.attributes.push({ id: 'MODEL', value_name: j.cod }); c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: limpiarDesc(desc), aplicar: true }) }
     if (!(c.id || (c.item && c.item.id)) && /universal/i.test(String(c.error || ''))) { item.attributes = item.attributes.filter(a => a.id !== 'GTIN' && a.id !== 'EMPTY_GTIN_REASON'); item.attributes.push({ id: 'EMPTY_GTIN_REASON', value_id: '17055160' }); c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: limpiarDesc(desc), aplicar: true }) }
     const id = c.id || (c.item && c.item.id); if (!id) throw new Error(String(c.error || 'Mercado Libre no la aceptó').slice(0, 300));
     try { await post('/api/compat/copiar', { items: [{ a: id, de: [it.id] }], aplicar: true }) } catch (e) { }
-    try { await post('/api/listado/agregar', { hoja: j.cu, filas: [[id, 'not_available', 'No', 'MERCADO ENVIO', tit, tit, ...(j.filas || [])]] }) } catch (e) { }
-    return { id, titulo: tit, fotos: item.pictures.length };
+    let listado = false; for (let k = 0; k < 3 && !listado; k++) { try { const r = await post('/api/listado/agregar', { hoja: j.cu, filas: [[id, 'not_available', 'No', 'MERCADO ENVIO', tit, tit, ...(j.filas || [])]] }); listado = !!(r && r.ok) } catch (e) { } if (!listado) await new Promise(r => setTimeout(r, 3000)) }
+    return { id, titulo: tit, fotos: item.pictures.length, listado };
   }
   async function completarUna(id, x) {
     const it = await ml(x.cu, '/items/' + id); if (!it || !it.id) { C.err.push([id, 'no leo']); return } if (it.status === 'closed') { C.err.push([id, 'cerrada']); return }
