@@ -18636,7 +18636,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     if (item.catalog_listing) return { e: 'catálogo' };
     const U = u => u.replace(/^~/, plan.sb);
     const prod = (x[1] || []).map(U), placa = x[2] ? `${plan.sb}ml/placas2/${hoja}__${x[2]}.jpg` : null;
-    const fin = ['ubicacion', 'vendemos', 'logo'].map(n => `${plan.sb}ml/placas2/${hoja}__${n}.jpg`);
+    const fin = ['vendemos', 'logo'].map(n => `${plan.sb}ml/placas2/${hoja}__${n}.jpg`);
     const ex = (item.pictures || []).map(p => p.id);
     let P, conserva = 0;
     const exP = ex.filter(id => !gen.has(String(id)));

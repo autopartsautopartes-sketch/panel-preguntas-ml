@@ -47,7 +47,7 @@ window.STOCKPUB = (() => {
     for (const [, gx, gy] of cel) { if (out.length && Math.abs(out[0][3] - gx) + Math.abs(out[0][4] - gy) < 2) continue; const cx = bx + (gx + .5) / N * bw, cy = by + (gy + .5) / N * bh;
       out.push([Math.max(0, cx - lado / 2), Math.max(0, cy - lado / 2), lado, gx, gy]); if (out.length === 2) break }
     while (out.length < 2) out.push([bx, by, lado]); return out }
-  const PLACAS = cu => ['ubicacion', 'vendemos', 'logo'].map(n => 'https://yeqzkqcoahrhpcmoyzwr.supabase.co/storage/v1/object/public/publico/ml/placas2/' + cu + '__' + n + '.jpg');
+  const PLACAS = cu => ['vendemos', 'logo'].map(n => 'https://yeqzkqcoahrhpcmoyzwr.supabase.co/storage/v1/object/public/publico/ml/placas2/' + cu + '__' + n + '.jpg');
   const cacheLimp = new Map();
   // huellas de las placas de TODAS las cuentas (ubicación, vendemos, logo): una foto de la publicación que se parece a una placa no es del producto
   function huella(img) { const c = document.createElement('canvas'); c.width = 17; c.height = 16; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 17, 16);
