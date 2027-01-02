@@ -51,7 +51,7 @@ module.exports = function montarMarcas(ctx) {
       const d = await api('/api/items/eliminar', { ids: [id], confirmar: true }); const de = ((d && d.resultados) || [])[0] || {}; delete J.enCurso[i];
       return { cu, id, res: 'republicada', nuevo: enc.nuevo, titulo: enc.titulo, vieja: de.estado || 'no se pudo eliminar', listado: lt && lt.cambiadas ? 'ok' : 'NO' } }
     if (!rx.test(it.title || '') && !rx.test(it.family_name || '')) { await api('/api/listado/cambiar-id', { hoja: cu, cambios: [{ viejo: id, nuevo: id, tc: it.title }] }); return { cu, id, res: 'ya estaba bien', titulo: it.title } }
-    const nt = nuevoTitulo(viejoT, marcas); if (!nt) return { cu, id, res: 'saltada', motivo: 'no entra "Adaptable A" en 60 letras: ' + viejoT };
+    const nt = (x.forzado && x.forzado.length <= 60 && !rx.test(x.forzado)) ? x.forzado : nuevoTitulo(viejoT, marcas); if (!nt) return { cu, id, res: 'saltada', motivo: 'no entra "Adaptable A" en 60 letras: ' + viejoT };
     let desc = ''; try { desc = (await ml(cu, '/items/' + id + '/description')).plain_text || '' } catch (e) { }
     const desc2 = rx.test(desc) ? sinMarca(desc, marcas) : '';
     // 1) intentar cambiar el título en la misma publicación
@@ -116,9 +116,30 @@ module.exports = function montarMarcas(ctx) {
     const q = new URL(req.url, 'http://x').searchParams;
     sendJSON(res, 200, { estado: J.corriendo, total: J.lista.length, hechas: R.length, resultado: cuenta, inicio: J.inicio, fin: J.fin, detalle: q.get('detalle') ? R.filter(r => (!q.get('solo') || r.res === q.get('solo')) && (!q.get('pendientes') || r.res !== 'republicada' || (r.vieja !== 'eliminada' || r.listado !== 'ok'))).slice(0, 3000) : undefined });
   });
+  // títulos cortos con IA para las que no entran en 60 letras (con el modelo de título de su cuenta)
+  const MODELO = { MARA: 'años todos seguidos en rango corto (2014 2015 2016) o "2013 2014 Al 2023"', EXPRESS: 'años cortos con barra (14/16)', MARCOS: '"2014 Al 2016"', DARIO: 'detalle antes de los años y años con barra (2014/2016)', ANTO: 'años con guion (2014-2016)', JORGE: '"2014 A 2016"' };
+  async function tituloIA(t, cu) {
+    const key = process.env.ANTHROPIC_API_KEY; if (!key) throw new Error('falta ANTHROPIC_API_KEY');
+    const prompt = `Reescribí este título de Mercado Libre de repuestos para que tenga COMO MÁXIMO 60 caracteres.\nReglas: sacá la marca ${J.marcas.join('/')} y poné "Adaptable A" delante del modelo (sin la marca); el nombre del producto tiene que quedar EXACTAMENTE igual (no cambies ni abrevies la palabra del producto, p. ej. "Maquina Levanta Cristal" queda así); mantené el lado (podés abreviar Izquierdo→Izq, Derecho→Der, Delantero→Del, Trasero→Tras) y el rango de años (nunca un solo año; modelo de años de la cuenta ${cu}: ${MODELO[cu] || 'rango'}); podés sacar palabras de relleno (Nuevo, Importado, Original, Calidad, paréntesis) y detalles menores. Sin comillas ni explicación: devolvé solo el título.\nTítulo: ${t}`;
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 100, messages: [{ role: 'user', content: prompt }] }) });
+    const j = await r.json(); const out = String(((j.content || [])[0] || {}).text || '').replace(/["\n]/g, ' ').replace(/\s+/g, ' ').trim();
+    return out;
+  }
+  route('POST', '/api/marcas/titulos-largos', async (req, res) => {
+    if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (!J) return sendJSON(res, 404, { error: 'no hay tarea' });
+    if (J.corriendo === 'si' && J._vivo) return sendJSON(res, 409, { error: 'ya está corriendo' });
+    const b = await parseBody(req).catch(() => ({})); const rx = RX(J.marcas); const out = [];
+    const L = Object.entries(J.hechos).filter(([k, r]) => r.res === 'saltada' && /60 letras/.test(r.motivo || ''));
+    for (const [k, r] of L) { const viejo = String(r.motivo).replace(/^.*60 letras: /, ''); let t = ''; try { t = await tituloIA(viejo, J.lista[k].cu) } catch (e) { }
+      const ok = t && t.length <= 60 && !rx.test(t) && /adaptable a/i.test(t); out.push({ id: r.id, cu: r.cu, viejo, nuevo: t, ok });
+      if (ok && !b.probar) { J.lista[k].forzado = t; delete J.hechos[k] } }
+    if (!b.probar) { J.parar = false; guardar(); correr().catch(e => console.error('[MARCAS]', e.message)) }
+    sendJSON(res, 200, { total: L.length, listos: out.filter(x => x.ok).length, ejemplos: out.slice(0, 12), malos: out.filter(x => !x.ok).slice(0, 20) });
+  });
   route('POST', '/api/marcas/reintentar', async (req, res) => {   // vuelve a pasar las que quedaron por título largo o error
     if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (!J) return sendJSON(res, 404, { error: 'no hay tarea' });
-    let n = 0; for (const [k, r] of Object.entries(J.hechos)) if (r.res === 'error' || (r.res === 'saltada' && /60 letras/.test(r.motivo || ''))) { delete J.hechos[k]; n++ }
+    const b = await parseBody(req).catch(() => ({})); let n = 0;
+    for (const [k, r] of Object.entries(J.hechos)) if (r.res === 'error' || (r.res === 'saltada' && /60 letras/.test(r.motivo || '')) || (b.revision && r.res === 'saltada' && /under_review/.test(r.motivo || ''))) { delete J.hechos[k]; n++ }
     J.parar = false; guardar(); if (!(J.corriendo === 'si' && J._vivo)) correr().catch(e => console.error('[MARCAS]', e.message)); sendJSON(res, 200, { ok: true, vuelven: n });
   });
   route('POST', '/api/marcas/detener', async (req, res) => { if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (J) { J.parar = true; guardar() } sendJSON(res, 200, { ok: true }) });
