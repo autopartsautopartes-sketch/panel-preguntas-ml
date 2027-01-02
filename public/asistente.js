@@ -66,7 +66,7 @@ window.ASISTENTE = (function () {
     c.innerHTML = `<p style="font-size:13px;color:#475569">${esc(cat)}</p>` + ((j.registro || []).map(e => `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin:8px 0;font-size:13px"><div style="color:#64748b">${new Date(e.t).toLocaleString('es-AR')} · <b>${esc(e.u || '')}</b> (${esc(e.rol || '')}) · ${esc((e.herramientas || []).join(', '))}</div>${e.accion ? `<div style="margin:4px 0;color:${e.ok ? '#15803d' : e.estado === 'cancelada' ? '#64748b' : '#b91c1c'}"><b>ACCIÓN ${esc(e.accion)}</b> · ${esc(e.estado || (e.ok ? 'hecha' : 'falló'))}</div><div style="white-space:pre-line">${esc(e.r || '')}</div>${e.resultado ? `<div><b>Resultado:</b> ${esc(e.resultado)}</div>` : ''}` : `<div style="margin:4px 0"><b>P:</b> ${esc(e.q)}</div><div><b>R:</b> ${fmt(e.r || '')}</div>`}</div>`).join('') || '<p style="color:#94a3b8">Sin consultas todavía.</p>');
   }
   // ---------- chat flotante (como el de Mercado Libre): disponible en todo el panel ----------
-  let FL = null, NOMBRE = '';
+  let FL = null, NOMBRE = '', PREG = null;
   async function flotante(rol, nombre) {
     ROL = rol || ROL; NOMBRE = nombre || NOMBRE; if (FL) return; FL = 'cargando';
     let AC = null; try { AC = await (await fetch('/api/asistente/acceso')).json() } catch (e) { }
@@ -126,12 +126,13 @@ window.ASISTENTE = (function () {
       } catch (e) { p.estado = 'pendiente'; p.msg = 'No se pudo: ' + e.message }
       guardar(); pintar() };
     const abrirW = () => { w.classList.add('abierto'); fab.style.display = 'none'; pintar(); setTimeout(() => q.focus(), 50) };
+    PREG = t => { abrirW(); q.value = t; enviar() };
     fab.onclick = abrirW; w.querySelector('#as-fl-x').onclick = () => { w.classList.remove('abierto'); fab.style.display = '' };
     w.querySelector('#as-fl-new').onclick = () => { HIST = []; guardar(); pintar() };
     const man = w.querySelector('#as-fl-man'); if (man) man.onclick = () => { if (typeof showSection === 'function') showSection('asistente') };
     w.querySelector('#as-fl-env').onclick = enviar; q.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar() } };
     q.oninput = () => { q.style.height = 'auto'; q.style.height = Math.min(110, q.scrollHeight) + 'px' };
   }
-  return { abrir, flotante };
+  return { abrir, flotante, preguntar: t => { if (PREG) PREG(t); else alert('El asistente no está disponible para tu usuario') } };
 })();
 if (window.__asUser) window.ASISTENTE.flotante(window.__asUser.role, window.__asUser.username);

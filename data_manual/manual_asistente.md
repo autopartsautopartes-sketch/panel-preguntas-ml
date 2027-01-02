@@ -172,6 +172,18 @@ Todas llevan la misma información (lado, posición, características con el OEM
 - "¿Tenés el otro lado / el juego?": buscar en LISTADOS si está publicado en la misma cuenta y pasar el link.
 - Reclamos, devoluciones, garantías, cancelaciones o enojos: nunca responde el bot; van al admin.
 
+### Para no tener infracciones en Mercado Libre
+- Nunca teléfonos, WhatsApp, mails, redes sociales, páginas web ni nombres de locales.
+- Links: solo de publicaciones de **la misma cuenta**. Nunca links externos ni de otras cuentas nuestras.
+- Nunca invitar a comprar o pagar por fuera de Mercado Libre, ni ofrecer descuentos por hacerlo.
+- Nunca mencionar a otros vendedores ni a nuestras otras cuentas.
+- Nunca dirección ni horario para retirar (se acuerda después de la compra).
+- Nada de lenguaje ofensivo ni promesas que no figuran en la publicación (plazos exactos, garantías).
+- El panel controla cada sugerencia del bot: si trae un link de otra cuenta o datos de contacto, la descarta.
+
+### Cada cuenta respeta sus publicaciones
+- Cada cuenta ofrece solo sus propias publicaciones. Si el comprador pide el otro lado (o el juego) y no está publicado en esa cuenta, **se crea en esa cuenta** (el bot muestra el botón "➕ Crear el … en …", que lo prepara con el asistente para confirmar) y después se le pasa el link.
+
 ## 10. Permisos
 
 - **Admin**: ve y edita este manual, la configuración del bot y su registro. Tiene además una parte aparte, solo para él, con la fórmula de precios y los márgenes (el asistente la usa únicamente cuando pregunta el admin).

@@ -27,18 +27,19 @@ module.exports = function montarBot(ctx) {
     let desc = ''; try { desc = String(((await mlGet('https://api.mercadolibre.com/items/' + q.item_id + '/description', tk)) || {}).plain_text || '') } catch (e) { }
     let previas = []; try { const r = await mlGet('https://api.mercadolibre.com/questions/search?item=' + q.item_id + '&from=' + ((q.from || {}).id || '') + '&api_version=4', tk); previas = (r.questions || []).filter(x => String(x.id) !== String(qid)).slice(0, 5).map(x => ({ pregunta: x.text, respuesta: x.answer && x.answer.text })) } catch (e) { }
     const fila = (await A().listados()).find(x => x.id === it.id); const codigo = fila ? fila.c[0] : null;
-    let producto = null, stock = null, otroLado = null, juego = null;
+    let producto = null, stock = null, otroLado = null, juego = null, faltaOtro = null;
     if (codigo) {
       const partes = String(codigo).split('+').map(x => x.trim().replace(/_[A-Za-z]+\s*x\s*\d+$/, ''));
       const ps = []; for (const c of partes) { const p = await A().prodDe(c); if (p) ps.push(A().fichaProducto(p, false)) } producto = ps.length ? ps : null;
       try { stock = await Promise.all(partes.map(c => A().ejecutar('stock', { codigo: c }))) } catch (e) { }
-      if (partes.length === 1 && cu) { try { otroLado = await A().linkOtroLado(cu, partes[0]) } catch (e) { } }
+      if (partes.length === 1 && cu) { try { otroLado = await A().linkOtroLado(cu, partes[0]) } catch (e) { }
+        if (!otroLado) { const m = String(partes[0]).trim().match(/^(.*?)(T?)([ID])$/i); if (m) { const oc = m[1] + m[2] + (m[3].toUpperCase() === 'I' ? 'D' : 'I'); if (await A().prodDe(oc)) faltaOtro = { cuenta: cu, codigo: oc, lado: m[3].toUpperCase() === 'I' ? 'derecho (acompañante)' : 'izquierdo (conductor)' } } } }
     }
     const attrs = (it.attributes || []).filter(a => a.value_name && !/^(SELLER_SKU|GTIN|EMPTY_GTIN_REASON|SELLER_PACKAGE_)/.test(a.id)).slice(0, 30).map(a => a.name + ': ' + a.value_name);
     return {
       cuenta: cu === 'DARIO' ? 'RUIZ' : cu, pregunta: q.text, estado_pregunta: q.status,
       publicacion: { id: it.id, titulo: it.title, precio: it.price, estado: it.status, stock_publicado: it.available_quantity, vendidas: it.sold_quantity, tipo: it.listing_type_id === 'gold_pro' ? 'Premium (cuotas)' : 'Clásica', envio: { modo: (it.shipping || {}).mode, gratis: !!(it.shipping || {}).free_shipping, retiro: !!(it.shipping || {}).local_pick_up }, atributos: attrs, descripcion: desc.split('---------')[0].slice(0, 2500), link: it.permalink },
-      producto_catalogo: producto, stock, publicacion_otro_lado_misma_cuenta: otroLado, preguntas_anteriores_del_comprador: previas,
+      producto_catalogo: producto, stock, publicacion_otro_lado_misma_cuenta: otroLado, otro_lado_no_publicado_en_esta_cuenta: faltaOtro ? faltaOtro.lado : undefined, _faltaOtro: faltaOtro, preguntas_anteriores_del_comprador: previas,
       respuesta_real,
     };
   }
@@ -52,7 +53,9 @@ REGLAS:
 - Stock: si la publicación está activa con stock publicado y el proveedor o la sucursal tienen stock, decí que sí hay. Si nadie tiene stock, NO respondas.
 - Envío: enviamos a todo el país; el costo lo calcula Mercado Libre con el código postal en la publicación. Para retirar hay que acordar antes: nunca des dirección ni horario.
 - Factura: hacemos factura A y B.
-- Nunca des costos, márgenes, nombres de proveedores ni códigos de proveedor. Nunca pidas fotos (no pueden mandarlas). Nunca datos de contacto ni links externos.
+- Nunca des costos, márgenes, nombres de proveedores ni códigos de proveedor. Nunca pidas fotos (no pueden mandarlas).
+- REGLAS DE MERCADO LIBRE (para no tener infracciones): nunca teléfonos, WhatsApp, mails, redes sociales, páginas web ni nombres de locales; nunca links que no sean de publicaciones de ESTA MISMA cuenta; nunca invitar a comprar o pagar por fuera de Mercado Libre, ni ofrecer descuento por hacerlo; nunca mencionar a otros vendedores ni a otras cuentas nuestras; nunca dar dirección ni horario para retirar; nada de lenguaje ofensivo ni promesas que no podamos cumplir (plazos de entrega exactos, garantías que no figuran).
+- Cada cuenta es independiente: solo se ofrecen publicaciones de la misma cuenta. Si el comprador pide el otro lado y no está publicado en esta cuenta, NO respondas (motivo: "falta publicar el otro lado en esta cuenta").
 - Reclamos, devoluciones, garantías, cancelaciones, enojos, insultos o negociación de precio: NO respondas (queda para el admin).
 - Hyundai, Kia e Iveco: no nombres la marca, decí el modelo.
 Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "compatibilidad|stock|lado|envio|factura|medidas|precio|otro|reclamo", "confianza": "alta|media|baja", "respuesta": "texto o vacío", "motivo": "si no respondés, por qué (máximo 15 palabras)"}`;
@@ -66,14 +69,19 @@ Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "c
     let o = null;
     for (let intento = 0; intento < 2 && !o; intento++) {
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 1200, system, messages: [{ role: 'user', content: 'DATOS:\n' + JSON.stringify(Object.assign({}, d, { respuesta_real: undefined })).slice(0, 24000) + '\n\nPREGUNTA DEL COMPRADOR: ' + d.pregunta }] }) });
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 1200, system, messages: [{ role: 'user', content: 'DATOS:\n' + JSON.stringify(Object.assign({}, d, { respuesta_real: undefined, _faltaOtro: undefined })).slice(0, 24000) + '\n\nPREGUNTA DEL COMPRADOR: ' + d.pregunta }] }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('IA ' + r.status + ': ' + ((j.error && j.error.message) || '').slice(0, 150));
     const txt = (j.content || []).filter(x => x.type === 'text').map(x => x.text).join('').trim();
     try { o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)) } catch (e) { }
     }
     if (!o) o = { responder: false, motivo: 'la IA no devolvió una respuesta clara', tipo: 'otro' };
     if (o.tipo === 'reclamo') o.responder = false;
-    const out = { at: Date.now(), responder: !!o.responder && !!String(o.respuesta || '').trim(), tipo: o.tipo || 'otro', confianza: o.confianza || 'baja', respuesta: String(o.respuesta || '').trim().slice(0, 2000), motivo: String(o.motivo || '').slice(0, 200), pregunta: d.pregunta, item: d.publicacion.id, cuenta: d.cuenta };
+    if (o.responder) { const t = String(o.respuesta || ''); const mias = new Set(((await A().listados()).filter(x => A().alias(x.cuenta) === (d.cuenta === 'RUIZ' ? 'DARIO' : d.cuenta))).map(x => x.id));
+      const urls = t.match(/https?:\/\/\S+|www\.\S+/gi) || []; let malo = null;
+      for (const u of urls) { const m = u.match(/mercadolibre\.com\.ar\/(MLA)-?(\d+)/i); if (!m || !(mias.has('MLA' + m[2]) || ('MLA' + m[2]) === d.publicacion.id)) { malo = 'tenía un link que no es de esta cuenta'; break } }
+      if (!malo && /(\b\d{10,}\b|\b(?:15|11|0\d{2,4})[\s-]\d{3,4}[\s-]\d{4}\b|@|whats|wsp|wpp|instagram|facebook|\.com(?!\.ar\/MLA)|tel[eé]fono|celular)/i.test(t.replace(/https?:\/\/\S+/g, ''))) malo = 'tenía datos de contacto';
+      if (malo) { o.responder = false; o.motivo = 'Se descartó la sugerencia porque ' + malo + ' (Mercado Libre lo sanciona)' } }
+    const out = { at: Date.now(), responder: !!o.responder && !!String(o.respuesta || '').trim(), tipo: o.tipo || 'otro', confianza: o.confianza || 'baja', respuesta: String(o.respuesta || '').trim().slice(0, 2000), motivo: String(o.motivo || '').slice(0, 200), pregunta: d.pregunta, item: d.publicacion.id, cuenta: d.cuenta, crear: d._faltaOtro || undefined };
     if (prueba) return Object.assign(out, { prueba: true, respuesta_real: d.respuesta_real });
     SUG[k] = out; guardar(); log({ accion: 'sugerida', q: k, ...out }); return out;
   }

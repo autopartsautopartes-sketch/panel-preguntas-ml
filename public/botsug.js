@@ -10,13 +10,14 @@ window.BOTSUG = (() => {
     const q = el.dataset.qid, s = C[q];
     if (!s) { el.innerHTML = '<div class="bs-box bs-gris">🤖 Pensando una respuesta…</div>'; return }
     if (s.error) { el.innerHTML = `<div class="bs-box bs-gris">🤖 No pude armar la sugerencia (${esc(s.error)}) <button class="bs-re">↻ Reintentar</button></div>`; }
-    else if (!s.responder) { el.innerHTML = `<div class="bs-box bs-gris">🤖 El bot no la responde: ${esc(s.motivo || 'falta información')}. Respondela vos. <button class="bs-re" title="Volver a pensarla">↻</button></div>`; }
+    else if (!s.responder) { el.innerHTML = `<div class="bs-box bs-gris">🤖 El bot no la responde: ${esc(s.motivo || 'falta información')}. ${s.crear ? '' : 'Respondela vos.'} ${s.crear ? `<button class="bs-crear">➕ Crear el ${esc(s.crear.lado)} en ${esc(s.crear.cuenta === 'DARIO' ? 'RUIZ' : s.crear.cuenta)}</button>` : ''} <button class="bs-re" title="Volver a pensarla (por ejemplo después de crear el otro lado)">↻</button></div>`; }
     else el.innerHTML = `<div class="bs-box"><div class="bs-t">🤖 Respuesta sugerida <span>${esc(TIPO[s.tipo] || s.tipo)} · confianza ${esc(s.confianza)}</span></div>
       <div class="bs-r">${esc(s.respuesta)}</div>
       <div class="bs-b"><button class="bs-env">✓ Enviar así</button><button class="bs-usar">✏️ Usar y editar</button><button class="bs-re" title="Pensar otra respuesta">↻</button></div></div>`;
     const ta = () => document.getElementById('reply-' + q), acc = el.dataset.account;
     const bu = el.querySelector('.bs-usar'); if (bu) bu.onclick = () => { const t = ta(); if (!t) return; t.value = s.respuesta; t.dataset.bot = s.respuesta; t.focus() };
     const be = el.querySelector('.bs-env'); if (be) be.onclick = async () => { const t = ta(); if (!t) return; be.disabled = true; be.textContent = 'Enviando…'; t.value = s.respuesta; t.dataset.bot = s.respuesta; await window.answerQuestion(q, acc) };
+    const bc = el.querySelector('.bs-crear'); if (bc) bc.onclick = () => { const c = s.crear; window.ASISTENTE && ASISTENTE.preguntar('Creá en ' + (c.cuenta === 'DARIO' ? 'RUIZ' : c.cuenta) + ' la publicación del código ' + c.codigo + ' (es el lado ' + c.lado + ' que pidió un comprador en la ' + s.item + '), tipo Clásica, stock 1. Armá el título con el modelo de la cuenta.') };
     el.querySelectorAll('.bs-re').forEach(b => b.onclick = () => { delete C[q]; pintar(el); pedir(el, true) });
   }
   function pedir(el, regenerar) { cola.push([el, regenerar]); correr() }
