@@ -134,7 +134,7 @@ window.STOCKPUB = (() => {
     const pics = (it.pictures || []).slice(0, 10).map(p => p.id);
     { const pr0 = Math.round(U / den(t.cu, false) * (M[t.cu] || 1)); let cost = null;
       try { const j = await post('/api/costos/codigos', { codigos: [t.cod] }); const L = (j.costos || {})[t.cod] || []; const e = L.find(x => x.p === t.p) || L.sort((a, b) => a.cost - b.cost)[0]; cost = e ? e.cost : null } catch (e) { }
-      const esp = cost ? (cost * 1.21 + 10890 + (cost < 33000 ? 3320 : 0)) / den(t.cu, false) : null;
+      const esp = cost ? (cost + 10890 + (cost < 33000 ? 3320 : 0)) / den(t.cu, false) : null;
       if ((esp && (pr0 > esp * 2.5 || pr0 < esp * .4)) || (!esp && pr0 > 1500000)) { E.saltadas.push([t.cu, t.cod, 'precio raro en la plantilla: $' + pr0 + (esp ? ' (esperado ~$' + Math.round(esp) + ')' : ' sin costo')]); return } }
     for (let i = 0; i < t.n; i++) {
       if (E.parar) return; const tipo = ['C', 'CF', 'PR'][(i + (t.k0 || 0)) % 3]; const prem = tipo === 'CF';
@@ -159,6 +159,28 @@ window.STOCKPUB = (() => {
     }
   }
   let LISTA = '';
+  // Corrige publicaciones de stock ya creadas: portada nueva + fotos limpias del producto + las 3 placas de SU cuenta; precio desde el costo si quedó raro
+  const A = { hechos: 0, total: 0, ok: [], err: [], sinfoto: [], corriendo: false };
+  async function costoDe(cod, prov) { try { const j = await post('/api/costos/codigos', { codigos: [cod] }); const L = (j.costos || {})[cod] || []; const e = L.find(x => x.p === prov) || L.sort((a, b) => a.cost - b.cost)[0]; return e ? e.cost : null } catch (e) { return null } }
+  async function arreglarUna(x, TT) {
+    const t = TT.get(x.cu + '|' + x.cod); if (!t) { A.err.push([x.id, 'sin tarea']); return }
+    const it = await ml(x.cu, '/items/' + x.id); if (!it || !it.id) { A.err.push([x.id, 'no leo la publicación']); return }
+    const P = await plantilla(t); const tp = P ? (P.it.pictures || []).slice(0, 10).map(p => p.id) : [];
+    const pics = tp.length ? tp : ['x'].concat((it.pictures || []).slice(1).map(p => p.id));
+    const i = Math.abs([...x.id].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)) % 4;
+    let main; try { main = await portada(pics, i, it.family_name || it.title, t.raw) } catch (e) { A.sinfoto.push([x.cu, x.cod, x.id]); return }
+    const limp = await limpiasML(pics); const rot = limp.length ? limp.slice(i % limp.length).concat(limp.slice(0, i % limp.length)) : [];
+    const body = { pictures: [{ source: main }, ...rot.slice(0, 6).map(id => ({ id })), ...PLACAS(x.cu).map(source => ({ source }))] };
+    if (it.price > 1500000) { const cost = await costoDe(t.cod, t.p); if (!cost) { A.err.push([x.id, 'precio raro y sin costo']); }
+      else { const U = cost + 10890 + (cost < 33000 ? 3320 : 0); const cf = (it.tags || []).includes('pcj-co-funded'); body.price = it.listing_type_id === 'gold_pro' ? await precioPro(U, x.cu, it.category_id) : Math.round(U / den(x.cu, cf) * (M[x.cu] || 1)) } }
+    const j = await post('/api/pub/item/put', { id: x.id, confirmar: true, body }); if (j.ok) A.ok.push([x.id, body.price || '']); else A.err.push([x.id, String(j.error || JSON.stringify(j)).slice(0, 200)]);
+  }
+  async function arreglar(items, lista) {
+    A.corriendo = true; A.total = items.length; const TT = new Map((await (await fetch('/api/atributos/archivo?n=' + (lista || 'tareas_stock2'))).json()).map(t => [t.cu + '|' + t.cod, t]));
+    try { for (const t of await (await fetch('/api/atributos/archivo?n=tareas_stock')).json()) if (!TT.has(t.cu + '|' + t.cod)) TT.set(t.cu + '|' + t.cod, t) } catch (e) { }
+    const porCu = {}; for (const x of items) (porCu[x.cu] = porCu[x.cu] || []).push(x);
+    await Promise.all(Object.values(porCu).map(async L => { for (const x of L) { if (E.parar) break; try { await arreglarUna(x, TT) } catch (e) { A.err.push([x.id, String(e.message || e).slice(0, 200)]) } A.hechos++ } }));
+    A.corriendo = false }
   async function iniciar(lista, cuentas) {
     LISTA = lista; E.parar = false; E.corriendo = true;
     let hechos = new Set(); try { hechos = new Set(JSON.parse(localStorage.getItem('stockpub_' + LISTA) || '[]').map(x => x.split('|').slice(0, 2).join('|'))) } catch (e) { }
@@ -168,5 +190,5 @@ window.STOCKPUB = (() => {
     await Promise.all(Object.values(porCu).map(async L => { for (const t of L) { if (E.parar) break; try { await una(t) } catch (e) { E.err.push([t.cu, t.cod, String(e.message || e).slice(0, 200)]) } E.hechos++ } }));
     E.corriendo = false;
   }
-  return { E, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
+  return { E, A, arreglar, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
 })();
