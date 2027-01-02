@@ -20053,6 +20053,28 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
   // vuelca datos a un archivo de Drive compartido con la cuenta de servicio (para pasarlos al artefacto)
+  // Auditoría de publicaciones creadas por stock.js (items_creados sin título = modelo UP)
+  let AUD = { vivo: false };
+  route('POST', '/api/stock/auditar', async (req, res) => {
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const b = await parseBody(req); if (AUD.vivo) return sendJSON(res, 200, { ya: true, AUD: { n: AUD.n, hechos: AUD.hechos } });
+    const desde = Number(b.desde || 0), hasta = Number(b.hasta || Date.now());
+    let L = []; try { L = fs.readFileSync(cjP('items_creados.jsonl'), 'utf8').split('\n').filter(Boolean).map(x => { try { return JSON.parse(x) } catch (e) { return null } }).filter(x => x && !x.titulo && x.t >= desde && x.t <= hasta) } catch (e) { }
+    AUD = { vivo: true, n: L.length, hechos: 0, t0: Date.now() }; sendJSON(res, 200, { n: L.length });
+    const por = {}; for (const x of L) (por[x.cuenta] = por[x.cuenta] || []).push(x.id);
+    const out = [];
+    for (const [cu, ids] of Object.entries(por)) { let token; try { token = await getValidToken(cjCuenta(cu)) } catch (e) { continue }
+      for (let i = 0; i < ids.length; i += 20) { const bt = ids.slice(i, i + 20);
+        try { const r = await mlGet(`https://api.mercadolibre.com/items?ids=${bt.join(',')}&attributes=id,status,sub_status,price,family_name,title,pictures,category_id,tags,attributes,listing_type_id,available_quantity`, token);
+          for (const x of r || []) { const it = x.body || {}; const sku = ((it.attributes || []).find(a => a.id === 'SELLER_SKU') || {}).value_name || '';
+            out.push({ id: it.id || bt[0], cu, st: it.status, sub: it.sub_status, pr: it.price, t: it.family_name || it.title, sku, cat: it.category_id, lt: it.listing_type_id, q: it.available_quantity, p0: ((it.pictures || [])[0] || {}).secure_url, np: (it.pictures || []).length, code: x.code }) } } catch (e) { }
+        AUD.hechos += bt.length; await new Promise(z => setTimeout(z, 120)) } }
+    AUD.res = out; AUD.vivo = false; AUD.fin = Date.now();
+    if (b.drive) { try { await SP.driveSubir(b.drive, Buffer.from(JSON.stringify(out))) } catch (e) { AUD.err = e.message } }
+  });
+  route('GET', '/api/stock/auditar', async (req, res) => { const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const r = AUD.res || []; const c = {}; for (const x of r) { const k = x.cu + ' ' + x.st + ' ' + (x.sub || []).join('+'); c[k] = (c[k] || 0) + 1 }
+    sendJSON(res, 200, { vivo: AUD.vivo, n: AUD.n, hechos: AUD.hechos, err: AUD.err, resumen: c }) });
   route('POST', '/api/drive/volcar', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); if (!/^[A-Za-z0-9_-]{20,}$/.test(String(b.id || ''))) return sendJSON(res, 400, { error: 'id' });
