@@ -81,8 +81,8 @@
 - Invitar a consultar antes de comprar.
 - Cierre: factura A y B, envíos a todo el país, ubicación, devoluciones, horario, "para retirar debés acordar previamente".
 
-### Juegos por cuenta
-- MARA: ópticas · EXPRESS: faros traseros y faros delanteros · MARCOS: faros auxiliares · RUIZ: rejillas laterales.
+### Juegos (izquierdo + derecho)
+- Tandas de juegos que se armaron por cuenta: MARA ópticas · EXPRESS faros traseros y delanteros · MARCOS faros auxiliares · RUIZ rejillas laterales. No es exclusivo: se pueden crear juegos de cualquier rubro en cualquier cuenta cuando el admin lo pide.
 
 ## 6. Stock propio y sucursales
 

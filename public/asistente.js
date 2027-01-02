@@ -3,7 +3,9 @@ window.ASISTENTE = (function () {
   let HIST = [];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function fmt(t) {   // texto → html simple con links
-    return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(https?:\/\/[^\s<)]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:#1d4ed8">$1</a>').replace(/\n/g, '<br>');
+    const L = []; let h = esc(t).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, a, u) => { L.push(`<a href="${u}" target="_blank" rel="noopener" style="color:#1d4ed8">${a}</a>`); return '\u0000' + (L.length - 1) + '\u0000' });
+    h = h.replace(/(https?:\/\/[^\s<)]+)/g, '<a href="$1" target="_blank" rel="noopener" style="color:#1d4ed8">$1</a>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^### (.+)$/gm, '<b>$1</b>').replace(/^- /gm, '• ').replace(/\n/g, '<br>');
+    return h.replace(/\u0000(\d+)\u0000/g, (m, i) => L[+i]);
   }
   let ROL = '';
   function esAdmin() { return ROL === 'admin' }
