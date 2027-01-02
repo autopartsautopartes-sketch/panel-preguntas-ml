@@ -72,7 +72,11 @@ window.STOCKPUB = (() => {
     try { const { D, map, ix } = await webCat(); const id = map[K]; const i = id ? ix.get(parseInt(String(id).slice(2), 10)) : null;
       if (i != null) { const L = []; for (const g of D.G[i] || []) for (const x of g) { L.push(urlFoto(x)); if (x[0] === 0) for (let n = 1; n <= 4; n++) L.push('https://s3.amazonaws.com/distribuidoradm/' + x[1] + '-' + n + '.jpg'); if (x[0] === 3) for (let n = 1; n <= 3; n++) L.push('https://www.autopartesotero.com.ar/imagenes/' + encodeURIComponent(x[1]) + '-' + n + '.jpg') }
         for (const u of [...new Set(L)]) { try { await cargar(u); out.push(u) } catch (e) { } if (out.length >= 7) break } } } catch (e) { }
+    if (!out.length) { let L = []; try { FEX = FEX || fetch('/cod_fotos.json').then(r => r.json()); L = (await FEX)[K] || [] } catch (e) { }
+      if (/^\d\d\/\d{3}\/\d{3}$/.test(K)) { const b = K.replace(/\//g, '-'); L = L.concat(['https://s3.amazonaws.com/distribuidoradm/' + b + '.jpg', ...[1, 2, 3, 4].map(n => 'https://s3.amazonaws.com/distribuidoradm/' + b + '-' + n + '.jpg')]) }
+      for (const u of [...new Set(L)]) { try { await cargar(u); out.push(u) } catch (e) { } if (out.length >= 7) break } }
     cacheWeb.set(K, out); return out }
+  let FEX = null;
   const cacheSub = new Map();
   async function subirWeb(u, tag) { if (cacheSub.has(u)) return cacheSub.get(u); const im = await cargar(u); const c = document.createElement('canvas'); c.width = c.height = 1200; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1200, 1200);
     const k = Math.min(1140 / im.width, 1140 / im.height); g.drawImage(im, (1200 - im.width * k) / 2, (1200 - im.height * k) / 2, im.width * k, im.height * k);
