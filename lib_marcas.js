@@ -114,7 +114,7 @@ module.exports = function montarMarcas(ctx) {
     if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (!J) return sendJSON(res, 200, { estado: 'sin correr' });
     const R = Object.values(J.hechos); const cuenta = {}; for (const r of R) cuenta[r.res] = (cuenta[r.res] || 0) + 1;
     const q = new URL(req.url, 'http://x').searchParams;
-    sendJSON(res, 200, { estado: J.corriendo, total: J.lista.length, hechas: R.length, resultado: cuenta, inicio: J.inicio, fin: J.fin, detalle: q.get('detalle') ? R.filter(r => !q.get('solo') || r.res === q.get('solo')).slice(0, 500) : undefined });
+    sendJSON(res, 200, { estado: J.corriendo, total: J.lista.length, hechas: R.length, resultado: cuenta, inicio: J.inicio, fin: J.fin, detalle: q.get('detalle') ? R.filter(r => (!q.get('solo') || r.res === q.get('solo')) && (!q.get('pendientes') || r.res !== 'republicada' || (r.vieja !== 'eliminada' || r.listado !== 'ok'))).slice(0, 3000) : undefined });
   });
   route('POST', '/api/marcas/reintentar', async (req, res) => {   // vuelve a pasar las que quedaron por título largo o error
     if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (!J) return sendJSON(res, 404, { error: 'no hay tarea' });
