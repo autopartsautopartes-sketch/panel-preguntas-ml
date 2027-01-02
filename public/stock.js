@@ -170,9 +170,7 @@ window.STOCKPUB = (() => {
     }
     return null;
   }
-  async function una(t) {
-    const P = await plantilla(t); if (!P) { E.saltadas.push([t.cu, t.cod, 'no hay publicación del código para copiar']); return }
-    const { it, desc, ca } = P; if ((it.variations || []).length) { E.saltadas.push([t.cu, t.cod, 'la plantilla tiene variantes']); return }
+  function armarAttrs(it, ca, cod) {   // atributos válidos de la plantilla + medidas del paquete + IVA/arancel + condición + marca/modelo
     const okA = new Map(ca.map(a => [a.id, a]));
     const attrs = (it.attributes || []).filter(a => okA.has(a.id) && !(okA.get(a.id).tags || {}).read_only && (a.value_id || a.value_name))
       .map(a => { const d = okA.get(a.id), vs = d.values || []; if (a.value_id && vs.some(v => v.id === a.value_id)) return { id: a.id, value_id: a.value_id };
@@ -182,7 +180,12 @@ window.STOCKPUB = (() => {
     if (okA.has('ITEM_CONDITION') && !attrs.some(a => a.id === 'ITEM_CONDITION')) { const v = (okA.get('ITEM_CONDITION').values || []).find(v => /nuevo/i.test(v.name)); if (v) attrs.push({ id: 'ITEM_CONDITION', value_id: v.id }) }
     for (let k = attrs.length - 1; k >= 0; k--) if (!attrs[k].value_id && !/[A-Za-z0-9]/.test(String(attrs[k].value_name || ''))) attrs.splice(k, 1);   // vacíos o solo signos (".")
     { const b = attrs.find(a => a.id === 'BRAND'); if (b && !b.value_id && (/^\d+$/.test(String(b.value_name).trim()) || String(b.value_name).trim().length < 2)) b.value_name = 'Genérica';
-      if (okA.has('MODEL') && ((okA.get('MODEL').tags || {}).required || (okA.get('MODEL').tags || {}).conditional_required) && !attrs.some(a => a.id === 'MODEL')) attrs.push({ id: 'MODEL', value_name: t.cod }) }
+      if (okA.has('MODEL') && ((okA.get('MODEL').tags || {}).required || (okA.get('MODEL').tags || {}).conditional_required) && !attrs.some(a => a.id === 'MODEL')) attrs.push({ id: 'MODEL', value_name: cod }) }
+    return attrs }
+  async function una(t) {
+    const P = await plantilla(t); if (!P) { E.saltadas.push([t.cu, t.cod, 'no hay publicación del código para copiar']); return }
+    const { it, desc, ca } = P; if ((it.variations || []).length) { E.saltadas.push([t.cu, t.cod, 'la plantilla tiene variantes']); return }
+    const attrs = armarAttrs(it, ca, t.cod);
     const Tbase = String(it.title || it.family_name || '').replace(/(?<!\d)\.|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();   // ML no acepta puntos sueltos en el título
     const tits = titulos(Tbase, t.n, t.evitar);
     const P0 = (it.tags || []).includes('pcj-co-funded'); const U = it.price / (M[P.cu] || 1) * den(P.cu, P0);
@@ -245,6 +248,34 @@ window.STOCKPUB = (() => {
   // Completa publicaciones existentes (vencidas recreadas): portada con la infografía de la cuenta, placa de la pieza/lado, fotos de la web, placas de la cuenta y descripción nueva.
   // Si el código ya no existe en ningún proveedor, la pausa y la anota para re-codificar.
   const C = { hechos: 0, total: 0, ok: [], pausadas: [], sinfoto: [], err: [], corriendo: false };
+  // Publicación nueva confirmada desde el ASISTENTE (crear desde un código o copiar a otra cuenta):
+  // copia atributos, descripción y compatibilidades de la plantilla; fotos: portada con la infografía de la cuenta, placa de lado/pieza,
+  // fotos del producto y las 3 placas de la cuenta; el precio ya viene calculado por el servidor con la fórmula.
+  async function crearAsis(j) {
+    const it = await ml(j.plantilla.cu, '/items/' + j.plantilla.id); if (!it || !it.id) throw new Error('no pude leer la publicación modelo ' + j.plantilla.id);
+    if ((it.variations || []).length) throw new Error('la publicación modelo tiene variantes');
+    let desc = ''; try { desc = (await ml(j.plantilla.cu, '/items/' + it.id + '/description')).plain_text || '' } catch (e) { }
+    const ca = await ml(j.cu, '/categories/' + it.category_id + '/attributes'); const attrs = armarAttrs(it, ca, j.cod);
+    const tit = String(j.titulo || it.title || it.family_name || '').replace(/(?<!\d)\.|\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const cur = (it.pictures || []).slice(0, 10).map(p => p.id); const web = await fotosWeb(j.cod.split(/[_+ ]/)[0]);
+    const pics = []; const f0 = web[0] || (await limpiasML(cur))[0];
+    if (f0) { try { pics.push({ source: await placaDatos(j.cu, tit, f0) }) } catch (e) { } }
+    try { const l = await placaLado(j.cu, tit); if (l) pics.push({ source: l }) } catch (e) { }
+    pics.push(...(await fotosProducto(web, cur, 0)).slice(0, 9 - pics.length)); pics.push(...PLACAS(j.cu).map(source => ({ source })));
+    const item = { family_name: tit, category_id: it.category_id, price: j.precio, currency_id: 'ARS', available_quantity: Math.max(1, j.q || 1), buying_mode: 'buy_it_now', condition: 'new',
+      listing_type_id: j.tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: pics.map(p => p.source && p.source.startsWith('/') ? { source: location.origin + p.source } : p), attributes: attrs,
+      sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
+      shipping: { mode: 'me2', local_pick_up: j.cu !== 'ANTO', free_shipping: true } };
+    if (j.tipo === 'CF') item.tags = ['pcj-co-funded'];
+    let c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: desc, aplicar: true });
+    if (!(c.id || (c.item && c.item.id)) && /Borr. o modific/i.test(String(c.error || ''))) c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: limpiarDesc(desc), aplicar: true });
+    if (!(c.id || (c.item && c.item.id)) && /"Modelo"/.test(String(c.error || '')) && !item.attributes.some(a => a.id === 'MODEL')) { item.attributes.push({ id: 'MODEL', value_name: j.cod }); c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: limpiarDesc(desc), aplicar: true }) }
+    if (!(c.id || (c.item && c.item.id)) && /universal/i.test(String(c.error || ''))) { item.attributes = item.attributes.filter(a => a.id !== 'GTIN' && a.id !== 'EMPTY_GTIN_REASON'); item.attributes.push({ id: 'EMPTY_GTIN_REASON', value_id: '17055160' }); c = await post('/api/items/crear', { cuenta: j.cu, item, descripcion: limpiarDesc(desc), aplicar: true }) }
+    const id = c.id || (c.item && c.item.id); if (!id) throw new Error(String(c.error || 'Mercado Libre no la aceptó').slice(0, 300));
+    try { await post('/api/compat/copiar', { items: [{ a: id, de: [it.id] }], aplicar: true }) } catch (e) { }
+    try { await post('/api/listado/agregar', { hoja: j.cu, filas: [[id, 'not_available', 'No', 'MERCADO ENVIO', tit, tit, ...(j.filas || [])]] }) } catch (e) { }
+    return { id, titulo: tit, fotos: item.pictures.length };
+  }
   async function completarUna(id, x) {
     const it = await ml(x.cu, '/items/' + id); if (!it || !it.id) { C.err.push([id, 'no leo']); return } if (it.status === 'closed') { C.err.push([id, 'cerrada']); return }
     const cost = await costoDe(x.codcat, x.prov) || await costoDe(x.cod, x.prov);
@@ -273,5 +304,5 @@ window.STOCKPUB = (() => {
     await Promise.all(Object.values(porCu).map(async L => { for (const t of L) { if (E.parar) break; try { await una(t) } catch (e) { E.err.push([t.cu, t.cod, String(e.message || e).slice(0, 200)]) } E.hechos++ } }));
     E.corriendo = false;
   }
-  return { E, A, C, completar, arreglar, fotosWeb, datosTitulo, placaDatos, placaLado, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
+  return { E, A, C, crearAsis, completar, arreglar, fotosWeb, datosTitulo, placaDatos, placaLado, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
 })();

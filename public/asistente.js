@@ -1,4 +1,4 @@
-// Asistente IA del panel (solo consulta). Admin: además ve y edita el manual y el registro.
+// Asistente IA del panel (según permisos: Preguntas, Ventas, Pedidos; las acciones se confirman con un botón). Admin: además ve y edita el manual y el registro.
 window.ASISTENTE = (function () {
   let HIST = [];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,7 +31,7 @@ window.ASISTENTE = (function () {
     pintar();
     const enviar = async () => {
       const t = q.value.trim(); if (!t) return; q.value = ''; HIST.push({ role: 'user', content: t }); HIST.push({ role: 'assistant', content: '⏳ Buscando…' }); pintar();
-      try { const r = await fetch('/api/asistente', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes: HIST.slice(0, -1).filter(m => !m.err) }) }); const j = await r.json(); HIST.pop(); if (!r.ok || j.error) HIST.push({ role: 'assistant', content: 'No pude responder: ' + (j.error || r.status), err: true }); else HIST.push({ role: 'assistant', content: j.respuesta || '(sin respuesta)' }) }
+      try { const r = await fetch('/api/asistente', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes: HIST.slice(0, -1).filter(m => !m.err) }) }); const j = await r.json(); HIST.pop(); if (!r.ok || j.error) HIST.push({ role: 'assistant', content: 'No pude responder: ' + (j.error || r.status), err: true }); else HIST.push({ role: 'assistant', content: j.respuesta || '(sin respuesta)', props: (j.propuestas || []).map(p => Object.assign({}, p, { estado: 'pendiente' })) }) }
       catch (e) { HIST.pop(); HIST.push({ role: 'assistant', content: 'No pude responder: ' + e.message, err: true }) }
       pintar() };
     c.querySelector('#as-env').onclick = enviar; q.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar() } };
@@ -51,12 +51,15 @@ window.ASISTENTE = (function () {
     const c = box.querySelector('#as-cuerpo'); c.innerHTML = '<p>Cargando…</p>';
     const j = await fetch('/api/asistente/registro').then(r => r.json());
     const cat = j.catalogo ? `Catálogo cargado: ${j.catalogo.productos.toLocaleString('es-AR')} productos · ${new Date(j.catalogo.al).toLocaleString('es-AR')} · origen: ${j.catalogo.origen}` : 'Catálogo todavía no cargado (se carga con la primera pregunta)';
-    c.innerHTML = `<p style="font-size:13px;color:#475569">${esc(cat)}</p>` + ((j.registro || []).map(e => `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin:8px 0;font-size:13px"><div style="color:#64748b">${new Date(e.t).toLocaleString('es-AR')} · <b>${esc(e.u || '')}</b> (${esc(e.rol || '')}) · ${esc((e.herramientas || []).join(', '))}</div><div style="margin:4px 0"><b>P:</b> ${esc(e.q)}</div><div><b>R:</b> ${fmt(e.r || '')}</div></div>`).join('') || '<p style="color:#94a3b8">Sin consultas todavía.</p>');
+    c.innerHTML = `<p style="font-size:13px;color:#475569">${esc(cat)}</p>` + ((j.registro || []).map(e => `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin:8px 0;font-size:13px"><div style="color:#64748b">${new Date(e.t).toLocaleString('es-AR')} · <b>${esc(e.u || '')}</b> (${esc(e.rol || '')}) · ${esc((e.herramientas || []).join(', '))}</div>${e.accion ? `<div style="margin:4px 0;color:${e.ok ? '#15803d' : e.estado === 'cancelada' ? '#64748b' : '#b91c1c'}"><b>ACCIÓN ${esc(e.accion)}</b> · ${esc(e.estado || (e.ok ? 'hecha' : 'falló'))}</div><div style="white-space:pre-line">${esc(e.r || '')}</div>${e.resultado ? `<div><b>Resultado:</b> ${esc(e.resultado)}</div>` : ''}` : `<div style="margin:4px 0"><b>P:</b> ${esc(e.q)}</div><div><b>R:</b> ${fmt(e.r || '')}</div>`}</div>`).join('') || '<p style="color:#94a3b8">Sin consultas todavía.</p>');
   }
   // ---------- chat flotante (como el de Mercado Libre): disponible en todo el panel ----------
   let FL = null, NOMBRE = '';
-  function flotante(rol, nombre) {
-    ROL = rol || ROL; NOMBRE = nombre || NOMBRE; if (FL) return;
+  async function flotante(rol, nombre) {
+    ROL = rol || ROL; NOMBRE = nombre || NOMBRE; if (FL) return; FL = 'cargando';
+    let AC = null; try { AC = await (await fetch('/api/asistente/acceso')).json() } catch (e) { }
+    if (!AC || !AC.activo) { FL = null; return }   // el asistente se activa solo con los permisos Preguntas, Ventas o Pedidos
+
     try { HIST = JSON.parse(sessionStorage.getItem('as_hist') || '[]') } catch (e) { HIST = [] }
     const st = document.createElement('style'); st.textContent = `
       #as-fab{position:fixed;right:22px;bottom:22px;z-index:9998;border:none;border-radius:28px;padding:12px 18px;background:#2d3277;color:#fff;font-weight:700;font-size:14px;box-shadow:0 6px 18px rgba(0,0,0,.25);cursor:pointer;display:flex;gap:8px;align-items:center}
@@ -67,6 +70,7 @@ window.ASISTENTE = (function () {
       .as-u{background:#e0e7ff;margin-left:auto} .as-a{background:#f1f5f9} .as-e{background:#fee2e2}
       .as-sug{display:block;width:100%;text-align:left;border:1px solid #e5e7eb;background:#fafafa;border-radius:12px;padding:10px 12px;margin:6px 0;cursor:pointer;font-size:13px} .as-sug:hover{background:#f1f5f9}
       #as-win footer{padding:10px;border-top:1px solid #e5e7eb;display:flex;gap:8px;align-items:flex-end} #as-win footer textarea{flex:1;border:1px solid #cbd5e1;border-radius:20px;padding:9px 14px;font:inherit;font-size:14px;resize:none;max-height:110px}
+      #as-win .as-card{border:1px solid #c7d2fe;background:#f8faff;border-radius:12px;padding:10px 12px;margin:6px 0 10px;font-size:13px;line-height:1.45} #as-win .as-pel{border-color:#fca5a5;background:#fff7f7} .as-card-t{font-weight:700;margin-bottom:4px} .as-card a{font-size:12px;color:#2563eb} .as-card-b{margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap} .as-conf{border:none;background:#16a34a;color:#fff;border-radius:8px;padding:6px 14px;font-weight:700;cursor:pointer} .as-canc{border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer} .as-ok{color:#15803d;font-weight:600} .as-err{color:#b91c1c;width:100%}
       #as-win footer button{border:none;border-radius:50%;width:40px;height:40px;background:#3483fa;color:#fff;font-size:18px;cursor:pointer}`;
     document.head.appendChild(st);
     const fab = document.createElement('button'); fab.id = 'as-fab'; fab.innerHTML = '✨ Asistente'; document.body.appendChild(fab);
@@ -75,17 +79,39 @@ window.ASISTENTE = (function () {
       <div id="as-fl-log"></div><footer><textarea id="as-fl-q" rows="1" placeholder="Preguntame…"></textarea><button id="as-fl-env" title="Enviar">➤</button></footer>`;
     document.body.appendChild(w); FL = w;
     const log = w.querySelector('#as-fl-log'), q = w.querySelector('#as-fl-q');
-    const SUG = ['¿Qué tengo publicado de este código? 36122/2D', '¿Qué equivalencias y compatibilidades tiene el 03/016/566?', '¿Hay stock del 18257 y dónde está?', '¿Cuál es el lado del conductor?'];
+    const SUG = [].concat(AC.preguntas ? ['¿Qué tengo publicado del 36122/2D?', '¿Qué equivalencias y compatibilidades tiene el 03/016/566?'] : [], AC.ventas ? ['¿Qué ventas hubo hoy en MARA?'] : [], AC.pedidos ? ['¿Qué códigos faltan llegar del proveedor DM?'] : [], AC.preguntas ? ['Copiá la MLA2056907700 a JORGE'] : []).slice(0, 4);
     const guardar = () => { try { sessionStorage.setItem('as_hist', JSON.stringify(HIST.slice(-30))) } catch (e) { } };
+    const tarjeta = (p, mi, pi) => `<div class="as-card${p.peligro ? ' as-pel' : ''}"><div class="as-card-t">${{ crear: '🆕 Crear publicación', modificar: '✏️ Modificar', precio: '💲 Precio con la fórmula', borrar: '🗑️ Borrar' }[p.tipo] || 'Acción'}</div><div style="white-space:pre-line">${esc(p.resumen)}</div>${p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener">ver publicación</a>` : ''}
+      <div class="as-card-b">${p.estado === 'hecha' ? `<span class="as-ok">✔ ${esc(p.msg || 'Hecho')}</span>` : p.estado === 'cancelada' ? '<span style="color:#64748b">Cancelada</span>' : p.estado === 'trabajando' ? `<span>⏳ ${esc(p.msg || 'Trabajando…')}</span>` : `${p.msg ? `<div class="as-err">${esc(p.msg)}</div>` : ''}<button data-c="${mi}:${pi}" class="as-conf">Confirmar</button><button data-x="${mi}:${pi}" class="as-canc">Cancelar</button>`}</div></div>`;
     const pintar = () => {
-      log.innerHTML = HIST.length ? HIST.map(m => `<div class="as-b ${m.role === 'user' ? 'as-u' : m.err ? 'as-e' : 'as-a'}">${m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : fmt(m.content)}</div>`).join('')
+      log.innerHTML = HIST.length ? HIST.map((m, mi) => `<div class="as-b ${m.role === 'user' ? 'as-u' : m.err ? 'as-e' : 'as-a'}">${m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : fmt(m.content)}</div>` + (m.props || []).map((p, pi) => tarjeta(p, mi, pi)).join('')).join('')
         : `<div style="font-size:18px;font-weight:700;margin:8px 0 14px">¡Hola${NOMBRE ? ', ' + esc(NOMBRE) : ''}!<br>¿En qué te puedo ayudar?</div><div style="font-size:12px;color:#64748b;margin-bottom:4px">Por ejemplo:</div>` + SUG.map(x => `<button class="as-sug">${esc(x)}</button>`).join('') + `<div style="font-size:11px;color:#94a3b8;margin-top:10px">Solo consulta: no crea, modifica ni borra nada.</div>`;
       log.querySelectorAll('.as-sug').forEach(b => b.onclick = () => { q.value = b.textContent; enviar() });
+      log.querySelectorAll('.as-conf').forEach(b => b.onclick = () => { const [mi, pi] = b.dataset.c.split(':').map(Number); confirmar(HIST[mi].props[pi]) });
+      log.querySelectorAll('.as-canc').forEach(b => b.onclick = async () => { const [mi, pi] = b.dataset.x.split(':').map(Number); const p = HIST[mi].props[pi]; try { await fetch('/api/asistente/confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id, cancelar: true }) }) } catch (e) { } p.estado = 'cancelada'; guardar(); pintar() });
       log.scrollTop = log.scrollHeight };
     const enviar = async () => {
       const t = q.value.trim(); if (!t) return; q.value = ''; HIST.push({ role: 'user', content: t }); HIST.push({ role: 'assistant', content: '⏳ Buscando…', tmp: true }); pintar();
-      try { const r = await fetch('/api/asistente', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes: HIST.filter(m => !m.err && !m.tmp) }) }); const j = await r.json(); HIST = HIST.filter(m => !m.tmp); HIST.push(!r.ok || j.error ? { role: 'assistant', content: 'No pude responder: ' + (j.error || r.status), err: true } : { role: 'assistant', content: j.respuesta || '(sin respuesta)' }) }
+      try { const r = await fetch('/api/asistente', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mensajes: HIST.filter(m => !m.err && !m.tmp).map(m => ({ role: m.role, content: m.content + ((m.props || []).length ? '\n[Propuestas: ' + m.props.map(p => p.tipo + ' → ' + (p.estado === 'hecha' ? 'HECHA' : p.estado === 'cancelada' ? 'cancelada' : 'pendiente de confirmar')).join('; ') + ']' : '') })) }) }); const j = await r.json(); HIST = HIST.filter(m => !m.tmp); HIST.push(!r.ok || j.error ? { role: 'assistant', content: 'No pude responder: ' + (j.error || r.status), err: true } : { role: 'assistant', content: j.respuesta || '(sin respuesta)' }) }
       catch (e) { HIST = HIST.filter(m => !m.tmp); HIST.push({ role: 'assistant', content: 'No pude responder: ' + e.message, err: true }) }
+      guardar(); pintar() };
+    const cargarJS = src => new Promise((ok, no) => { const e = document.createElement('script'); e.src = src + '?v=' + Date.now(); e.onload = ok; e.onerror = () => no(new Error('no cargó ' + src)); document.head.appendChild(e) });
+    const confirmar = async p => {
+      if (p.tipo === 'borrar' && p.peligro && !window.confirm('Se va a ELIMINAR de Mercado Libre y no se puede deshacer. ¿Seguro?')) return;
+      p.estado = 'trabajando'; p.msg = p.tipo === 'crear' ? 'Armando las fotos y creando la publicación (1 o 2 minutos)…' : 'Aplicando…'; pintar();
+      try {
+        const r = await fetch('/api/asistente/confirmar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id }) }); const j = await r.json();
+        if (!r.ok || j.error) throw new Error(j.error || 'HTTP ' + r.status);
+        if (j.crear) {
+          if (!window.FOTOSML) await cargarJS('/fotosml.js'); if (!window.STOCKPUB) await cargarJS('/stock.js');
+          const f0 = window.fetch; window.fetch = (u, o) => { if (typeof u === 'string' && u.startsWith('/api/')) { o = Object.assign({}, o); o.headers = Object.assign({}, o.headers, { 'x-asis-ticket': j.ticket }) } return f0(u, o) };
+          let res = null, err = null;
+          try { res = await Promise.race([STOCKPUB.crearAsis(j.crear), new Promise((_, no) => setTimeout(() => no(new Error('tardó demasiado')), 5 * 60e3))]) } catch (e) { err = e } finally { window.fetch = f0 }
+          try { await fetch('/api/asistente/resultado', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ticket: j.ticket, ok: !!res, id: res && res.id, error: err && err.message }) }) } catch (e) { }
+          if (err) throw err;
+          p.estado = 'hecha'; p.msg = 'Creada ' + res.id + ' (' + res.fotos + ' fotos)'; p.link = 'https://articulo.mercadolibre.com.ar/' + res.id.replace(/^MLA/, 'MLA-');
+        } else if (j.ok) { p.estado = 'hecha'; p.msg = j.mensaje } else throw new Error(j.mensaje || 'no se pudo');
+      } catch (e) { p.estado = 'pendiente'; p.msg = 'No se pudo: ' + e.message }
       guardar(); pintar() };
     const abrirW = () => { w.classList.add('abierto'); fab.style.display = 'none'; pintar(); setTimeout(() => q.focus(), 50) };
     fab.onclick = abrirW; w.querySelector('#as-fl-x').onclick = () => { w.classList.remove('abierto'); fab.style.display = '' };

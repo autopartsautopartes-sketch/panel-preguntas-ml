@@ -17739,7 +17739,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
 // 1) buscar publicaciones (por cuenta, por MLA o por texto) · 2) subir fotos desde la PC a ML (por cuenta)
 // 3) aplicar: reemplazar o agregar fotos en las publicaciones elegidas. Se guarda cómo estaban para deshacer.
 {
-  const fmAdmin = (req) => { const s = requireAuth(req); return s && s.role === 'admin' ? s : null; };
+  const fmAdmin = (req) => { const s = requireAuth(req); if (s && s.role === 'admin') return s; try { return (global.asisTicket && global.asisTicket(req)) || null } catch (e) { return null } };   // admin, o un permiso temporal del asistente para una creación confirmada
   const fmHistPath = () => path.join(DATA_DIR, 'fotos_ml_historial.json');
   const fmHist = () => { try { return JSON.parse(fs.readFileSync(fmHistPath(), 'utf8')) } catch (e) { return { cambios: [] } } };
   // cuentas que no se usan más: sus publicaciones no aparecen en Fotos ML
@@ -20011,7 +20011,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     try { const j = await SP.sheets(LT_ID + '/values/' + encodeURIComponent(ltQ(b.hoja) + '!A:A')); sendJSON(res, 200, { ids: (j.values || []).map(x => x[0] || '') }) } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
   route('POST', '/api/listado/agregar', async (req, res) => {   // agrega filas al final (saltea las que ya están por item_id)
-    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const sess = requireAuth(req); if (!sess || (sess.role !== 'admin' && !(global.asisTicket && global.asisTicket(req)))) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const hoja = String(b.hoja || ''); const filas = (b.filas || []).filter(f => Array.isArray(f) && /^MLA\d+$/.test(String(f[0] || '')));
     if (!hoja || !filas.length) return sendJSON(res, 400, { error: 'Faltan hoja o filas' });
     try {
@@ -20023,7 +20023,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, agregadas: nuevas.length, ya: filas.length - nuevas.length, rango: (r.updates || {}).updatedRange });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
-  try { require('./lib_asistente')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, SP, LT_ID, ltQ, loadDB, getValidToken, mlGet }) } catch (e) { console.error('[ASIS] no montado', e.message) }
+  try { require('./lib_asistente')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, SP, LT_ID, ltQ, loadDB, getValidToken, mlGet, mlPut, cpDueno, INTERNO_KEY, PORT }) } catch (e) { console.error('[ASIS] no montado', e.message) }
   route('POST', '/api/listado/buscar', async (req, res) => {   // filas cuyo título contiene el texto (en todas las hojas)
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const N = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); const q = N(b.texto); if (q.length < 4) return sendJSON(res, 400, { error: 'texto muy corto' });
