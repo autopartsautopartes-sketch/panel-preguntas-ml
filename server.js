@@ -20063,7 +20063,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     AUD = { vivo: true, n: L.length, hechos: 0, t0: Date.now() }; sendJSON(res, 200, { n: L.length });
     const por = {}; for (const x of L) (por[x.cuenta] = por[x.cuenta] || []).push(x.id);
     const out = [];
-    for (const [cu, ids] of Object.entries(por)) { let token; try { token = await getValidToken(cjCuenta(cu)) } catch (e) { continue }
+    for (const [cu, ids] of Object.entries(por)) { let token; try { const acc = (loadDB().ml_accounts || []).find(a => String(a.name || '').trim().toUpperCase() === String(cu).trim().toUpperCase()); token = await getValidToken(acc) } catch (e) { AUD.err = String(e); continue }
       for (let i = 0; i < ids.length; i += 20) { const bt = ids.slice(i, i + 20);
         try { const r = await mlGet(`https://api.mercadolibre.com/items?ids=${bt.join(',')}&attributes=id,status,sub_status,price,family_name,title,pictures,category_id,tags,attributes,listing_type_id,available_quantity`, token);
           for (const x of r || []) { const it = x.body || {}; const sku = ((it.attributes || []).find(a => a.id === 'SELLER_SKU') || {}).value_name || '';
