@@ -49,15 +49,27 @@ window.STOCKPUB = (() => {
     while (out.length < 2) out.push([bx, by, lado]); return out }
   const PLACAS = cu => ['ubicacion', 'vendemos', 'logo'].map(n => 'https://yeqzkqcoahrhpcmoyzwr.supabase.co/storage/v1/object/public/publico/ml/placas2/' + cu + '__' + n + '.jpg');
   const cacheLimp = new Map();
+  // huellas de las placas de TODAS las cuentas (ubicación, vendemos, logo): una foto de la publicación que se parece a una placa no es del producto
+  function huella(img) { const c = document.createElement('canvas'); c.width = 17; c.height = 16; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 17, 16);
+    const k = Math.min(17 / img.width, 16 / img.height), w = img.width * k, h = img.height * k; g.drawImage(img, (17 - w) / 2, (16 - h) / 2, w, h); const d = g.getImageData(0, 0, 17, 16).data, L = [];
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const a = (y * 17 + x) * 4, b = a + 4; L.push((d[a] + d[a + 1] + d[a + 2]) > (d[b] + d[b + 1] + d[b + 2]) ? 1 : 0) } return L }
+  let HPL = null;
+  function huellasPlacas() { if (HPL) return HPL; HPL = (async () => { const out = []; for (const cu of Object.keys(M)) for (const n of ['ubicacion', 'vendemos', 'logo']) for (const dir of ['placas2', 'placas']) {
+      try { out.push(huella(await cargar('https://yeqzkqcoahrhpcmoyzwr.supabase.co/storage/v1/object/public/publico/ml/' + dir + '/' + cu + '__' + n + '.jpg'))) } catch (e) { } } return out })(); return HPL }
+  async function esPlaca(img) { const H = await huellasPlacas(), h = huella(img); for (const q of H) { let dif = 0; for (let i = 0; i < 256; i++) if (q[i] !== h[i]) dif++; if (dif < 60) return true } return false }
+  function colores(img) {   // logos y placas: pocos colores muy saturados o texto; el producto sobre blanco tiene grises/gradientes
+    const c = document.createElement('canvas'); c.width = c.height = 60; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 60, 60); const d = g.getImageData(0, 0, 60, 60).data; let sat = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]); if (mx > 235 && mn > 235) continue; n++; if (mx - mn > 120) sat++ } return n ? sat / n : 0 }
+  async function esProducto(img) { const a = analizar(img); if (!(a.marco < .04 && a.blanco > .2)) return false; if (await esPlaca(img)) return false; if (colores(img) > .45) return false; return true }
   async function limpiasML(pics) {   // fotos de la publicación que son del producto (fondo blanco, sin marco de color)
     const k = pics.join(','); if (cacheLimp.has(k)) return cacheLimp.get(k); const out = [];
-    for (const id of pics.slice(1, 10)) { try { const a = analizar(await cargar(id)); if (a.marco < .04 && a.blanco > .2) out.push(id) } catch (e) { } }
+    for (const id of pics.slice(0, 10)) { try { if (await esProducto(await cargar(id))) out.push(id) } catch (e) { } }
     cacheLimp.set(k, out); return out }
   async function portada(pics, i, titulo, raw) {
     const k = pics.join(',') + '|' + i; if (cacheFoto.has(k)) return cacheFoto.get(k);
     // fotos del producto limpias: primero las del proveedor (DM / Otero), después las de la publicación sin marco ni placas
-    const info = []; for (const id of [...(raw || []).slice(0, 3), ...pics.slice(1, 8)]) { try { const im = await cargar(id); const a = analizar(im); if (a.marco < .04 && a.blanco > .2) info.push({ id, im, ...a }) } catch (e) { } }
-    if (!info.length) { try { const im = await cargar(pics[0]); info.push({ id: pics[0], im, ...analizar(im) }) } catch (e) { } }
+    const info = []; for (const id of [...(raw || []).slice(0, 3), ...pics.slice(0, 8)]) { try { const im = await cargar(id); if (await esProducto(im)) info.push({ id, im, ...analizar(im) }) } catch (e) { } }
+    if (!info.length) throw new Error('sin fotos limpias del producto');
     if (!info.length) throw new Error('sin fotos');
     const L = info;
     const F = L[i % L.length], F2 = L[(i + 1) % L.length];
@@ -120,6 +132,10 @@ window.STOCKPUB = (() => {
     const tits = titulos(Tbase, t.n, t.evitar);
     const P0 = (it.tags || []).includes('pcj-co-funded'); const U = it.price / (M[P.cu] || 1) * den(P.cu, P0);
     const pics = (it.pictures || []).slice(0, 10).map(p => p.id);
+    { const pr0 = Math.round(U / den(t.cu, false) * (M[t.cu] || 1)); let cost = null;
+      try { const j = await post('/api/costos/codigos', { codigos: [t.cod] }); const L = (j.costos || {})[t.cod] || []; const e = L.find(x => x.p === t.p) || L.sort((a, b) => a.cost - b.cost)[0]; cost = e ? e.cost : null } catch (e) { }
+      const esp = cost ? (cost * 1.21 + 10890 + (cost < 33000 ? 3320 : 0)) / den(t.cu, false) : null;
+      if ((esp && (pr0 > esp * 2.5 || pr0 < esp * .4)) || (!esp && pr0 > 1500000)) { E.saltadas.push([t.cu, t.cod, 'precio raro en la plantilla: $' + pr0 + (esp ? ' (esperado ~$' + Math.round(esp) + ')' : ' sin costo')]); return } }
     for (let i = 0; i < t.n; i++) {
       if (E.parar) return; const tipo = ['C', 'CF', 'PR'][(i + (t.k0 || 0)) % 3]; const prem = tipo === 'CF';
       let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i], t.raw) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
@@ -152,5 +168,5 @@ window.STOCKPUB = (() => {
     await Promise.all(Object.values(porCu).map(async L => { for (const t of L) { if (E.parar) break; try { await una(t) } catch (e) { E.err.push([t.cu, t.cod, String(e.message || e).slice(0, 200)]) } E.hechos++ } }));
     E.corriendo = false;
   }
-  return { E, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
+  return { E, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
 })();
