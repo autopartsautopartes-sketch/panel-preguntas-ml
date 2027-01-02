@@ -19105,7 +19105,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pub/item/put', async (req, res) => {   // cambio puntual de una publicación (envío, estado, categoría, atributos)
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const id = String(b.id || '').toUpperCase(); if (!/^MLA\d+$/.test(id) || !b.confirmar || !b.body) return sendJSON(res, 400, { error: 'falta id, body o confirmar' });
-    const ok = ['shipping', 'status', 'category_id', 'attributes', 'title', 'family_name', 'pictures', 'sale_terms'];
+    const ok = ['shipping', 'status', 'category_id', 'attributes', 'title', 'family_name', 'pictures', 'sale_terms', 'variations', 'seller_custom_field', 'available_quantity'];
     const body = Object.fromEntries(Object.entries(b.body).filter(([k]) => ok.includes(k)));
     try { const { token } = await cpDueno(id); const r = await mlPut(`https://api.mercadolibre.com/items/${id}`, body, token); sendJSON(res, 200, { ok: true, status: r && r.status, sub: r && r.sub_status, shipping: r && r.shipping && r.shipping.mode }) }
     catch (e) { sendJSON(res, 200, { ok: false, error: fmErr(e) + ' ' + (e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 400) : '') }) }
