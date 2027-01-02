@@ -28,6 +28,8 @@ module.exports = function montarAsistente(ctx) {
       fs.writeFileSync(f, t); console.log('[ASIS] manual del admin actualizado con las secciones nuevas') } } } catch (e) { console.error('[ASIS] manual', e.message) }
   try { const f = manPath('manual_asistente'); if (fs.existsSync(f)) { const t = fs.readFileSync(f, 'utf8'); const viejo = '- **Hyundai**: nunca "Hyundai" en el título (lo denuncian). Se publica como "Adaptable A" + modelo.';
     if (t.includes(viejo)) fs.writeFileSync(f, t.replace(viejo, '- **Hyundai, Kia e Iveco**: nunca la marca en el título (las denuncian), ni en la descripción. Se publica como "Adaptable A" + el modelo, sin la marca (ej. "Optica Adaptable A Tucson 2016/2019 Derecha"). Las publicaciones que tengan la marca se eliminan y se vuelven a publicar así.')) } } catch (e) { }
+  try { const f = manPath('manual_asistente'); if (fs.existsSync(f)) { let t = fs.readFileSync(f, 'utf8'); if (!t.includes('### Para no tener infracciones')) { const R = fs.readFileSync(path.join(MAN_DIR, 'manual_asistente.md'), 'utf8');
+    const i = R.indexOf('### Para no tener infracciones'), j = R.indexOf('## 10.', i); const k = t.indexOf('## 10.'); if (i >= 0 && j > i) { t = k >= 0 ? t.slice(0, k) + R.slice(i, j) + t.slice(k) : t + '\n\n' + R.slice(i, j); fs.writeFileSync(f, t) } } } } catch (e) { }
   function manual(n) { try { return fs.readFileSync(manPath(n), 'utf8') } catch (e) { } try { return fs.readFileSync(path.join(MAN_DIR, n + '.md'), 'utf8') } catch (e) { return '' } }
 
   // ---------- catálogo ----------
