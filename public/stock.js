@@ -191,7 +191,8 @@ window.STOCKPUB = (() => {
       try { const j = await post('/api/costos/codigos', { codigos: [t.cod] }); const L = (j.costos || {})[t.cod] || []; const e = L.find(x => x.p === t.p) || L.sort((a, b) => a.cost - b.cost)[0]; cost = e ? e.cost : null } catch (e) { }
       const esp = cost ? (cost + 10890 + (cost < 33000 ? 3320 : 0)) / den(t.cu, false) : null;
       if (!cost) { E.saltadas.push([t.cu, t.cod, 'el código ya no existe en ningún proveedor (re-codificar)']); return }
-      if ((esp && (pr0 > esp * 2.5 || pr0 < esp * .4)) || (!esp && pr0 > 1500000)) { E.saltadas.push([t.cu, t.cod, 'precio raro en la plantilla: $' + pr0 + (esp ? ' (esperado ~$' + Math.round(esp) + ')' : ' sin costo')]); return } }
+      const espMin = cost ? cost / den(t.cu, false) : null;   // sin envío (publicaciones con "acordar"/retiro)
+      if ((esp && (pr0 > esp * 2.5 || pr0 < espMin * .6)) || (!esp && pr0 > 1500000)) { E.saltadas.push([t.cu, t.cod, 'precio raro en la plantilla: $' + pr0 + (esp ? ' (esperado ~$' + Math.round(esp) + ')' : ' sin costo')]); return } }
     for (let i = 0; i < t.n; i++) {
       if (E.parar) return; const tipo = ['C', 'CF', 'PR'][(i + (t.k0 || 0)) % 3]; const prem = tipo === 'CF';
       const web = await fotosWeb(t.cod);
