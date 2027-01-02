@@ -485,6 +485,9 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       <a onclick="showSection('claims')" id="nav-claims" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/></svg><span>Reclamos</span>
       </a>
+      <a onclick="showSection('asistente')" id="nav-asistente">
+        <svg class="nvic" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="13" r="1.2"/></svg><span>Asistente</span>
+      </a>
       <a onclick="showSection('orders')" id="nav-orders" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M8 10h8M8 14h6"/></svg><span>Pedidos</span>
       </a>
@@ -1038,6 +1041,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       case 'reputation': loadReputation(); break;
       case 'claims': loadClaims(); break;
       case 'orders': loadOrdersSection(); break;
+      case 'asistente': content.innerHTML = '<div id="as-box"></div>'; window.ASISTENTE && ASISTENTE.abrir(document.getElementById('as-box'), currentUser && currentUser.role); break;
       case 'accounts': loadAccountsSection(); break;
       case 'saldos': loadSaldosResumen(); break;
       case 'devoluciones': loadDevoluciones(); break;
@@ -16172,6 +16176,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="CROMOSOL">
 </datalist>
 <script src="/pedauto.js?v=29"></script>
+<script src="/asistente.js?v=1"></script>
 <script src="/reemplazo.js?v=4"></script>
 </body>
 </html>

@@ -20023,6 +20023,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, agregadas: nuevas.length, ya: filas.length - nuevas.length, rango: (r.updates || {}).updatedRange });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  try { require('./lib_asistente')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, SP, LT_ID, ltQ, loadDB, getValidToken, mlGet }) } catch (e) { console.error('[ASIS] no montado', e.message) }
   route('POST', '/api/listado/buscar', async (req, res) => {   // filas cuyo título contiene el texto (en todas las hojas)
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const N = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); const q = N(b.texto); if (q.length < 4) return sendJSON(res, 400, { error: 'texto muy corto' });
