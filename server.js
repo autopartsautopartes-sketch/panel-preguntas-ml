@@ -20025,6 +20025,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   });
   try { require('./lib_marcas')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, SP, LT_ID, ltQ, INTERNO_KEY, PORT }) } catch (e) { console.error('[MARCAS] no montado', e.message) }
   try { require('./lib_asistente')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, SP, LT_ID, ltQ, loadDB, getValidToken, mlGet, mlPut, cpDueno, INTERNO_KEY, PORT }) } catch (e) { console.error('[ASIS] no montado', e.message) }
+  try { require('./lib_bot')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, loadDB, getValidToken, mlGet, INTERNO_KEY, PORT }) } catch (e) { console.error('[BOT] no montado', e.message) }
   route('POST', '/api/listado/buscar', async (req, res) => {   // filas cuyo título contiene el texto (en todas las hojas)
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     const b = await parseBody(req); const N = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim(); const q = N(b.texto); if (q.length < 4) return sendJSON(res, 400, { error: 'texto muy corto' });

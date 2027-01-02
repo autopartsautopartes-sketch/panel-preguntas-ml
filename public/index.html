@@ -4242,6 +4242,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
                 <div class="reply-box">
                   ${currentUser?.saludo ? `<label class="sig-line"><input type="checkbox" id="saludo-${q.id}" checked> <span>${escapeHtml(currentUser.saludo)}</span></label>` : ''}
                   <div class="env-qhelp" data-envready="0" data-qid="${escapeHtml(String(q.id))}" data-account="${escapeHtml(String(q.account_id||''))}" data-qtext="${escapeHtml(q.text || '')}"></div>
+                  <div class="bot-sug" data-qid="${escapeHtml(String(q.id))}" data-account="${escapeHtml(String(q.account_id||''))}"></div>
                   <div class="reply-row">
                     <textarea id="reply-${q.id}" placeholder="Ingresá tu respuesta"></textarea>
                     <button onclick="answerQuestion('${q.id}', ${q.account_id})" title="Enviar respuesta">✓</button>
@@ -4291,6 +4292,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       content.innerHTML = html;
       // Restaurar borradores de texto y tildes
       Object.keys(qDraft).forEach(id => { const ta = document.getElementById(id); if (ta) ta.value = qDraft[id]; });
+      try { window.BOTSUG && BOTSUG.llenar(content) } catch (e) {}
       Object.keys(qChecks).forEach(id => { const cb = document.getElementById(id); if (cb) cb.checked = qChecks[id]; });
       // Restaurar acordeones que estaban abiertos
       if (expandedPrevQ.size > 0) {
@@ -16178,7 +16180,8 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="CROMOSOL">
 </datalist>
 <script src="/pedauto.js?v=29"></script>
-<script src="/asistente.js?v=4"></script>
+<script src="/asistente.js?v=5"></script>
+<script src="/botsug.js?v=1"></script>
 <script src="/reemplazo.js?v=4"></script>
 </body>
 </html>

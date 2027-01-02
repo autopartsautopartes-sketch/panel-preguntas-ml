@@ -380,6 +380,8 @@ module.exports = function montarAsistente(ctx) {
     return { error: 'herramienta desconocida' };
   }
 
+  // herramientas compartidas con el bot de preguntas (lib_bot.js)
+  global.ASIS = { ejecutar: (n, i) => ejecutar(n, i, false), listados, manual, prodDe, fichaProducto, linkOtroLado, cargarCatalogo, tokenDe, CUENTAS, alias, N, link };
   // ---------- registro ----------
   const logPath = path.join(DATA_DIR, 'asistente_log.jsonl');
   function log(e) { try { fs.appendFileSync(logPath, JSON.stringify(e) + '\n') } catch (x) { } }

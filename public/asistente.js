@@ -16,9 +16,9 @@ window.ASISTENTE = (function () {
       <div id="as-cuerpo"></div></div>`;
     const tabs = box.querySelector('#as-tabs');
     const bt = (id, t) => `<button data-t="${id}" style="padding:6px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;margin-left:6px">${t}</button>`;
-    tabs.innerHTML = bt('chat', '💬 Preguntar') + (esAdmin() ? bt('manual', '📘 Manual del bot') + bt('reg', '🗒️ Registro') : '');
+    tabs.innerHTML = bt('chat', '💬 Preguntar') + (esAdmin() ? bt('manual', '📘 Manual del bot') + bt('reg', '🗒️ Registro') + bt('bot', '🤖 Bot de preguntas') : '');
     tabs.querySelectorAll('button').forEach(b => b.onclick = () => ver(b.dataset.t));
-    const ver = t => { tabs.querySelectorAll('button').forEach(b => { b.style.background = b.dataset.t === t ? '#2d3277' : '#fff'; b.style.color = b.dataset.t === t ? '#fff' : '#000' }); t === 'chat' ? chat(box) : t === 'manual' ? editorManual(box) : registro(box) };
+    const ver = t => { tabs.querySelectorAll('button').forEach(b => { b.style.background = b.dataset.t === t ? '#2d3277' : '#fff'; b.style.color = b.dataset.t === t ? '#fff' : '#000' }); t === 'chat' ? chat(box) : t === 'manual' ? editorManual(box) : t === 'bot' ? botPanel(box) : registro(box) };
     ver('chat');
   }
   function chat(box) {
@@ -46,6 +46,18 @@ window.ASISTENTE = (function () {
       <h4 style="margin:14px 0 4px">🔒 Solo admin: precios y márgenes (lo usa solo cuando preguntás vos)</h4><textarea id="as-a" style="width:100%;height:22vh;font:13px/1.45 monospace;padding:10px;border:1px solid #cbd5e1;border-radius:10px">${esc(j.admin || '')}</textarea>
       <button id="as-g" style="margin-top:10px;padding:9px 18px;border:none;border-radius:10px;background:#1a7f37;color:#fff;font-weight:700;cursor:pointer">Guardar cambios</button>`;
     c.querySelector('#as-g').onclick = async () => { const r = await fetch('/api/asistente/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ manual: c.querySelector('#as-m').value, admin: c.querySelector('#as-a').value }) }).then(r => r.json()); (window.toast || alert)(r.ok ? 'Manual guardado' : 'No se pudo guardar') };
+  }
+  async function botPanel(box) {
+    const c = box.querySelector('#as-cuerpo'); c.innerHTML = '<p>Cargando…</p>';
+    const j = await fetch('/api/bot/config').then(r => r.json()); const C = j.config || {}, h = j.hoy || {};
+    c.innerHTML = `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px;font-size:14px">
+      <b>Bot de respuestas a compradores — modo sugerencia</b><p style="color:#475569;margin:6px 0 10px">En cada pregunta sin responder aparece la respuesta que propone la IA; quien atiende la manda con "✓ Enviar así" o la edita. No envía nada solo. Nunca propone respuesta para reclamos, devoluciones, garantías, cancelaciones ni enojos.</p>
+      <label style="display:block;margin:4px 0"><input type="checkbox" id="bt-act" ${C.activo ? 'checked' : ''}> Bot encendido (mostrar sugerencias)</label>
+      <label style="display:block;margin:4px 0"><input type="checkbox" id="bt-pre" ${C.pregenerar ? 'checked' : ''}> Pensar las respuestas apenas entra la pregunta (así ya están listas al abrir Preguntas)</label>
+      <p style="margin:10px 0 0">Hoy: <b>${h.sugeridas || 0}</b> sugeridas · <b>${h.sin_respuesta || 0}</b> que el bot dejó para responder a mano · <b>${h.enviadas || 0}</b> enviadas tal cual · <b>${h.editadas || 0}</b> enviadas con cambios</p></div>
+      <h3 style="color:#2d3277;margin:16px 0 6px">Últimas</h3>` + (j.registro || []).map(e => `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:8px 10px;margin:6px 0;font-size:13px"><div style="color:#64748b">${new Date(e.t).toLocaleString('es-AR')} · ${esc(e.cuenta || '')} · <b>${esc(e.accion)}</b>${e.u ? ' por ' + esc(e.u) : ''}${e.accion === 'sugerida' ? ' · ' + esc(e.tipo || '') + ' · ' + esc(e.confianza || '') : ''}</div><div><b>P:</b> ${esc(e.pregunta || '')}</div>${e.accion === 'sugerida' ? (e.responder ? `<div><b>Sugerida:</b> ${esc(e.respuesta)}</div>` : `<div style="color:#b45309"><b>No responde:</b> ${esc(e.motivo)}</div>`) : `<div><b>Enviada:</b> ${esc(e.final || e.respuesta || '')}</div>`}</div>`).join('');
+    const g = () => fetch('/api/bot/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ activo: c.querySelector('#bt-act').checked, pregenerar: c.querySelector('#bt-pre').checked }) });
+    c.querySelector('#bt-act').onchange = g; c.querySelector('#bt-pre').onchange = g;
   }
   async function registro(box) {
     const c = box.querySelector('#as-cuerpo'); c.innerHTML = '<p>Cargando…</p>';
