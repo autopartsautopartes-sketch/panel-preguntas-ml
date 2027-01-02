@@ -118,6 +118,29 @@ window.FOTOSML = (() => {
       filaChips(x, chips, 70, 960, T, false);
     }
     marcoT(x, T); return c }
+  // placa de LADO: auto visto desde arriba con el lado pintado, y "DERECHO = ACOMPAÑANTE" / "IZQUIERDO = CONDUCTOR", con los colores de la cuenta
+  let LOGO = null; const logo = () => LOGO || (LOGO = load('/logo.png'));
+  async function lado(d) {
+    const T = TEMAS[d.cuenta] || TEMAS.MARA, der = d.lado === 'D', AC = T.ac === '#F5B700' ? T.marco : T.ac, GR = '#E4E7EB';
+    const [c, x] = lienzo();
+    // auto
+    const X0 = 110, Y0 = 170, W = 380, H = 860, cx = X0 + W / 2;
+    x.fillStyle = '#666'; x.font = '700 34px Arial'; x.textAlign = 'center'; x.fillText('▲ FRENTE', cx, Y0 - 40); x.textAlign = 'left';
+    const carro = () => { x.beginPath(); x.moveTo(X0 + 60, Y0 + 40); x.quadraticCurveTo(cx, Y0 - 20, X0 + W - 60, Y0 + 40); x.lineTo(X0 + W - 20, Y0 + 200); x.lineTo(X0 + W - 10, Y0 + H - 60); x.quadraticCurveTo(cx, Y0 + H + 20, X0 + 10, Y0 + H - 60); x.lineTo(X0 + 20, Y0 + 200); x.closePath() };
+    x.save(); carro(); x.clip(); x.fillStyle = GR; x.fillRect(X0 - 20, Y0 - 40, W + 40, H + 80); x.fillStyle = AC; x.globalAlpha = .9; x.fillRect(der ? cx : X0 - 20, Y0 - 40, W / 2 + 20, H + 80); x.globalAlpha = 1; x.restore();
+    carro(); x.lineWidth = 8; x.strokeStyle = '#333'; x.stroke();
+    x.fillStyle = '#cfe3f5'; x.strokeStyle = '#333'; x.lineWidth = 5; x.beginPath(); x.roundRect(X0 + 70, Y0 + 210, W - 140, 120, 22); x.fill(); x.stroke(); x.beginPath(); x.roundRect(X0 + 80, Y0 + H - 230, W - 160, 90, 22); x.fill(); x.stroke();
+    x.fillStyle = '#333'; for (const [dx, dy] of [[-40, 170], [W + 4, 170], [-40, H - 300], [W + 4, H - 300]]) { x.beginPath(); x.roundRect(X0 + dx, Y0 + dy, 36, 110, 10); x.fill() }
+    x.lineWidth = 10; x.strokeStyle = '#fff'; x.beginPath(); x.moveTo(cx, Y0 + 380); x.lineTo(cx, Y0 + H - 260); x.stroke();
+    // texto
+    const TX = 560; let y = 380;
+    if (d.pos) { x.font = '800 40px ' + T.f; const w = x.measureText(d.pos).width + 50; x.fillStyle = AC; x.beginPath(); x.roundRect(TX, y - 48, w, 66, 12); x.fill(); x.fillStyle = '#fff'; x.fillText(d.pos, TX + 25, y); y += 90 }
+    texto(x, String(d.prod || '').toUpperCase(), TX, y, 44, 700, '#444', 600, T.f); y += 130;
+    texto(x, der ? 'DERECHO' : 'IZQUIERDO', TX, y, 116, 900, AC, 600, T.f); y += 90;
+    texto(x, der ? '= ACOMPAÑANTE' : '= CONDUCTOR', TX, y, 58, 800, T.txt, 600, T.f); y += 80;
+    texto(x, 'Sentado al volante, mirando hacia adelante', TX, y, 30, 400, '#666', 600, T.f);
+    try { const L = await logo(); x.drawImage(L, 0, 380, 1200, 440, 40, 1010, 430, 158) } catch (e) { }
+    marcoT(x, T); return c }
   async function subir(c, n) {
     const data = c.toDataURL('image/jpeg', .92);
     const j = await (await fetch('/api/pub/img', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ n, data }) })).json();
@@ -131,6 +154,6 @@ window.FOTOSML = (() => {
     } else { let i = 0; for (const u of p.prod) urls.push(await subir(i === 0 && p.info ? await info(u, null, p.info) : await simple(u), base + '_' + i++)) }
     return urls.concat(p.placas || []);
   }
-  return { simple, limpia, juego, info, subir, publicacion };
+  return { simple, limpia, juego, info, lado, subir, publicacion };
 })();
 'ok'

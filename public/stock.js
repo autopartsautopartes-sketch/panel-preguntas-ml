@@ -81,6 +81,31 @@ window.STOCKPUB = (() => {
     const out = []; for (const u of web.slice(0, 5)) { try { out.push({ source: await subirWeb(u) }) } catch (e) { } }
     if (out.length < 3) { const limp = await limpiasML(pics); const rot = limp.length ? limp.slice(i % limp.length).concat(limp.slice(0, i % limp.length)) : []; for (const id of rot.slice(0, 6 - out.length)) out.push({ id }) }
     return out }
+  // placa de datos con los colores y el modelo de cada cuenta (la misma de la carga DM): nombre, chips (lado, eléctrico...), vehículo y años
+  function datosTitulo(T) {
+    const W = String(T || '').replace(/\s+/g, ' ').trim(); const low = sinT(W);
+    let mk = null, pos = 1e9; return (async () => { let MK = []; try { MK = (await webCat()).D.MK || [] } catch (e) { }
+      for (const m of MK.concat(['Vw', 'Volkswagen', 'Chevrolet', 'Ford', 'Fiat', 'Renault', 'Peugeot', 'Citroen', 'Toyota', 'Honda', 'Nissan', 'Mercedes Benz', 'Dodge', 'Jeep', 'Hyundai', 'Kia', 'Suzuki', 'Chrysler', 'Ram', 'Audi', 'Bmw', 'Volvo', 'Iveco', 'Scania', 'Mitsubishi', 'Chery', 'Jac', 'Dfsk'])) {
+        const r = new RegExp('(^|\\s)' + sinT(m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)'); const k = low.search(r); if (k >= 0 && k < pos) { pos = k + (low[k] === ' ' ? 1 : 0); mk = m } }
+      const words = W.split(' '); let cut = words.length; if (mk) { let acc = 0; for (let i = 0; i < words.length; i++) { if (acc >= pos) { cut = i; break } acc += words[i].length + 1 } }
+      let prod = words.slice(0, Math.max(1, cut)).filter(w => !/^(de|del|para|nuevo|nueva)$/i.test(w)); if (!mk) prod = words.slice(0, 3);
+      const t1 = prod[0] || 'Repuesto', t2 = prod.slice(1, 3).join(' ');
+      const resto = mk ? words.slice(cut) : []; const veh = []; for (const w of resto) { if (/\d{2,4}/.test(w) && veh.length) break; if (/^(al|a|y|del|de)$/i.test(w) && veh.length) break; veh.push(w); if (veh.length >= 4) break }
+      const Y = [...W.matchAll(/(?<![\d/])(19\d\d|20\d\d|\d\d)(?![\d])/g)].map(m => { let n = +m[1]; if (n < 100) n += n > 40 ? 1900 : 2000; return n }).filter(n => n >= 1950 && n <= 2030);
+      const anios = Y.length ? (Y.length === 1 || /en adelante|\/\s*$/.test(low) ? Y[0] + ' en adelante' : Math.min(...Y) + ' a ' + Math.max(...Y)) : '';
+      const chips = []; if (/electric/.test(low)) chips.push({ t: 'Comando\neléctrico', fuerte: true }); else if (/manual/.test(low)) chips.push({ t: 'Manual', fuerte: true });
+      if (/derech|acompan/.test(low)) chips.push({ t: 'Lado\nderecho', fuerte: false }); else if (/izquierd|conductor/.test(low)) chips.push({ t: 'Lado\nizquierdo', fuerte: false });
+      if (!chips.length) chips.push({ t: 'Entrega\ninmediata', fuerte: true });
+      return { t1: t1.charAt(0).toUpperCase() + t1.slice(1), t2, chips, marca: mk ? veh.join(' ') : '', anios, delantero: !/traser/.test(low) } })() }
+  async function placaDatos(cu, titulo, foto) {
+    const d = Object.assign(await datosTitulo(titulo), { cuenta: cu }); const u = /^https?:/.test(foto) ? foto : 'https://http2.mlstatic.com/D_' + foto + '-O.jpg';
+    return await FOTOSML.subir(await FOTOSML.info(u, null, d), 'INF_' + cu + '_' + String(foto).replace(/^https?:\/\/[^/]+\//, '').replace(/[^A-Za-z0-9]/g, '').slice(-30)) }
+  async function placaLado(cu, titulo) {   // solo si el título dice el lado
+    const low = sinT(titulo); const L = /derech|acompan/.test(low) ? 'D' : /izquierd|conductor/.test(low) ? 'I' : null; if (!L || /\bjuego\b|\bpar\b|izquierd.*derech|derech.*izquierd/.test(low)) return null;
+    const dl = /delanter/.test(low), tr = /traser/.test(low);
+    const pos = /levanta|manija|cerradura|puerta|bisagra/.test(low) ? 'PUERTA' + (dl ? ' DELANTERA' : tr ? ' TRASERA' : '') : dl ? 'DELANTERO' : tr ? 'TRASERO' : '';
+    const d = await datosTitulo(titulo);
+    return await FOTOSML.subir(await FOTOSML.lado({ cuenta: cu, lado: L, pos, prod: (d.t1 + ' ' + d.t2).trim() }), 'LADO_' + cu + '_' + L + '_' + sinT(pos + d.t1 + d.t2).replace(/[^a-z0-9]/g, '').slice(0, 40)) }
   async function limpiasML(pics) {   // fotos de la publicación que son del producto (fondo blanco, sin marco de color)
     const k = pics.join(','); if (cacheLimp.has(k)) return cacheLimp.get(k); const out = [];
     for (const id of pics.slice(0, 10)) { try { if (await esProducto(await cargar(id))) out.push(id) } catch (e) { } }
@@ -162,8 +187,10 @@ window.STOCKPUB = (() => {
       const web = await fotosWeb(t.cod);
       let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i], t.raw, web) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
       const prodF = await fotosProducto(web, pics, i);
+      let inf = []; try { const f0 = web[0] || (await limpiasML(pics))[0]; if (f0) inf = [{ source: await placaDatos(t.cu, tits[i], f0) }] } catch (e) { }
+      try { const l = await placaLado(t.cu, tits[i]); if (l) inf.unshift({ source: l }) } catch (e) { }
       const item = { family_name: tits[i], category_id: it.category_id, price: tipo === 'PR' ? await precioPro(U, t.cu, it.category_id) : Math.round(U / den(t.cu, prem) * (M[t.cu] || 1)), currency_id: 'ARS', available_quantity: Math.max(1, Math.round(t.q || 1)),
-        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...prodF, ...PLACAS(t.cu).map(source => ({ source }))], attributes: attrs,
+        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...inf, ...prodF.slice(0, 9 - inf.length - 1), ...PLACAS(t.cu).map(source => ({ source }))], attributes: attrs,
         sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
         shipping: { mode: 'me2', local_pick_up: t.cu !== 'ANTO', free_shipping: true } };
       if (prem) item.tags = ['pcj-co-funded'];
@@ -191,7 +218,9 @@ window.STOCKPUB = (() => {
     const i = Math.abs([...x.id].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)) % 4;
     const web = await fotosWeb(x.cod);
     let main; try { main = await portada(pics, i, it.family_name || it.title, t.raw, web) } catch (e) { A.sinfoto.push([x.cu, x.cod, x.id]); return }
-    const body = { pictures: [{ source: main }, ...(await fotosProducto(web, pics, i)), ...PLACAS(x.cu).map(source => ({ source }))] };
+    let inf = []; try { const f0 = web[0] || (await limpiasML(pics))[0]; if (f0) inf = [{ source: await placaDatos(x.cu, it.family_name || it.title, f0) }] } catch (e) { }
+    try { const l = await placaLado(x.cu, it.family_name || it.title); if (l) inf.unshift({ source: l }) } catch (e) { }
+    const body = { pictures: [{ source: main }, ...inf, ...(await fotosProducto(web, pics, i)).slice(0, 9 - inf.length - 1), ...PLACAS(x.cu).map(source => ({ source }))] };
     if (it.price > 1500000) { const cost = await costoDe(t.cod, t.p); if (!cost) { A.err.push([x.id, 'precio raro y sin costo']); }
       else { const U = cost + 10890 + (cost < 33000 ? 3320 : 0); const cf = (it.tags || []).includes('pcj-co-funded'); body.price = it.listing_type_id === 'gold_pro' ? await precioPro(U, x.cu, it.category_id) : Math.round(U / den(x.cu, cf) * (M[x.cu] || 1)) } }
     const j = await post('/api/pub/item/put', { id: x.id, confirmar: true, body }); if (j.ok) A.ok.push([x.id, body.price || '']); else A.err.push([x.id, String(j.error || JSON.stringify(j)).slice(0, 200)]);
@@ -211,5 +240,5 @@ window.STOCKPUB = (() => {
     await Promise.all(Object.values(porCu).map(async L => { for (const t of L) { if (E.parar) break; try { await una(t) } catch (e) { E.err.push([t.cu, t.cod, String(e.message || e).slice(0, 200)]) } E.hechos++ } }));
     E.corriendo = false;
   }
-  return { E, A, arreglar, fotosWeb, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
+  return { E, A, arreglar, fotosWeb, datosTitulo, placaDatos, placaLado, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
 })();
