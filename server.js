@@ -19385,6 +19385,20 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       if (ventas.length) await fetch(`http://127.0.0.1:${PORT}/api/pedauto/clasificar`, { method: 'POST', headers: h, body: JSON.stringify({ ventas }) });
     } catch (e) { console.error('[PEDAUTO] ventas nuevas acordar', e && e.message) }
   }; setInterval(paNuevas, 20 * 60e3); setTimeout(paNuevas, 2 * 60e3);
+  // Cada 2 min: solo las ventas "acordar" que todavía no tienen conversación → el primer mensaje (retira o envía) sale enseguida.
+  let paRapCorr = false;
+  const paRapido = async () => { if (paRapCorr) return; paRapCorr = true;
+    try {
+      const d0 = paLoad(); if (!(d0.config && d0.config.mensajes_activo)) return;
+      const h = { 'x-interno': INTERNO_KEY, 'Content-Type': 'application/json' };
+      const sales = await fetch(`http://127.0.0.1:${PORT}/api/sales?limit=15&shipping=agreement`, { headers: h }).then(r => r.json());
+      const lim = Date.now() - 3 * 864e5;
+      const ventas = (Array.isArray(sales) ? sales : []).filter(s => s.status !== 'cancelled' && !['delivered', 'in_transit'].includes(s.status) && Date.parse(s.date_created || 0) > lim)
+        .map(s => ({ order_id: s.order_id, pack_id: s.pack_id, order_ids: s.order_ids, account_id: s.account_id, account_name: s.account_name, buyer_id: s.buyer_id, buyer_name: s.buyer_name, date_created: s.date_created, shipping_type: s.shipping_type, status: s.status, items: (s.items || []).map(i => ({ id: i.id, sku: i.sku, quantity: i.quantity, title: i.title })) }))
+        .filter(v => !(d0.acordar || {})[paKey(v)]);
+      if (ventas.length) { await fetch(`http://127.0.0.1:${PORT}/api/pedauto/clasificar`, { method: 'POST', headers: h, body: JSON.stringify({ ventas }) }); console.log('[PEDAUTO] acordar nuevas al instante:', ventas.length) }
+    } catch (e) { console.error('[PEDAUTO] acordar rápido', e && e.message) } finally { paRapCorr = false } };
+  setInterval(paRapido, 2 * 60e3); setTimeout(paRapido, 60e3);
   // Cada 30 min (y a los 4 min de arrancar): revisa respuestas y manda recordatorios en las conversaciones "acordar" abiertas.
   const paSeguir = async () => {
     try {
@@ -19525,7 +19539,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       else for (const it of v.items || []) { const c = paSku(it.sku, it.quantity); if (!c) { comps = null; r.motivo = 'La publicación ' + it.id + ' no tiene código de proveedor (SKU "' + (it.sku || '') + '")'; break } comps.push(...c) }
       if (!comps) { r.estado = 'sin_codigo'; out.push(r); continue }
       // stock según la cuenta: JORGE todas las sucursales, el resto solo San Martín (BsAs)
-      const sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
+      // "acordar" que se ENVÍA (no retira): también sirve el stock de Rufino, porque se despacha desde ahí
+      const paA = (d.acordar || {})[v.key]; const seEnvia = v.shipping_type === 'agreement' && (!!(d.envio || {})[v.key] || (paA && ['esperando_datos', 'envio_ok'].includes(paA.etapa)));
+      const sucs = hoja === 'JORGE' || seEnvia ? ['bsas', 'rufino'] : ['bsas'];
       for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; if (c.pedir) continue; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.hoja = su === 'bsas' ? 'STOCKBUENOSAIRES' : 'STOCKRUFINO'; c.ubicacion = u.ubic; c.filas = u.filas; break } } }
       r.comps = comps;
       if (man) { r.manual = { por: man.por, at: man.at }; r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo'; r.motivo = 'Revisada a mano por ' + (man.por || '') + ' (' + new Date(man.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' }) + ')'; out.push(r); continue }
