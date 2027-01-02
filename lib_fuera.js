@@ -103,6 +103,11 @@ module.exports = function montarFuera(ctx) {
     E.corriendo = false; E.fin = Date.now(); guardar();
   }
 
+  if (E && E.corriendo) setTimeout(() => { aplicar().catch(e => { E.corriendo = false; E.error = e.message; guardar() }) }, 45e3);   // retoma después de un reinicio
+  // listas temporales para el navegador (por ejemplo, lo que falta completar de fotos)
+  const TMP = path.join(DATA_DIR, 'tmp_json'); try { fs.mkdirSync(TMP, { recursive: true }) } catch (e) { }
+  route('POST', '/api/tmp/json', async (req, res) => { if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const b = await parseBody(req); const n = String(b.n || '').replace(/[^a-z0-9_]/gi, ''); if (!n) return sendJSON(res, 400, { error: 'falta n' }); fs.writeFileSync(path.join(TMP, n + '.json'), JSON.stringify(b.data || {})); sendJSON(res, 200, { ok: true, lista: 'api/tmp/json?n=' + n + '&' }) });
+  route('GET', '/api/tmp/json', async (req, res) => { if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); const n = String(new URL(req.url, 'http://x').searchParams.get('n') || '').replace(/[^a-z0-9_]/gi, ''); try { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(fs.readFileSync(path.join(TMP, n + '.json'))) } catch (e) { sendJSON(res, 404, { error: 'no existe' }) } });
   route('POST', '/api/fuera/analizar', async (req, res) => { if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); try { sendJSON(res, 200, await analizar()) } catch (e) { sendJSON(res, 500, { error: e.message }) } });
   route('POST', '/api/fuera/aplicar', async (req, res) => { if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (E && E.corriendo) return sendJSON(res, 409, { error: 'ya está corriendo' }); aplicar().catch(e => { if (E) { E.corriendo = false; E.error = e.message; guardar() } }); sendJSON(res, 200, { ok: true }) });
   route('GET', '/api/fuera/estado', async (req, res) => { if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (!E) return sendJSON(res, 200, { estado: 'sin analizar' });
