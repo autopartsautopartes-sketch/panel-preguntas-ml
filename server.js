@@ -14634,6 +14634,14 @@ function registerStock(deps) {
     return s ? { date: best, bsas: s.bsas || {}, rufino: s.rufino || {} } : { date: null, bsas: {}, rufino: {} };
   }
 
+  // Relectura rápida SOLO de las ubicaciones/cantidades del Excel de stock (para Pedidos: cada vez que se entra a la sección)
+  let _ubicCorr = null;
+  global.stockUbicRefresh = () => { if (_ubicCorr) return _ubicCorr; _ubicCorr = (async () => { try {
+      const parsed = parseStockXlsx(await downloadDriveXlsx(STOCK_FILE_ID)); const filasB = parsed[STOCK_SHEET_BSAS] || [], filasR = parsed[STOCK_SHEET_RUF] || [];
+      if (!filasB.length && !filasR.length) return false;
+      const ub = filas => { const o = {}; for (const f of filas) { if (f.red || !(f.cant > 0)) continue; const k = String(f.cod).trim().toUpperCase() + '||' + String(f.prov || '').trim().toUpperCase(); const e = o[k] || (o[k] = { cant: 0, ubic: [], filas: [] }); e.cant += f.cant; if (f.ubic && !e.ubic.includes(f.ubic)) e.ubic.push(f.ubic); e.filas.push({ fila: f.fila, cant: f.cant, ubic: f.ubic }); } return o };
+      fs.writeFileSync(path.join(DATA_DIR, 'stock_ubic.json'), JSON.stringify({ at: new Date().toISOString(), bsas: ub(filasB), rufino: ub(filasR) })); return true
+    } catch (e) { console.error('[STOCK] relectura rápida', e && e.message); return false } finally { setTimeout(() => { _ubicCorr = null }, 1000) } })(); return _ubicCorr };
   let _running = false;
   async function refreshStock(origen) {
     if (_running) return { busy: true };
@@ -19444,6 +19452,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   route('POST', '/api/pedauto/clasificar', async (req, res) => {
     const sess = paUser(req); if (!sess) return sendJSON(res, 403, { error: 'Sin permiso' });
     const b = await parseBody(req); const ventas = (Array.isArray(b.ventas) ? b.ventas : []).slice(0, 600);
+    // stock al día: si la lectura del Excel tiene más de 2 min, se vuelve a leer (una venta de hace un rato ya pudo sacar la pieza)
+    { const s0 = paStock(); if ((!s0 || Date.now() - Date.parse(s0.at || 0) > 2 * 60e3) && global.stockUbicRefresh) { try { await Promise.race([global.stockUbicRefresh(), new Promise(z => setTimeout(z, 25000))]) } catch (e) { } } }
     const db = loadDB(); const d = paLoad(); const st = paStock();
     const enPrep = new Set((db.prep_orders || []).flatMap(o => [String(o.order_id), ...(o.order_ids || []).map(String), o.pack_id ? String(o.pack_id) : '']).filter(Boolean));
     const ords = (db.sale_orders || []).filter(o => o.type === 'pedido');
