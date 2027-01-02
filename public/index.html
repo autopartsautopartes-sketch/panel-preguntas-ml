@@ -485,7 +485,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
       <a onclick="showSection('claims')" id="nav-claims" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4"/></svg><span>Reclamos</span>
       </a>
-      <a onclick="showSection('asistente')" id="nav-asistente">
+      <a onclick="showSection('asistente')" id="nav-asistente" style="display:none">
         <svg class="nvic" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 7V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="13" r="1.2"/><circle cx="15" cy="13" r="1.2"/></svg><span>Asistente</span>
       </a>
       <a onclick="showSection('orders')" id="nav-orders" style="display:none">
@@ -716,6 +716,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         document.getElementById('loginScreen').style.display = 'none';
         document.getElementById('app').style.display = 'block';
         document.getElementById('currentUser').textContent = currentUser.username;
+        try { window.__asUser = { role: currentUser.role, username: currentUser.username }; window.ASISTENTE && ASISTENTE.flotante(currentUser.role, currentUser.username); if (currentUser.role === 'admin') document.getElementById('nav-asistente').style.display = '' } catch (e) {}
         if (currentUser.role === 'admin') {
           document.getElementById('nav-users').style.display = '';
           document.getElementById('nav-cotizador').style.display = '';
@@ -866,6 +867,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         document.getElementById('loginScreen').style.display = 'none';
         document.getElementById('app').style.display = 'block';
         document.getElementById('currentUser').textContent = currentUser.username;
+        try { window.__asUser = { role: currentUser.role, username: currentUser.username }; window.ASISTENTE && ASISTENTE.flotante(currentUser.role, currentUser.username); if (currentUser.role === 'admin') document.getElementById('nav-asistente').style.display = '' } catch (e) {}
         if (currentUser.role === 'admin') {
           document.getElementById('nav-users').style.display = '';
           document.getElementById('nav-cotizador').style.display = '';
@@ -16176,7 +16178,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
   <option value="CROMOSOL">
 </datalist>
 <script src="/pedauto.js?v=29"></script>
-<script src="/asistente.js?v=2"></script>
+<script src="/asistente.js?v=3"></script>
 <script src="/reemplazo.js?v=4"></script>
 </body>
 </html>
