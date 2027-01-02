@@ -20,16 +20,17 @@ module.exports = function montarAsistente(ctx) {
   function manual(n) { try { return fs.readFileSync(manPath(n), 'utf8') } catch (e) { } try { return fs.readFileSync(path.join(MAN_DIR, n + '.md'), 'utf8') } catch (e) { return '' } }
 
   // ---------- catálogo ----------
-  let CAT = null, CAT_AT = 0;
+  let CAT = null, CAT_AT = 0, CAT_ORIGEN = '', CAT_ERR = '';
   async function bajarSupabase(n) {
     const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY;
     if (!url || !key) return null;
     const r = await fetch(url.replace(/\/$/, '') + '/storage/v1/object/privado/asistente/' + n + '.json.gz', { headers: { apikey: key, Authorization: 'Bearer ' + key } });
-    if (!r.ok) return null; return Buffer.from(await r.arrayBuffer());
+    if (!r.ok) { CAT_ERR = n + ': HTTP ' + r.status; return null } return Buffer.from(await r.arrayBuffer());
   }
   async function cargarCatalogo(forzar) {
     if (CAT && !forzar && Date.now() - CAT_AT < 6 * 3600e3) return CAT;
-    const leer = async n => { let b = null; try { b = await bajarSupabase(n) } catch (e) { } if (!b) b = fs.readFileSync(path.join(__dirname, 'data_catalogo', n + '.json.gz')); return JSON.parse(zlib.gunzipSync(b).toString('utf8')) };
+    const orig = {}; CAT_ERR = '';
+    const leer = async n => { let b = null; try { b = await bajarSupabase(n) } catch (e) { CAT_ERR = n + ': ' + e.message } orig[n] = b ? 'supabase' : 'copia del panel'; if (!b) b = fs.readFileSync(path.join(__dirname, 'data_catalogo', n + '.json.gz')); return JSON.parse(zlib.gunzipSync(b).toString('utf8')) };
     const [prod, vari, apl, car] = await Promise.all(['productos', 'variantes', 'aplicaciones', 'caracteristicas'].map(leer));
     const P = new Map(prod.map(p => [p.id, Object.assign({}, p, { codigos: [], apl: [], car: [] })]));
     const COD = new Map();
@@ -37,7 +38,7 @@ module.exports = function montarAsistente(ctx) {
     for (const [id, marca, modelo, version, d, h] of apl) { const p = P.get(id); if (p && p.apl.length < 60) p.apl.push([marca, modelo, version, d, h]) }
     for (const [id, col, val] of car) { const p = P.get(id); if (p && p.car.length < 20) p.car.push([col, val]) }
     const IDX = [...P.values()].map(p => ({ id: p.id, t: N([p.rubro, p.desc, p.oem, p.lado].join(' ')), a: N(p.apl.map(a => a.slice(0, 3).join(' ')).join(' ')) }));
-    CAT = { P, COD, IDX }; CAT_AT = Date.now(); return CAT;
+    CAT = { P, COD, IDX }; CAT_AT = Date.now(); CAT_ORIGEN = [...new Set(Object.values(orig))].join(' + '); return CAT;
   }
   // refresco diario (08:30 AR) + al arrancar en segundo plano
   setTimeout(() => cargarCatalogo(true).catch(e => console.error('[ASIS] catálogo', e.message)), 90e3);
@@ -155,6 +156,6 @@ ${esAdmin ? '\n=== SOLO ADMIN: PRECIOS Y MÁRGENES ===\n' + manual('manual_admin
   route('GET', '/api/asistente/registro', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
     let L = []; try { L = fs.readFileSync(logPath, 'utf8').trim().split('\n').slice(-200).map(x => JSON.parse(x)).reverse() } catch (e) { }
-    sendJSON(res, 200, { registro: L, catalogo: CAT ? { productos: CAT.P.size, al: new Date(CAT_AT).toISOString(), origen: process.env.SUPABASE_SECRET_KEY ? 'supabase' : 'copia del panel' } : null });
+    sendJSON(res, 200, { registro: L, catalogo: CAT ? { productos: CAT.P.size, al: new Date(CAT_AT).toISOString(), origen: CAT_ORIGEN, error: CAT_ERR || undefined } : null });
   });
 };
