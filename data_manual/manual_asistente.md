@@ -124,5 +124,5 @@
 
 ## 10. Permisos
 
-- **Admin**: ve y edita este manual, la configuración del bot y su registro.
-- **Demás usuarios**: solo el asistente, para hacerle preguntas. El asistente no crea, no modifica ni borra nada.
+- **Admin**: ve y edita este manual, la configuración del bot y su registro. Tiene además una parte aparte, solo para él, con la fórmula de precios y los márgenes (el asistente la usa únicamente cuando pregunta el admin).
+- **Demás usuarios**: solo el asistente, para hacerle preguntas. El asistente no crea, no modifica ni borra nada, y no les muestra costos, márgenes ni la fórmula de precios.
