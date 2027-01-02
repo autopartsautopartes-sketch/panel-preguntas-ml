@@ -27,7 +27,10 @@ module.exports = function montarMarcas(ctx) {
     n = sinMarca(n, marcas).replace(/ {2,}/g, ' ').trim(); if (!/adaptable a/i.test(n)) return null;
     const pasos = [x => x.replace(/\b((?:19|20)\d\d)(?: (?:19|20)\d\d)+ ((?:19|20)\d\d)\b/g, '$1/$2'), x => x.replace(/\b(\d{4}) (?:\d{4} )*(?:Al|A) (\d{4})\b/gi, '$1/$2'), x => x.replace(/\b(\d{2}) (?:\d{2} )*(?:Al|A) (\d{2,4})\b/gi, '$1/$2'),
       x => x.replace(/\bDelantero\b/i, 'Del').replace(/\bDelantera\b/i, 'Del'), x => x.replace(/\bTrasero\b/i, 'Tras').replace(/\bTrasera\b/i, 'Tras'),
-      x => x.replace(/\bIzquierdo\b/i, 'Izq').replace(/\bDerecho\b/i, 'Der')];
+      x => x.replace(/\bIzquierdo\b/i, 'Izq').replace(/\bDerecho\b/i, 'Der'),
+      x => x.replace(/\s*\b(Nuevo|Nueva|Importado|Importada|Original|Calidad|Premium|Primera)\b/gi, ''), x => x.replace(/\bExterior\b/i, 'Ext').replace(/\bExt\.(?=\s)/i, 'Ext'),
+      x => x.replace(/\bIzquierda\b/i, 'Izq').replace(/\bDerecha\b/i, 'Der').replace(/\bEl[eé]ctric([oa])\b/i, 'Elect'),
+      x => x.replace(/\s*\([^)]*\)/g, ''), x => x.replace(/\b(19|20)(\d\d)\/(19|20)(\d\d)\b/g, '$2/$4')];   // si aun así no entra, se saltea y queda en la lista para hacerla a mano
     for (const f of pasos) { if (n.length <= 60) break; n = f(n).replace(/ {2,}/g, ' ').trim() }
     return n.length <= 60 ? n : null;
   }
@@ -38,11 +41,15 @@ module.exports = function montarMarcas(ctx) {
     return out;
   }
   const REF = { ANTO: 'MLA2104884620' };   // ANTO: stock multiorigen
-  async function una(x, marcas) {
+  async function una(x, marcas, i) {
     const { cu, id } = x; const rx = RX(marcas);
     const it = await ml(cu, '/items/' + id);
     if (!it || it.deleted || (it.sub_status || []).includes('deleted') || !['active', 'paused'].includes(it.status)) return { cu, id, res: 'saltada', motivo: 'no está activa ni pausada (' + (it && it.status) + ')' };
     const viejoT = it.family_name || it.title || x.t;
+    const enc = (J.enCurso || {})[i]; if (enc && enc.nuevo) {   // se reinició en el medio: la nueva ya estaba creada, solo falta terminar
+      let lt = null; try { lt = await api('/api/listado/cambiar-id', { hoja: cu, cambios: [{ viejo: id, nuevo: enc.nuevo, tc: enc.titulo }] }) } catch (e) { }
+      const d = await api('/api/items/eliminar', { ids: [id], confirmar: true }); const de = ((d && d.resultados) || [])[0] || {}; delete J.enCurso[i];
+      return { cu, id, res: 'republicada', nuevo: enc.nuevo, titulo: enc.titulo, vieja: de.estado || 'no se pudo eliminar', listado: lt && lt.cambiadas ? 'ok' : 'NO' } }
     if (!rx.test(it.title || '') && !rx.test(it.family_name || '')) { await api('/api/listado/cambiar-id', { hoja: cu, cambios: [{ viejo: id, nuevo: id, tc: it.title }] }); return { cu, id, res: 'ya estaba bien', titulo: it.title } }
     const nt = nuevoTitulo(viejoT, marcas); if (!nt) return { cu, id, res: 'saltada', motivo: 'no entra "Adaptable A" en 60 letras: ' + viejoT };
     let desc = ''; try { desc = (await ml(cu, '/items/' + id + '/description')).plain_text || '' } catch (e) { }
@@ -77,17 +84,19 @@ module.exports = function montarMarcas(ctx) {
       let cambio = false; for (const m of er.matchAll(/\[([A-Z_,\s]+)\] (?:are|is) (?:conditionally )?required/g)) for (const a of m[1].split(',').map(z => z.trim())) if (DEF[a] && !item.attributes.some(z => z.id === a)) { item.attributes.push({ id: a, value_name: DEF[a] }); cambio = true }
       if (cambio) c = await api('/api/items/crear', { cuenta: cu, item, descripcion: d2, aplicar: true }) }
     if (!c.id) return { cu, id, res: 'error', motivo: String(c.error || 'Mercado Libre no aceptó la nueva').slice(0, 300) };
+    J.enCurso = J.enCurso || {}; J.enCurso[i] = { nuevo: c.id, titulo: nt }; guardar();
     try { await api('/api/compat/copiar', { items: [{ a: c.id, de: [id] }], aplicar: true }) } catch (e) { }
     if (it.status === 'paused' && !REF[cu]) { try { await api('/api/pub/pausar', { ids: [c.id], confirmar: true }) } catch (e) { } }
     if (REF[cu] && it.status === 'active') { try { await api('/api/pub/stock', { ids: [c.id], qty: it.available_quantity || 20, confirmar: true, activar: true, ref: REF[cu] }) } catch (e) { } }
     let lt = null; try { lt = await api('/api/listado/cambiar-id', { hoja: cu, cambios: [{ viejo: id, nuevo: c.id, tc: nt }] }) } catch (e) { }
     const d = await api('/api/items/eliminar', { ids: [id], confirmar: true }); const de = ((d && d.resultados) || [])[0] || {};
+    delete J.enCurso[i];
     return { cu, id, res: 'republicada', nuevo: c.id, titulo: nt, vieja: de.estado || 'no se pudo eliminar', listado: lt && lt.cambiadas ? 'ok' : 'NO' };
   }
   async function correr() {
     if (!J || J.corriendo === 'si' && J._vivo) return; J.corriendo = 'si'; J._vivo = true; guardar();
     const porCu = {}; J.lista.forEach((x, i) => { if (!J.hechos[i]) (porCu[x.cu] = porCu[x.cu] || []).push(i) });
-    await Promise.all(Object.values(porCu).map(async L => { for (const i of L) { if (J.parar) break; let r; try { r = await una(J.lista[i], J.marcas) } catch (e) { r = { cu: J.lista[i].cu, id: J.lista[i].id, res: 'error', motivo: String(e.message || e).slice(0, 200) } } J.hechos[i] = r; J.n = Object.keys(J.hechos).length; guardar() } }));
+    await Promise.all(Object.values(porCu).map(async L => { for (const i of L) { if (J.parar) break; let r; try { r = await una(J.lista[i], J.marcas, i) } catch (e) { r = { cu: J.lista[i].cu, id: J.lista[i].id, res: 'error', motivo: String(e.message || e).slice(0, 200) } } J.hechos[i] = r; J.n = Object.keys(J.hechos).length; guardar() } }));
     J.corriendo = J.parar ? 'detenido' : 'terminado'; J._vivo = false; J.fin = Date.now(); guardar();
   }
   if (J && J.corriendo === 'si') { J._vivo = false; setTimeout(() => correr().catch(e => console.error('[MARCAS]', e.message)), 60e3) }   // retoma después de un reinicio
@@ -106,6 +115,11 @@ module.exports = function montarMarcas(ctx) {
     const R = Object.values(J.hechos); const cuenta = {}; for (const r of R) cuenta[r.res] = (cuenta[r.res] || 0) + 1;
     const q = new URL(req.url, 'http://x').searchParams;
     sendJSON(res, 200, { estado: J.corriendo, total: J.lista.length, hechas: R.length, resultado: cuenta, inicio: J.inicio, fin: J.fin, detalle: q.get('detalle') ? R.filter(r => !q.get('solo') || r.res === q.get('solo')).slice(0, 500) : undefined });
+  });
+  route('POST', '/api/marcas/reintentar', async (req, res) => {   // vuelve a pasar las que quedaron por título largo o error
+    if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (!J) return sendJSON(res, 404, { error: 'no hay tarea' });
+    let n = 0; for (const [k, r] of Object.entries(J.hechos)) if (r.res === 'error' || (r.res === 'saltada' && /60 letras/.test(r.motivo || ''))) { delete J.hechos[k]; n++ }
+    J.parar = false; guardar(); if (!(J.corriendo === 'si' && J._vivo)) correr().catch(e => console.error('[MARCAS]', e.message)); sendJSON(res, 200, { ok: true, vuelven: n });
   });
   route('POST', '/api/marcas/detener', async (req, res) => { if (!admin(req)) return sendJSON(res, 403, { error: 'Solo admin' }); if (J) { J.parar = true; guardar() } sendJSON(res, 200, { ok: true }) });
 };
