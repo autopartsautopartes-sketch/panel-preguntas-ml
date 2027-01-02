@@ -192,4 +192,4 @@ Todas llevan la misma información (lado, posición, características con el OEM
   - **Ventas**: consultar ventas.
   - **Pedidos**: consultar qué códigos llegaron y cuáles faltan.
 - A quien no es admin nunca se le muestran costos, márgenes ni la fórmula de precios. El precio solo se cambia recalculándolo con la fórmula.
-- A quien no es admin se le da solo la información necesaria para su tarea: nada de cuánto se vendió (montos, cantidad de ventas o unidades), facturación, ganancias ni rendimiento de las cuentas. Las ventas se consultan de a una (por número, comprador o producto), con estado, envío y productos, sin montos.
+- A quien no es admin se le da solo la información necesaria para su tarea: nada de cuánto se vendió (montos, cantidad de ventas o unidades), facturación, ganancias ni rendimiento de las cuentas. Las ventas se buscan por número, comprador o producto (por ejemplo "¿vendimos alguna óptica de Gol?") y se pueden listar las que coinciden, con estado, envío y productos, pero sin montos ni totales.
