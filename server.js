@@ -20023,6 +20023,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       sendJSON(res, 200, { ok: true, agregadas: nuevas.length, ya: filas.length - nuevas.length, rango: (r.updates || {}).updatedRange });
     } catch (e) { sendJSON(res, 500, { error: e.message }) }
   });
+  try { require('./lib_fuera')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, mlGet, INTERNO_KEY, PORT }) } catch (e) { console.error('[FUERA] no montado', e.message) }
   try { require('./lib_marcas')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, SP, LT_ID, ltQ, INTERNO_KEY, PORT }) } catch (e) { console.error('[MARCAS] no montado', e.message) }
   try { require('./lib_asistente')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, SP, LT_ID, ltQ, loadDB, getValidToken, mlGet, mlPut, cpDueno, INTERNO_KEY, PORT }) } catch (e) { console.error('[ASIS] no montado', e.message) }
   try { require('./lib_bot')({ route, requireAuth, parseBody, sendJSON, DATA_DIR, loadDB, getValidToken, mlGet, INTERNO_KEY, PORT }) } catch (e) { console.error('[BOT] no montado', e.message) }
