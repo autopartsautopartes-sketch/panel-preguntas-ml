@@ -241,6 +241,28 @@ window.STOCKPUB = (() => {
     const porCu = {}; for (const x of items) (porCu[x.cu] = porCu[x.cu] || []).push(x);
     await Promise.all(Object.values(porCu).map(async L => { for (const x of L) { if (E.parar) break; try { await Promise.race([arreglarUna(x, TT), new Promise((_, er) => setTimeout(() => er(new Error('tiempo')), 180000))]) } catch (e) { A.err.push([x.id, String(e.message || e).slice(0, 200)]) } A.hechos++ } }));
     A.corriendo = false }
+  // Completa publicaciones existentes (vencidas recreadas): portada con la infografía de la cuenta, placa de la pieza/lado, fotos de la web, placas de la cuenta y descripción nueva.
+  // Si el código ya no existe en ningún proveedor, la pausa y la anota para re-codificar.
+  const C = { hechos: 0, total: 0, ok: [], pausadas: [], sinfoto: [], err: [], corriendo: false };
+  async function completarUna(id, x) {
+    const it = await ml(x.cu, '/items/' + id); if (!it || !it.id) { C.err.push([id, 'no leo']); return } if (it.status === 'closed') { C.err.push([id, 'cerrada']); return }
+    const cost = await costoDe(x.codcat, x.prov) || await costoDe(x.cod, x.prov);
+    if (!cost) { if (it.status !== 'paused') await post('/api/pub/item/put', { id, confirmar: true, body: { status: 'paused' } }); C.pausadas.push([x.cu, id, x.cod, x.t]); return }
+    const tit = it.title || it.family_name || x.t; const web = await fotosWeb(x.codcat); const cur = (it.pictures || []).map(p => p.id);
+    let f0 = web[0] || (await limpiasML(cur))[0]; const pics = [];
+    if (f0) { const d = Object.assign(await datosTitulo(tit), { cuenta: x.cu }); const u0 = /^https?:/.test(f0) ? f0 : 'https://http2.mlstatic.com/D_' + f0 + '-O.jpg';
+      pics.push({ source: await FOTOSML.subir(await FOTOSML.info(u0, null, d), 'CMP_' + id + '_0') });
+      try { const l = await placaLado(x.cu, tit); if (l) pics.push({ source: l }) } catch (e) { }
+      pics.push(...(await fotosProducto(web, cur, 0)).slice(0, 9 - pics.length)); pics.push(...PLACAS(x.cu).map(source => ({ source })));
+      const r = await post('/api/pub/item/put', { id, confirmar: true, body: { pictures: pics.map(p => p.source && p.source.startsWith('/') ? { source: location.origin + p.source } : p) } });
+      if (!r.ok) C.err.push([id, 'fotos: ' + String(r.error || '').slice(0, 120)]) } else C.sinfoto.push([x.cu, id, x.cod, tit]);
+    const dj = await post('/api/pub/item/texto', { id, descripcion: x.desc, confirmar: true }); if (!(dj && dj.descripcion === 'ok')) C.err.push([id, 'desc: ' + JSON.stringify(dj).slice(0, 120)]);
+    C.ok.push(id) }
+  async function completar(lista, desde) {
+    C.corriendo = true; const J = await (await fetch('/' + (lista || 'completar.json') + '?' + Date.now())).json(); const ids = Object.keys(J).slice(desde || 0); C.total = ids.length;
+    const porCu = {}; for (const id of ids) (porCu[J[id].cu] = porCu[J[id].cu] || []).push(id);
+    await Promise.all(Object.values(porCu).map(async L => { for (const id of L) { if (E.parar) break; try { await Promise.race([completarUna(id, J[id]), new Promise((_, er) => setTimeout(() => er(new Error('tiempo')), 180000))]) } catch (e) { C.err.push([id, String(e.message || e).slice(0, 150)]) } C.hechos++ } }));
+    C.corriendo = false }
   async function iniciar(lista, cuentas) {
     LISTA = lista; E.parar = false; E.corriendo = true;
     let hechos = new Set(); try { hechos = new Set(JSON.parse(localStorage.getItem('stockpub_' + LISTA) || '[]').map(x => x.split('|').slice(0, 2).join('|'))) } catch (e) { }
@@ -250,5 +272,5 @@ window.STOCKPUB = (() => {
     await Promise.all(Object.values(porCu).map(async L => { for (const t of L) { if (E.parar) break; try { await una(t) } catch (e) { E.err.push([t.cu, t.cod, String(e.message || e).slice(0, 200)]) } E.hechos++ } }));
     E.corriendo = false;
   }
-  return { E, A, arreglar, fotosWeb, datosTitulo, placaDatos, placaLado, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
+  return { E, A, C, completar, arreglar, fotosWeb, datosTitulo, placaDatos, placaLado, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
 })();
