@@ -26,6 +26,8 @@ module.exports = function montarAsistente(ctx) {
       const r1 = tramo(R, '### Juegos (izquierdo + derecho)', '## 6.'), t1 = tramo(t, '### Juegos (izquierdo + derecho)', '## 6.'); if (r1 && t1) t = t.slice(0, t1[0]) + R.slice(r1[0], r1[1]) + t.slice(t1[1]); else if (r1) { const k = t.indexOf('## 6.'); if (k >= 0) t = t.slice(0, k) + R.slice(r1[0], r1[1]) + t.slice(k) }
       const r2 = tramo(R, '## 10. Permisos', null), t2 = tramo(t, '## 10. Permisos', null); if (r2 && t2) t = t.slice(0, t2[0]) + R.slice(r2[0]); else if (r2) t += '\n\n' + R.slice(r2[0]);
       fs.writeFileSync(f, t); console.log('[ASIS] manual del admin actualizado con las secciones nuevas') } } } catch (e) { console.error('[ASIS] manual', e.message) }
+  try { const f = manPath('manual_asistente'); if (fs.existsSync(f)) { const t = fs.readFileSync(f, 'utf8'); const viejo = '- **Hyundai**: nunca "Hyundai" en el título (lo denuncian). Se publica como "Adaptable A" + modelo.';
+    if (t.includes(viejo)) fs.writeFileSync(f, t.replace(viejo, '- **Hyundai, Kia e Iveco**: nunca la marca en el título (las denuncian), ni en la descripción. Se publica como "Adaptable A" + el modelo, sin la marca (ej. "Optica Adaptable A Tucson 2016/2019 Derecha"). Las publicaciones que tengan la marca se eliminan y se vuelven a publicar así.')) } } catch (e) { }
   function manual(n) { try { return fs.readFileSync(manPath(n), 'utf8') } catch (e) { } try { return fs.readFileSync(path.join(MAN_DIR, n + '.md'), 'utf8') } catch (e) { return '' } }
 
   // ---------- catálogo ----------
@@ -153,14 +155,14 @@ module.exports = function montarAsistente(ctx) {
     const car = []; if (p) for (const [a, b] of p.car || []) if (!/^(lado|marca)$/i.test(a)) car.push(cap(a) + ': ' + cap(b));
     const oems = [...new Set(ps.filter(Boolean).map(x => x.oem).filter(Boolean))]; if (oems.length) car.push('Código OEM: ' + oems.join(' / '));
     const comp = []; const vistos = new Set();
-    for (const x of ps.filter(Boolean)) for (const [m, mo, ve, d, h] of x.apl || []) { const k = [m, mo, d, h].join('|'); if (vistos.has(k)) continue; vistos.add(k); comp.push({ m: String(m || '').toUpperCase(), mo: String(mo || '').toUpperCase(), anios: d ? (h && h !== d ? d + ' a ' + h : d + (h ? '' : ' en adelante')) : '' }) }
+    for (const x of ps.filter(Boolean)) for (const [m, mo, ve, d, h] of x.apl || []) { const k = [m, mo, d, h].join('|'); if (vistos.has(k)) continue; vistos.add(k); comp.push({ m: /^(hyundai|kia|iveco)$/i.test(String(m || '').trim()) ? '' : String(m || '').toUpperCase(), mo: String(mo || '').toUpperCase(), anios: d ? (h && h !== d ? d + ' a ' + h : d + (h ? '' : ' en adelante')) : '' }) }
     const L = juego ? null : ladoDe(p ? p.lado : '', '') || ladoDe(titulo, '');
     return { L, pos, car, comp, juego };
   }
   function descCuenta(cu, titulo, d, linkOtro) {
     const T = String(titulo).toUpperCase().replace(/\bIZQ\b/g, 'IZQUIERDO').replace(/\bDER\b/g, 'DERECHO'); const Tn = String(titulo).replace(/\bIzq\b/g, 'Izquierdo').replace(/\bDer\b/g, 'Derecho');
     const lt = d.L === 'D' ? 'derecho (lado acompañante)' : d.L === 'I' ? 'izquierdo (lado conductor)' : null, otro = d.L === 'D' ? 'izquierdo (conductor)' : d.L === 'I' ? 'derecho (acompañante)' : null;
-    const comp = d.comp.map(c => (c.m + ' ' + c.mo + ' ' + c.anios).trim()), compA = d.comp.map(c => (c.m + ' - ' + c.mo + ' ' + c.anios).trim());
+    const comp = d.comp.map(c => ((c.m ? c.m + ' ' : '') + c.mo + ' ' + c.anios).trim()), compA = d.comp.map(c => ((c.m ? c.m + ' - ' : '') + c.mo + ' ' + c.anios).trim());
     const otroTxt = link => link ? 'Miralo acá: ' + link : 'solicitá el link en preguntas.';
     const inc = 'INCLUYE: LADO IZQUIERDO (CONDUCTOR) + LADO DERECHO (ACOMPAÑANTE). SE VENDE EL JUEGO.';
     let s = '';
@@ -221,7 +223,7 @@ module.exports = function montarAsistente(ctx) {
   }
   function validarTitulo(t) {
     t = String(t || '').replace(/\s+/g, ' ').trim(); if (!t) return 'Falta el título'; if (t.length > 60) return 'El título tiene ' + t.length + ' caracteres (máximo 60)';
-    if (/hyundai/i.test(t)) return 'No se puede usar "Hyundai" en el título: va "Adaptable A" + el modelo'; return null;
+    const mk = t.match(/\b(hyundai|kia|iveco)\b/i); if (mk) return 'No se puede poner la marca "' + mk[1] + '" en el título (la denuncian): va "Adaptable A" + el modelo, sin la marca'; return null;
   }
 
   // ---------- herramientas ----------
@@ -395,7 +397,7 @@ module.exports = function montarAsistente(ctx) {
     const system = `Sos el asistente interno del panel de AUTOCHAP (repuestos de autos). Hoy: ${hoy}. Te consulta ${esAdmin ? 'el ADMINISTRADOR' : 'un empleado (usuario ' + (sess.username || sess.user || '') + ', rol ' + sess.role + ')'}.
 Permisos de este usuario: ${esAdmin ? 'ADMIN (todo)' : roles}. Solo podés ayudar con lo que permiten sus herramientas:
 ${P.preguntas ? '- Preguntas: consultar publicaciones, catálogo, equivalencias, compatibilidades, atributos y stock; y PREPARAR crear, copiar a otra cuenta, modificar, recalcular el precio con la fórmula, o borrar publicaciones.\n' : ''}${P.ventas ? '- Ventas: consultar ventas (buscar_ventas).\n' : ''}${P.pedidos ? '- Pedidos: consultar qué códigos llegaron y cuáles faltan (estado_pedidos).\n' : ''}Si te piden algo fuera de sus permisos, decí que su usuario no tiene acceso a eso.
-${P.preguntas ? `Acciones (crear, copiar, modificar, precio, borrar): las herramientas proponer_* NO ejecutan nada; preparan una tarjeta con botón Confirmar. Nunca digas que algo ya se hizo: decí que quedó preparado para que lo confirme. Usá los datos reales que devuelven. El precio SIEMPRE sale de la fórmula (proponer_precio o el de proponer_crear/copiar): no se pone a mano; si piden un precio puntual, explicá que solo se recalcula con la fórmula. Para borrar, si no dijo el modo, preguntá antes: ¿finalizarla (se puede volver a publicar) o eliminarla (no se puede deshacer)? Para crear, si no dijo el tipo (Clásica, Clásica co-financiada 3 cuotas o Premium 6 cuotas), preguntá. Si pide varias publicaciones, prepará una propuesta por cada una (máximo 5 por mensaje). Al crear o copiar, armá SIEMPRE el título con el modelo de título de la cuenta destino (sección "Reglas por cuenta" del manual) y respetá las reglas de títulos; para juegos usá codigo + codigo_otro_lado. La descripción la arma el sistema con el formato de la cuenta y la fila de LISTADOS_TODOS se agrega sola en la hoja de esa cuenta.` : ''}
+${P.preguntas ? `Acciones (crear, copiar, modificar, precio, borrar): las herramientas proponer_* NO ejecutan nada; preparan una tarjeta con botón Confirmar. Nunca digas que algo ya se hizo: decí que quedó preparado para que lo confirme. Usá los datos reales que devuelven. El precio SIEMPRE sale de la fórmula (proponer_precio o el de proponer_crear/copiar): no se pone a mano; si piden un precio puntual, explicá que solo se recalcula con la fórmula. Para borrar, si no dijo el modo, preguntá antes: ¿finalizarla (se puede volver a publicar) o eliminarla (no se puede deshacer)? Para crear, si no dijo el tipo (Clásica, Clásica co-financiada 3 cuotas o Premium 6 cuotas), preguntá. Si pide varias publicaciones, prepará una propuesta por cada una (máximo 5 por mensaje). Hyundai, Kia e Iveco: NUNCA la marca en el título ni en la descripción (las denuncian); se escribe "Adaptable A" + el modelo (ej. "Optica Adaptable A Tucson 2016/2019 Derecha"). Al crear o copiar, armá SIEMPRE el título con el modelo de título de la cuenta destino (sección "Reglas por cuenta" del manual) y respetá las reglas de títulos; para juegos usá codigo + codigo_otro_lado. La descripción la arma el sistema con el formato de la cuenta y la fila de LISTADOS_TODOS se agrega sola en la hoja de esa cuenta.` : ''}
 Usá siempre las herramientas para buscar los datos; nunca inventes códigos, compatibilidades, precios ni stock. Si no encontrás algo, decilo.
 Respondé en español de Argentina (voseo), corto y claro. Pasá links de las publicaciones cuando las nombres.
 ${esAdmin ? '' : 'IMPORTANTE: este usuario NO es admin: no le muestres costos de proveedor, márgenes ni la fórmula de precios; si pregunta, respondé que esa información es solo para el administrador.'}
