@@ -50,20 +50,20 @@ module.exports = function montarFuera(ctx) {
     for (const r of F) {
       const v = V[r.id]; const cl = codigoListado(r); const o = { cu: r.cu, id: r.id, titulo: (v && v.title) || r.tl || r.tc, codigo: cl ? cl.cod : r.c, proveedor: cl ? cl.prov : r.p, estado: v ? v.status : 'no existe', vendidas: v ? v.sold_quantity : 0 };
       if (!v || (v.sub_status || []).includes('deleted')) o.decision = 'ya no existe';
-      else if (yaEn.has(r.id)) o.decision = 'ya estaba en LISTADOS';
       else if (v.status === 'closed') o.decision = 'eliminar (finalizada)';
       else if (!cl) o.decision = 'revisar código';
       else if (!cl.costo) o.decision = 'LISTADOS + pausar (el código no está en ningún proveedor: re-codificar)';
       else if (MARCAS.test(o.titulo)) o.decision = 'LISTADOS + pasar a "Adaptable A"';
       else o.decision = 'LISTADOS + mejorar';
+      if (yaEn.has(r.id) && /^LISTADOS/.test(o.decision)) o.decision = o.decision.replace(/^LISTADOS/, 'ya en LISTADOS');
       o._cl = cl; o._r = r; R.push(o);
     }
     // repetidas dentro de la misma cuenta (mismo código y mismo título): queda la que más vendió
-    const grupos = {}; for (const o of R) if (/^LISTADOS/.test(o.decision)) { const k = o.cu + '|' + N(o.codigo) + '|' + N(o.titulo); (grupos[k] = grupos[k] || []).push(o) }
+    const grupos = {}; for (const o of R) if (/LISTADOS/.test(o.decision)) { const k = o.cu + '|' + N(o.codigo) + '|' + N(o.titulo); (grupos[k] = grupos[k] || []).push(o) }
     for (const g of Object.values(grupos)) if (g.length > 1) { g.sort((a, b) => (b.vendidas || 0) - (a.vendidas || 0) || (a.estado === 'active' ? -1 : 1)); for (const o of g.slice(1)) { o.decision = 'eliminar (repetida de ' + g[0].id + ')' } }
     // repetidas contra lo que ya está en LISTADOS de la misma cuenta
     const idx = {}; for (const x of L) { const k = A().alias(x.cuenta === 'RUIZ' ? 'DARIO' : x.cuenta) + '|' + N(x.c[0]) + '|' + N(x.titulo); idx[k] = x.id }
-    for (const o of R) if (/^LISTADOS/.test(o.decision)) { const k = o.cu + '|' + N(o.codigo) + '|' + N(o.titulo); if (idx[k] && idx[k] !== o.id) o.decision = 'eliminar (repetida de ' + idx[k] + ', que ya está en LISTADOS)' }
+    for (const o of R) if (/LISTADOS/.test(o.decision)) { const k = o.cu + '|' + N(o.codigo) + '|' + N(o.titulo); if (idx[k] && idx[k] !== o.id) o.decision = 'eliminar (repetida de ' + idx[k] + ', que ya está en LISTADOS)' }
     E = { analizado: Date.now(), filas: R.map(({ _cl, _r, ...o }) => Object.assign(o, { _r, combo: !!(_cl && _cl.combo), piezas: _cl ? _cl.piezas : [] })), aplicado: {} }; guardar();
     return resumen();
   }
