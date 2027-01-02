@@ -10,7 +10,12 @@ window.PUBLICADOR = (() => {
   async function fotos(x, n) {   // solo la principal se aloja en el panel; el resto son las fotos originales y las placas
     const d = Object.assign({ delantero: x.del, cuenta: x.cu }, x.info);
     const main = await FOTOSML.subir(await FOTOSML.info(x.prod[0], x.otroFoto ? x.otroFoto[0] : null, d), 'L_' + n + '_0');
-    return [main].concat(x.juego ? x.prod : x.prod.slice(1)).concat(x.placas || []).map(u => String(u).startsWith('/') ? location.origin + u : u);
+    let lad = []; try { const low = String(x.titulo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); const pz = FOTOSML.piezaDe(low);
+      let L = x.juego || /izquierd.*derech|derech.*izquierd|ambos lados/.test(low) ? null : /derech|acompan/.test(low) ? 'D' : /izquierd|conductor/.test(low) ? 'I' : null;
+      if (pz || L) { const dl = /delanter/.test(low), tr = /traser/.test(low); const pos = pz === 'puerta' ? 'PUERTA' + (dl ? ' DELANTERA' : tr ? ' TRASERA' : '') : dl ? 'DELANTERO' : tr ? 'TRASERO' : '';
+        const prod = ((x.info && (x.info.t1 + ' ' + (x.info.t2 || ''))) || '').trim() || low.split(' ').slice(0, 3).join(' ');
+        lad = [await FOTOSML.subir(await FOTOSML.lado({ cuenta: x.cu, lado: L, pos, pieza: pz, trasera: tr, prod }), 'L_' + n + '_lado')] } } catch (e) { }
+    return [main].concat(lad, x.juego ? x.prod : x.prod.slice(1)).slice(0, 12 - (x.placas || []).length).concat(x.placas || []).map(u => String(u).startsWith('/') ? location.origin + u : u);
   }
   const CATS = {};
   async function atributosCat(cu, cat) {
