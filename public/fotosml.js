@@ -120,26 +120,55 @@ window.FOTOSML = (() => {
     marcoT(x, T); return c }
   // placa de LADO: auto visto desde arriba con el lado pintado, y "DERECHO = ACOMPAÑANTE" / "IZQUIERDO = CONDUCTOR", con los colores de la cuenta
   let LOGO = null; const logo = () => LOGO || (LOGO = load('/logo.png'));
+  // placa de UBICACIÓN de la pieza: auto visto desde arriba con LA PIEZA pintada (espejo, óptica, paragolpes, puerta...) del lado que corresponde,
+  // y "DERECHO = ACOMPAÑANTE" / "IZQUIERDO = CONDUCTOR" si tiene lado. Colores de la cuenta.
+  const PIEZAS = [[/espejo/, 'espejo'], [/optica|faro delantero|farol delantero/, 'optica'], [/faro auxiliar|antiniebla|rompeniebla/, 'auxiliar'], [/faro trasero|stop|calavera|luz trasera/, 'trasero'],
+    [/paragolpe.*traser|traser.*paragolpe/, 'pgtras'], [/paragolpe|spoiler|rejilla de paragolpe|soporte de paragolpe/, 'pgdel'], [/parrilla|rejilla frontal/, 'parrilla'], [/capot/, 'capot'], [/porton|baul|tapa de baul/, 'porton'],
+    [/guardabarro|pasarueda/, 'guarda'], [/levanta|manija|cerradura|puerta|bisagra|moldura/, 'puerta'], [/radiador|electro|condensador/, 'radiador'], [/giro|repetidor/, 'giro']];
+  function piezaDe(t) { const s = String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); for (const [r, k] of PIEZAS) if (r.test(s)) return k; return null }
   async function lado(d) {
-    const T = TEMAS[d.cuenta] || TEMAS.MARA, der = d.lado === 'D', AC = T.ac === '#F5B700' ? T.marco : T.ac, GR = '#E4E7EB';
+    const T = TEMAS[d.cuenta] || TEMAS.MARA, L = d.lado, AC = T.ac === '#F5B700' ? T.marco : T.ac, GR = '#E4E7EB';
+    const pz = d.pieza || piezaDe(d.prod), trasera = d.trasera;
     const [c, x] = lienzo();
-    // auto
-    const X0 = 110, Y0 = 170, W = 380, H = 860, cx = X0 + W / 2;
+    const X0 = 130, Y0 = 170, W = 340, H = 860, cx = X0 + W / 2, R = X0 + W, B = Y0 + H;
     x.fillStyle = '#666'; x.font = '700 34px Arial'; x.textAlign = 'center'; x.fillText('▲ FRENTE', cx, Y0 - 40); x.textAlign = 'left';
-    const carro = () => { x.beginPath(); x.moveTo(X0 + 60, Y0 + 40); x.quadraticCurveTo(cx, Y0 - 20, X0 + W - 60, Y0 + 40); x.lineTo(X0 + W - 20, Y0 + 200); x.lineTo(X0 + W - 10, Y0 + H - 60); x.quadraticCurveTo(cx, Y0 + H + 20, X0 + 10, Y0 + H - 60); x.lineTo(X0 + 20, Y0 + 200); x.closePath() };
-    x.save(); carro(); x.clip(); x.fillStyle = GR; x.fillRect(X0 - 20, Y0 - 40, W + 40, H + 80); x.fillStyle = AC; x.globalAlpha = .9; x.fillRect(der ? cx : X0 - 20, Y0 - 40, W / 2 + 20, H + 80); x.globalAlpha = 1; x.restore();
+    const carro = () => { x.beginPath(); x.moveTo(X0 + 55, Y0 + 30); x.quadraticCurveTo(cx, Y0 - 25, R - 55, Y0 + 30); x.lineTo(R - 15, Y0 + 180); x.lineTo(R - 8, B - 60); x.quadraticCurveTo(cx, B + 18, X0 + 8, B - 60); x.lineTo(X0 + 15, Y0 + 180); x.closePath() };
+    // ruedas y espejos (debajo)
+    x.fillStyle = '#333'; for (const [dx, dy] of [[-34, 150], [W + 4, 150], [-34, H - 280], [W + 4, H - 280]]) { x.beginPath(); x.roundRect(X0 + dx, Y0 + dy, 30, 110, 10); x.fill() }
+    const espejo = (der, pint) => { x.fillStyle = pint ? AC : '#9aa0a6'; x.beginPath(); x.ellipse(der ? R + 28 : X0 - 28, Y0 + 300, 34, 22, 0, 0, 2 * Math.PI); x.fill(); x.lineWidth = 4; x.strokeStyle = '#333'; x.stroke() };
+    x.save(); carro(); x.fillStyle = GR; x.fill(); x.clip();
+    x.fillStyle = AC; x.globalAlpha = .95;
+    const lados = L === 'D' ? [true] : L === 'I' ? [false] : [false, true];
+    const zona = (fn) => { for (const der of lados) fn(der) };
+    const rect = (der, y, h, w) => x.fillRect(der ? R - w : X0, y, w, h);
+    if (pz === 'optica') zona(der => rect(der, Y0 - 30, 150, W / 2 - 20));
+    else if (pz === 'auxiliar') zona(der => rect(der, Y0 + 20, 70, W / 2 - 40));
+    else if (pz === 'trasero') zona(der => rect(der, B - 140, 160, W / 2 - 20));
+    else if (pz === 'pgdel') x.fillRect(X0 - 10, Y0 - 30, W + 20, 95);
+    else if (pz === 'pgtras') x.fillRect(X0 - 10, B - 90, W + 20, 120);
+    else if (pz === 'parrilla') x.fillRect(cx - 90, Y0 - 30, 180, 90);
+    else if (pz === 'capot') x.fillRect(X0, Y0 + 40, W, 160);
+    else if (pz === 'porton') x.fillRect(X0, B - 230, W, 140);
+    else if (pz === 'guarda') zona(der => rect(der, Y0 + 60, 200, 60));
+    else if (pz === 'puerta') zona(der => rect(der, trasera ? Y0 + 480 : Y0 + 300, 190, 70));
+    else if (pz === 'giro') zona(der => rect(der, Y0 + 220, 50, 40));
+    else if (pz === 'radiador') x.fillRect(X0 + 40, Y0 + 60, W - 80, 60);
+    else if (pz !== 'espejo') zona(der => x.fillRect(der ? cx : X0 - 20, Y0 - 40, W / 2 + 20, H + 80));
+    x.globalAlpha = 1; x.restore();
     carro(); x.lineWidth = 8; x.strokeStyle = '#333'; x.stroke();
-    x.fillStyle = '#cfe3f5'; x.strokeStyle = '#333'; x.lineWidth = 5; x.beginPath(); x.roundRect(X0 + 70, Y0 + 210, W - 140, 120, 22); x.fill(); x.stroke(); x.beginPath(); x.roundRect(X0 + 80, Y0 + H - 230, W - 160, 90, 22); x.fill(); x.stroke();
-    x.fillStyle = '#333'; for (const [dx, dy] of [[-40, 170], [W + 4, 170], [-40, H - 300], [W + 4, H - 300]]) { x.beginPath(); x.roundRect(X0 + dx, Y0 + dy, 36, 110, 10); x.fill() }
-    x.lineWidth = 10; x.strokeStyle = '#fff'; x.beginPath(); x.moveTo(cx, Y0 + 380); x.lineTo(cx, Y0 + H - 260); x.stroke();
+    x.fillStyle = '#cfe3f5'; x.strokeStyle = '#333'; x.lineWidth = 5; x.beginPath(); x.roundRect(X0 + 60, Y0 + 210, W - 120, 110, 22); x.fill(); x.stroke(); x.beginPath(); x.roundRect(X0 + 70, B - 240, W - 140, 85, 22); x.fill(); x.stroke();
+    x.lineWidth = 4; x.strokeStyle = '#888'; x.beginPath(); x.moveTo(X0 + 14, Y0 + 480); x.lineTo(X0 + 84, Y0 + 480); x.moveTo(R - 14, Y0 + 480); x.lineTo(R - 84, Y0 + 480); x.stroke();
+    espejo(false, pz === 'espejo' && L !== 'D'); espejo(true, pz === 'espejo' && L !== 'I');
+    // flecha hacia la pieza
     // texto
-    const TX = 560; let y = 380;
+    const TX = 560; let y = 360;
     if (d.pos) { x.font = '800 40px ' + T.f; const w = x.measureText(d.pos).width + 50; x.fillStyle = AC; x.beginPath(); x.roundRect(TX, y - 48, w, 66, 12); x.fill(); x.fillStyle = '#fff'; x.fillText(d.pos, TX + 25, y); y += 90 }
-    texto(x, String(d.prod || '').toUpperCase(), TX, y, 44, 700, '#444', 600, T.f); y += 130;
-    texto(x, der ? 'DERECHO' : 'IZQUIERDO', TX, y, 116, 900, AC, 600, T.f); y += 90;
-    texto(x, der ? '= ACOMPAÑANTE' : '= CONDUCTOR', TX, y, 58, 800, T.txt, 600, T.f); y += 80;
-    texto(x, 'Sentado al volante, mirando hacia adelante', TX, y, 30, 400, '#666', 600, T.f);
-    try { const L = await logo(); x.drawImage(L, 0, 380, 1200, 440, 700, 1000, 430, 158) } catch (e) { }
+    texto(x, String(d.prod || '').toUpperCase(), TX, y, 46, 800, '#333', 600, T.f); y += 130;
+    if (L) { texto(x, L === 'D' ? 'DERECHO' : 'IZQUIERDO', TX, y, 116, 900, AC, 600, T.f); y += 90;
+      texto(x, L === 'D' ? '= ACOMPAÑANTE' : '= CONDUCTOR', TX, y, 58, 800, T.txt, 600, T.f); y += 80;
+      texto(x, 'Sentado al volante, mirando hacia adelante', TX, y, 30, 400, '#666', 600, T.f) }
+    else { texto(x, 'La pieza marcada', TX, y, 60, 900, AC, 600, T.f); y += 70; texto(x, 'en el vehículo', TX, y, 48, 700, T.txt, 600, T.f) }
+    try { const Lg = await logo(); x.drawImage(Lg, 0, 380, 1200, 440, 700, 1000, 430, 158) } catch (e) { }
     marcoT(x, T); return c }
   async function subir(c, n) {
     const data = c.toDataURL('image/jpeg', .92);
@@ -154,6 +183,6 @@ window.FOTOSML = (() => {
     } else { let i = 0; for (const u of p.prod) urls.push(await subir(i === 0 && p.info ? await info(u, null, p.info) : await simple(u), base + '_' + i++)) }
     return urls.concat(p.placas || []);
   }
-  return { simple, limpia, juego, info, lado, subir, publicacion };
+  return { simple, limpia, juego, info, lado, piezaDe, subir, publicacion };
 })();
 'ok'

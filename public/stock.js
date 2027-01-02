@@ -109,11 +109,12 @@ window.STOCKPUB = (() => {
     const d = Object.assign(await datosTitulo(titulo), { cuenta: cu }); const u = /^https?:/.test(foto) ? foto : 'https://http2.mlstatic.com/D_' + foto + '-O.jpg';
     return await FOTOSML.subir(await FOTOSML.info(u, null, d), 'INF_' + cu + '_' + String(foto).replace(/^https?:\/\/[^/]+\//, '').replace(/[^A-Za-z0-9]/g, '').slice(-30)) }
   async function placaLado(cu, titulo) {   // solo si el título dice el lado
-    const low = sinT(titulo); const L = /derech|acompan/.test(low) ? 'D' : /izquierd|conductor/.test(low) ? 'I' : null; if (!L || /\bjuego\b|\bpar\b|izquierd.*derech|derech.*izquierd/.test(low)) return null;
+    const low = sinT(titulo); let L = /derech|acompan/.test(low) ? 'D' : /izquierd|conductor/.test(low) ? 'I' : null; if (/\bjuego\b|\bpar\b|izquierd.*derech|derech.*izquierd|ambos lados/.test(low)) L = null;
+    const pieza = FOTOSML.piezaDe(low); if (!L && !pieza) return null;
     const dl = /delanter/.test(low), tr = /traser/.test(low);
     const pos = /levanta|manija|cerradura|puerta|bisagra/.test(low) ? 'PUERTA' + (dl ? ' DELANTERA' : tr ? ' TRASERA' : '') : dl ? 'DELANTERO' : tr ? 'TRASERO' : '';
     const d = await datosTitulo(titulo);
-    return await FOTOSML.subir(await FOTOSML.lado({ cuenta: cu, lado: L, pos, prod: (d.t1 + ' ' + d.t2).trim() }), 'LADO_' + cu + '_' + L + '_' + sinT(pos + d.t1 + d.t2).replace(/[^a-z0-9]/g, '').slice(0, 40)) }
+    return await FOTOSML.subir(await FOTOSML.lado({ cuenta: cu, lado: L, pos, pieza, trasera: tr, prod: (d.t1 + ' ' + d.t2).trim() }), 'LADO_' + cu + '_' + L + '_' + (pieza || '') + (tr ? 't' : '') + '_' + sinT(pos + d.t1 + d.t2).replace(/[^a-z0-9]/g, '').slice(0, 40)) }
   async function limpiasML(pics) {   // fotos de la publicación que son del producto (fondo blanco, sin marco de color)
     const k = pics.join(','); if (cacheLimp.has(k)) return cacheLimp.get(k); const out = [];
     for (const id of pics.slice(0, 10)) { try { if (await esProducto(await cargar(id))) out.push(id) } catch (e) { } }
