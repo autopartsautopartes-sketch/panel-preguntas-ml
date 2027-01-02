@@ -61,14 +61,35 @@ window.STOCKPUB = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 60; const g = c.getContext('2d'); g.drawImage(img, 0, 0, 60, 60); const d = g.getImageData(0, 0, 60, 60).data; let sat = 0, n = 0;
     for (let i = 0; i < d.length; i += 4) { const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]); if (mx > 235 && mn > 235) continue; n++; if (mx - mn > 120) sat++ } return n ? sat / n : 0 }
   async function esProducto(img) { const a = analizar(img); if (!(a.marco < .04 && a.blanco > .2)) return false; if (await esPlaca(img)) return false; if (colores(img) > .45) return false; return true }
+  // fotos del catálogo de autochap.com.ar (Supabase: fotos propias editadas + proveedor), por código
+  const SBP = 'https://yeqzkqcoahrhpcmoyzwr.supabase.co/storage/v1/object/public/publico/';
+  const urlFoto = ([p, t]) => p === 5 ? t : p === 4 ? SBP + 'fp/' + t.split('/').map(encodeURIComponent).join('/') + '.webp' : p === 0 ? 'https://s3.amazonaws.com/distribuidoradm/' + t + '.jpg' : p === 3 ? 'https://www.autopartesotero.com.ar/imagenes/' + encodeURIComponent(t) + '.jpg' : 'https://cromosol-catalog-images.s3-us-west-2.amazonaws.com/GrupoCromosol/' + t + '.JPG';
+  let WEB = null;
+  function webCat() { if (WEB) return WEB; WEB = (async () => { const [D, map] = await Promise.all([fetch('/api/pub/proxy?u=' + encodeURIComponent(SBP + 'catalogo.json')).then(r => r.json()), fetch('/cod_ac.json').then(r => r.json())]);
+    return { D, map, ix: new Map(D.ids.map((n, i) => [n, i])) } })(); return WEB }
+  const cacheWeb = new Map();
+  async function fotosWeb(cod) { const K = String(cod || '').trim().toUpperCase(); if (cacheWeb.has(K)) return cacheWeb.get(K); let out = [];
+    try { const { D, map, ix } = await webCat(); const id = map[K]; const i = id ? ix.get(parseInt(String(id).slice(2), 10)) : null;
+      if (i != null) { const L = []; for (const g of D.G[i] || []) for (const x of g) { L.push(urlFoto(x)); if (x[0] === 0) for (let n = 1; n <= 4; n++) L.push('https://s3.amazonaws.com/distribuidoradm/' + x[1] + '-' + n + '.jpg'); if (x[0] === 3) for (let n = 1; n <= 3; n++) L.push('https://www.autopartesotero.com.ar/imagenes/' + encodeURIComponent(x[1]) + '-' + n + '.jpg') }
+        for (const u of [...new Set(L)]) { try { await cargar(u); out.push(u) } catch (e) { } if (out.length >= 7) break } } } catch (e) { }
+    cacheWeb.set(K, out); return out }
+  const cacheSub = new Map();
+  async function subirWeb(u, tag) { if (cacheSub.has(u)) return cacheSub.get(u); const im = await cargar(u); const c = document.createElement('canvas'); c.width = c.height = 1200; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1200, 1200);
+    const k = Math.min(1140 / im.width, 1140 / im.height); g.drawImage(im, (1200 - im.width * k) / 2, (1200 - im.height * k) / 2, im.width * k, im.height * k);
+    const url = await FOTOSML.subir(c, 'WEB_' + u.replace(/^https?:\/\/[^/]+\//, '').replace(/[^A-Za-z0-9]/g, '').slice(-40)); cacheSub.set(u, url); return url }
+  async function fotosProducto(web, pics, i) {   // fotos 2..n: primero las de la web (subidas en 1200), después las limpias de la publicación
+    const out = []; for (const u of web.slice(0, 5)) { try { out.push({ source: await subirWeb(u) }) } catch (e) { } }
+    if (out.length < 3) { const limp = await limpiasML(pics); const rot = limp.length ? limp.slice(i % limp.length).concat(limp.slice(0, i % limp.length)) : []; for (const id of rot.slice(0, 6 - out.length)) out.push({ id }) }
+    return out }
   async function limpiasML(pics) {   // fotos de la publicación que son del producto (fondo blanco, sin marco de color)
     const k = pics.join(','); if (cacheLimp.has(k)) return cacheLimp.get(k); const out = [];
     for (const id of pics.slice(0, 10)) { try { if (await esProducto(await cargar(id))) out.push(id) } catch (e) { } }
     cacheLimp.set(k, out); return out }
-  async function portada(pics, i, titulo, raw) {
-    const k = pics.join(',') + '|' + i; if (cacheFoto.has(k)) return cacheFoto.get(k);
+  async function portada(pics, i, titulo, raw, web) {
+    const k = pics.join(',') + '|' + (web || []).length + '|' + i; if (cacheFoto.has(k)) return cacheFoto.get(k);
     // fotos del producto limpias: primero las del proveedor (DM / Otero), después las de la publicación sin marco ni placas
-    const info = []; for (const id of [...(raw || []).slice(0, 3), ...pics.slice(0, 8)]) { try { const im = await cargar(id); if (await esProducto(im)) info.push({ id, im, ...analizar(im) }) } catch (e) { } }
+    const info = []; for (const id of (web || []).slice(0, 4)) { try { const im = await cargar(id); info.push({ id, im, ...analizar(im) }) } catch (e) { } }
+    if (!info.length) for (const id of [...(raw || []).slice(0, 3), ...pics.slice(0, 8)]) { try { const im = await cargar(id); if (await esProducto(im)) info.push({ id, im, ...analizar(im) }) } catch (e) { } }
     if (!info.length) throw new Error('sin fotos limpias del producto');
     if (!info.length) throw new Error('sin fotos');
     const L = info;
@@ -138,11 +159,11 @@ window.STOCKPUB = (() => {
       if ((esp && (pr0 > esp * 2.5 || pr0 < esp * .4)) || (!esp && pr0 > 1500000)) { E.saltadas.push([t.cu, t.cod, 'precio raro en la plantilla: $' + pr0 + (esp ? ' (esperado ~$' + Math.round(esp) + ')' : ' sin costo')]); return } }
     for (let i = 0; i < t.n; i++) {
       if (E.parar) return; const tipo = ['C', 'CF', 'PR'][(i + (t.k0 || 0)) % 3]; const prem = tipo === 'CF';
-      let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i], t.raw) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
-      const limp = await limpiasML(pics); const rot = limp.length ? limp.slice(i % limp.length).concat(limp.slice(0, i % limp.length)) : [];
-      const orden = rot.slice(0, 6);   // fotos del producto (sin la portada vieja ni las placas de otra cuenta)
+      const web = await fotosWeb(t.cod);
+      let main; try { main = await portada(pics, i + (t.k0 || 0), tits[i], t.raw, web) } catch (e) { E.err.push([t.cu, t.cod, 'foto: ' + e.message]); continue }
+      const prodF = await fotosProducto(web, pics, i);
       const item = { family_name: tits[i], category_id: it.category_id, price: tipo === 'PR' ? await precioPro(U, t.cu, it.category_id) : Math.round(U / den(t.cu, prem) * (M[t.cu] || 1)), currency_id: 'ARS', available_quantity: Math.max(1, Math.round(t.q || 1)),
-        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...orden.map(id => ({ id })), ...PLACAS(t.cu).map(source => ({ source }))], attributes: attrs,
+        buying_mode: 'buy_it_now', condition: 'new', listing_type_id: tipo === 'PR' ? 'gold_pro' : 'gold_special', pictures: [{ source: main }, ...prodF, ...PLACAS(t.cu).map(source => ({ source }))], attributes: attrs,
         sale_terms: (it.sale_terms || []).filter(s => ['WARRANTY_TYPE', 'WARRANTY_TIME'].includes(s.id)).map(s => s.value_id ? { id: s.id, value_id: s.value_id } : { id: s.id, value_name: s.value_name }),
         shipping: { mode: 'me2', local_pick_up: t.cu !== 'ANTO', free_shipping: true } };
       if (prem) item.tags = ['pcj-co-funded'];
@@ -168,9 +189,9 @@ window.STOCKPUB = (() => {
     const P = await plantilla(t); const tp = P ? (P.it.pictures || []).slice(0, 10).map(p => p.id) : [];
     const pics = tp.length ? tp : ['x'].concat((it.pictures || []).slice(1).map(p => p.id));
     const i = Math.abs([...x.id].reduce((a, c) => a * 31 + c.charCodeAt(0) | 0, 7)) % 4;
-    let main; try { main = await portada(pics, i, it.family_name || it.title, t.raw) } catch (e) { A.sinfoto.push([x.cu, x.cod, x.id]); return }
-    const limp = await limpiasML(pics); const rot = limp.length ? limp.slice(i % limp.length).concat(limp.slice(0, i % limp.length)) : [];
-    const body = { pictures: [{ source: main }, ...rot.slice(0, 6).map(id => ({ id })), ...PLACAS(x.cu).map(source => ({ source }))] };
+    const web = await fotosWeb(x.cod);
+    let main; try { main = await portada(pics, i, it.family_name || it.title, t.raw, web) } catch (e) { A.sinfoto.push([x.cu, x.cod, x.id]); return }
+    const body = { pictures: [{ source: main }, ...(await fotosProducto(web, pics, i)), ...PLACAS(x.cu).map(source => ({ source }))] };
     if (it.price > 1500000) { const cost = await costoDe(t.cod, t.p); if (!cost) { A.err.push([x.id, 'precio raro y sin costo']); }
       else { const U = cost + 10890 + (cost < 33000 ? 3320 : 0); const cf = (it.tags || []).includes('pcj-co-funded'); body.price = it.listing_type_id === 'gold_pro' ? await precioPro(U, x.cu, it.category_id) : Math.round(U / den(x.cu, cf) * (M[x.cu] || 1)) } }
     const j = await post('/api/pub/item/put', { id: x.id, confirmar: true, body }); if (j.ok) A.ok.push([x.id, body.price || '']); else A.err.push([x.id, String(j.error || JSON.stringify(j)).slice(0, 200)]);
@@ -190,5 +211,5 @@ window.STOCKPUB = (() => {
     await Promise.all(Object.values(porCu).map(async L => { for (const t of L) { if (E.parar) break; try { await una(t) } catch (e) { E.err.push([t.cu, t.cod, String(e.message || e).slice(0, 200)]) } E.hechos++ } }));
     E.corriendo = false;
   }
-  return { E, A, arreglar, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
+  return { E, A, arreglar, fotosWeb, esProducto, cargar, iniciar, parar: () => { E.parar = true }, titulos, portada, precioPro };
 })();
