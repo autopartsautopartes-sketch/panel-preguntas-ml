@@ -26,6 +26,7 @@
   const toast = (t, k) => { if (typeof showToast === 'function') showToast(t, k || 'success'); else alert(t) };
 
   async function cargar(box) {
+    const yAntes = window.scrollY; const alto = box.offsetHeight; box.style.minHeight = alto + 'px';   // no saltar arriba al recargar
     box.innerHTML = '<div class="loading"><div class="spinner"></div><p>Clasificando ventas (mensajes, preguntas, stock)…</p></div>';
     try {
       const sales = await fetch('/api/sales?limit=300').then(r => r.json());
@@ -35,9 +36,22 @@
       try { const c = await fetch('/api/pedauto/config').then(r => r.json()); CFG = c.config || {}; TXT = c.textos || {}; ADMIN = (typeof currentUser !== 'undefined' && !!currentUser && currentUser.role === 'admin') } catch (e) { }
       const r = await fetch('/api/pedauto/clasificar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ventas }) });
       const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error');
-      DATA = j; SEL = new Set(); pintar(box);
+      DATA = j; SEL = new Set(); pintar(box); box.style.minHeight = ''; window.scrollTo(0, yAntes);
     } catch (e) { box.innerHTML = `<div class="empty"><p>No se pudo clasificar: ${esc(e.message)}</p></div>` }
   }
+  // títulos que abren la publicación de ML en otra pestaña
+  function mlLink(id) { const m = String(id || '').match(/^([A-Z]{3})(\d+)$/); return m ? `https://articulo.mercadolibre.com.ar/${m[1]}-${m[2]}-_JM` : '' }
+  function ventaLink(v) { const s = SALES[v.key] || {}; const oid = (s.order_ids && s.order_ids[0]) || v.order_id; return `<a href="https://www.mercadolibre.com.ar/ventas/${encodeURIComponent(oid)}/detalle" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline dotted" onclick="event.stopPropagation()">${esc(v.order_id)} ↗</a>` }
+  function tituloLinks(v) {
+    const s = SALES[v.key] || {}; const its = s.items || [];
+    if (its.length) return its.map(i => { const u = mlLink(i.id); const t = esc(i.title || v.titulo || i.id); return u ? `<a href="${u}" target="_blank" rel="noopener" style="color:#1d4ed8;text-decoration:none" onclick="event.stopPropagation()">${t} ↗</a>` : t }).join('<br>');
+    return esc(v.titulo) }
+  // saca la venta de la lista sin recargar la página (y sin mover la vista): queda donde se la mandó
+  function moverLocal(box, k, cambios) {
+    const v = (DATA.ventas || []).find(x => x.key === k); if (v) Object.assign(v, cambios);
+    const y = window.scrollY; const card = box.querySelector(`.pa-ed[data-k="${CSS.escape(k)}"]`); const el = card && card.closest('.sale-card');
+    const fin = () => { pintar(box); window.scrollTo(0, y) };
+    if (el) { el.style.transition = 'opacity .25s, max-height .3s'; el.style.overflow = 'hidden'; el.style.maxHeight = el.offsetHeight + 'px'; requestAnimationFrame(() => { el.style.opacity = '0'; el.style.maxHeight = '0px' }); setTimeout(fin, 320) } else fin() }
   function comps(v) {
     return (v.comps || []).map(c => `<span style="display:inline-block;margin:2px 6px 2px 0;padding:2px 8px;border-radius:6px;background:${c.fuente === 'stock' ? '#ecfeff' : '#f1f5f9'};font-size:12px">${esc(c.codigo)} ×${esc(c.cantidad)} · ${esc(c.proveedor)}${c.fuente === 'stock' ? ` · <b>Stock ${esc(c.sucursal)}: ${esc(c.ubicacion)}</b>` : ''}</span>`).join('');
   }
@@ -118,7 +132,7 @@
       else if (!confirm('¿Sacarle "No enviar" a la venta ' + b.dataset.o + '? Vuelve a clasificarse normal.')) return;
       b.disabled = true; const r = await fetch('/api/pedauto/noenviar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: b.dataset.k, order_id: b.dataset.o, cuenta: b.dataset.c, motivo, quitar }) });
       if (!r.ok) { b.disabled = false; return toast('No se pudo guardar', 'error') }
-      toast(quitar ? 'Listo: vuelve a clasificarse' : 'Marcada "NO ENVIAR"'); cargar(box);
+      toast(quitar ? 'Listo: vuelve a clasificarse' : 'Marcada "NO ENVIAR"'); if (quitar) cargar(box); else moverLocal(box, b.dataset.k, { estado: 'no_enviar', noenviar: { motivo, por: '', at: Date.now() }, motivo: 'Decisión: NO ENVIAR' + (motivo ? ' · ' + motivo : '') });
     });
     box.querySelectorAll('.pa-chq').forEach(b => b.onclick = async () => {
       const a = b.dataset.a, k = b.dataset.k; const body = { key: k, accion: a };
@@ -212,8 +226,8 @@
   }
   function fila(v) {
     return `<div class="sale-card" style="border-left:4px solid ${COL[v.estado] || '#ccc'};margin-bottom:8px">
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${esc(v.order_id)}</b>${etiq(v.etiqueta_desde)}</span><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
-      <div style="font-size:13px;margin:4px 0">${esc(v.titulo)}</div><div>${comps(v)}</div>${v.chequeo ? chequeoHtml(v) : ''}
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(v.cuenta)} · Venta ${ventaLink(v)}</b>${etiq(v.etiqueta_desde)}</span><span style="color:#64748b;font-size:12px">${new Date(v.fecha).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })} · ${esc(v.comprador || '')} · ${v.envio === 'agreement' ? 'Acordar' : 'Con etiqueta'}</span></div>
+      <div style="font-size:13px;margin:4px 0">${tituloLinks(v)}</div><div>${comps(v)}</div>${v.chequeo ? chequeoHtml(v) : ''}
       ${v.motivo ? `<div style="font-size:12px;color:${COL[v.estado]};margin-top:4px">${esc(v.motivo)}</div>` : ''}
       <div class="pa-nota" data-oid="${esc(v.order_id)}" data-acc="${esc(v.account_id)}" data-ids="${esc([v.order_id, ...(v.order_ids || [])].filter(Boolean).join(','))}" style="margin-top:6px"></div>
       ${v.acordar && v.acordar.datos ? `<div style="font-size:12px;background:#f5f3ff;border-radius:6px;padding:6px 8px;margin-top:6px">📦 ${esc(['nombre', 'dni', 'telefono', 'direccion', 'localidad', 'provincia', 'cp'].map(k => v.acordar.datos[k]).filter(Boolean).join(' · '))}</div>` : ''}
@@ -256,9 +270,10 @@
       b.disabled = true;
       const r = await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: k, comps: cs }) }); const j = await r.json();
       if (!r.ok) { b.disabled = false; return toast(j.error || 'No se pudo', 'error') }
-      toast(v.estado === 'listo' || v.estado === 'stock' ? 'Cambios guardados' : 'Pasada a Listo para pedir'); cargar(box.closest('#orders-tab-content') || box);
+      const yaLista = v.estado === 'listo' || v.estado === 'stock'; toast(yaLista ? 'Cambios guardados' : 'Pasada a Listo para pedir');
+      if (yaLista) { Object.assign(v, { comps: cs, manual: true }); b.disabled = false } else moverLocal(box, k, { estado: 'listo', comps: cs, manual: true, motivo: '' });
     });
-    box.querySelectorAll('.pa-volver').forEach(b => b.onclick = async () => { b.disabled = true; await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: b.dataset.k, quitar: true }) }); toast('Vuelve a revisar'); cargar(box.closest('#orders-tab-content') || box) });
+    box.querySelectorAll('.pa-volver').forEach(b => b.onclick = async () => { b.disabled = true; await fetch('/api/pedauto/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: b.dataset.k, quitar: true }) }); toast('Vuelve a revisar'); moverLocal(box, b.dataset.k, { estado: 'revisar', manual: false }) });
   }
   async function pedidosProv(el) {
     if (!el) return;

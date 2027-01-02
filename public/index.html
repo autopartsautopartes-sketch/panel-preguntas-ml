@@ -620,6 +620,10 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
 <script>
   // Escape untrusted text before inserting into innerHTML (prevents XSS from
   // buyer/comprador data coming from MercadoLibre - names, messages, questions)
+  // Pedidos: el título abre la publicación y el número de venta abre la venta en Mercado Libre (pestaña nueva)
+  function mlItemUrl(id) { const m = String(id || '').match(/^([A-Z]{3})-?(\d+)$/); return m ? 'https://articulo.mercadolibre.com.ar/' + m[1] + '-' + m[2] + '-_JM' : '' }
+  function mlItemA(item, estilo) { const t = escapeHtml((item && item.title) || ''); const u = item && (item.permalink || mlItemUrl(item.id)); return u ? '<a href="' + escapeHtml(u) + '" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:inherit;text-decoration:none;' + (estilo || '') + '" title="Abrir la publicación en Mercado Libre">' + t + ' <span style="color:#3483fa">↗</span></a>' : t }
+  function mlVentaA(id, texto) { const v = String(id || ''); return v ? '<a href="https://www.mercadolibre.com.ar/ventas/' + encodeURIComponent(v) + '/detalle" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="color:#3483fa;text-decoration:underline" title="Abrir la venta en Mercado Libre">' + escapeHtml(texto || ('#' + v)) + '</a>' : '' }
   function escapeHtml(str) {
     if (str === null || str === undefined) return '';
     return String(str)
@@ -5660,7 +5664,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
               <div class="sale-item">
                 ${item.thumbnail ? `<img src="${item.thumbnail}" alt="" onerror="this.onerror=null;this.style.visibility='hidden'">` : '<div style="width:55px;height:55px;background:#f0f2f5;border-radius:6px"></div>'}
                 <div class="sale-item-info">
-                  <div class="sale-item-title">${escapeHtml(item.title)}</div>
+                  <div class="sale-item-title">${mlItemA(item)}</div>
                   <div class="sale-item-meta">
                     $ ${Number(item.unit_price).toLocaleString('es-AR',{minimumFractionDigits:2})} &middot; ${item.quantity} unidad${item.quantity!==1?'es':''}
                     ${item.sku ? ' &middot; SKU: ' + escapeHtml(item.sku) : ''}
@@ -8266,9 +8270,9 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         const sd = o.shipping_data || {}; const oid = escapeHtml(o.order_id);
         const pi = [o.pack_id, o.order_id, ...(o.order_ids || [])].filter(Boolean).map(String).map(k => PEDINFO[k]).find(Boolean);
         return `<div class="sale-card" data-acard="${oid}" style="border-left:4px solid #e67e22">
-          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:15px">${escapeHtml(o.account_name || '')} · Venta ${escapeHtml((o.order_ids || [])[0] || o.order_id)}</b><span style="font-size:12px;color:#64748b">${escapeHtml(o.buyer_name || '')} · ${o.date_created ? formatDateTime(o.date_created) : ''}</span></div>
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:15px">${escapeHtml(o.account_name || '')} · Venta ${mlVentaA((o.order_ids || [])[0] || o.order_id, String((o.order_ids || [])[0] || o.order_id))}</b><span style="font-size:12px;color:#64748b">${escapeHtml(o.buyer_name || '')} · ${o.date_created ? formatDateTime(o.date_created) : ''}</span></div>
           ${o.alerta ? `<div style="margin:6px 0;padding:8px 12px;border-radius:8px;background:#fee2e2;border:2px solid #dc2626;color:#991b1b;font-weight:800">${o.alerta.motivo === 'reclamo' ? '⚠️ RECLAMO ABIERTO' : '🚫 VENTA CANCELADA: no enviar'}</div>` : ''}
-          ${(o.items || []).map(i => `<div style="font-size:13px;margin-top:4px">${escapeHtml(i.title || '')} · ${i.quantity} u.${i.sku ? ' · SKU ' + escapeHtml(i.sku) : ''}</div>`).join('')}
+          ${(o.items || []).map(i => `<div style="font-size:13px;margin-top:4px">${mlItemA(i)} · ${i.quantity} u.${i.sku ? ' · SKU ' + escapeHtml(i.sku) : ''}</div>`).join('')}
           ${pedidoHtml(pi)}
           <div style="margin-top:10px;font-weight:700;font-size:13px;color:#2d3277">Datos de envío</div>
           <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:4px">
@@ -8300,9 +8304,9 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         const oid = escapeHtml(o.order_id);
         const pi = [o.pack_id, o.order_id, ...(o.order_ids || [])].filter(Boolean).map(String).map(k => PEDINFO[k]).find(Boolean);
         return `<div class="sale-card" data-ccard="${oid}" style="border-left:4px solid #dc2626">
-          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:15px">${escapeHtml(o.account_name || '')} · Venta ${escapeHtml((o.order_ids || [])[0] || o.order_id)}</b><span style="font-size:12px;color:#64748b">${escapeHtml(o.buyer_name || '')} · vendida ${o.date_created ? formatDateTime(o.date_created) : ''}</span></div>
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b style="font-size:15px">${escapeHtml(o.account_name || '')} · Venta ${mlVentaA((o.order_ids || [])[0] || o.order_id, String((o.order_ids || [])[0] || o.order_id))}</b><span style="font-size:12px;color:#64748b">${escapeHtml(o.buyer_name || '')} · vendida ${o.date_created ? formatDateTime(o.date_created) : ''}</span></div>
           <div style="font-size:12px;color:#991b1b;margin-top:4px">Cancelada · detectada ${o.cancelacion_at ? formatDateTime(o.cancelacion_at) : ''} · estaba en ${o.cancel_from === 'acordar_listo' ? 'Acordar listos' : 'En preparación'} · sucursal ${escapeHtml(o.sucursal || '')}${o.alerta && o.alerta.nota ? ' · ' + escapeHtml(o.alerta.nota) : ''}</div>
-          ${(o.items || []).map(i => `<div style="font-size:13px;margin-top:4px">${escapeHtml(i.title || '')} · ${i.quantity} u.${i.sku ? ' · SKU ' + escapeHtml(i.sku) : ''}</div>`).join('')}
+          ${(o.items || []).map(i => `<div style="font-size:13px;margin-top:4px">${mlItemA(i)} · ${i.quantity} u.${i.sku ? ' · SKU ' + escapeHtml(i.sku) : ''}</div>`).join('')}
           ${pedidoHtml(pi)}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
             <button class="btn-preparar" style="background:#dc2626" onclick="cancelacionAccion('${oid}', this, 'finalizar')">✔ Finalizar (no se envía)</button>
@@ -8363,7 +8367,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         html += (order.items || []).map(item =>
           '<div class="sale-item">' +
           (item.thumbnail ? '<img src="' + item.thumbnail + '" alt="" style="width:45px;height:45px;border-radius:6px;object-fit:cover" onerror="this.onerror=null;this.style.visibility=\'hidden\'">' : '') +
-          '<div class="sale-item-info"><div style="font-weight:600;font-size:14px">' + escapeHtml(item.title || '') + '</div>' +
+          '<div class="sale-item-info"><div style="font-weight:600;font-size:14px">' + mlItemA(item) + '</div>' +
           '<div class="sale-item-meta">' + (item.quantity || 1) + ' unidad' + ((item.quantity || 1) !== 1 ? 'es' : '') + (item.sku ? ' &middot; SKU: ' + escapeHtml(item.sku) : '') + '</div></div></div>'
         ).join('');
         html += '<div style="margin-top:10px">' +
@@ -8376,7 +8380,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
           (order.notes ? escapeHtml(order.notes) : '<span style="color:#9ca3af">(sin nota)</span>') +
           '</div>';
         html += '<div style="margin-top:8px;font-size:12px;color:#888;display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
-          '<span>| Orden: <a onclick="verVentaPrep(\'' + oid + '\',\'' + order.account_id + '\')" style="color:#3483fa;cursor:pointer;text-decoration:underline">#' + oid + '</a></span>' +
+          '<span>| Orden: ' + mlVentaA(order.order_id) + ' <a onclick="verVentaPrep(\'' + oid + '\',\'' + order.account_id + '\')" style="cursor:pointer" title="Ver la venta en el panel">🔍</a></span>' +
           prepChatBtn(oid, order) +
           '<button onclick="cancelarQuitar(\'' + oid + '\',this)" style="padding:6px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#374151;font-size:12.5px;font-weight:600;cursor:pointer">↩️ Quitar</button>' +
           '<button id="cancbtn-' + oid + '" onclick="cancelarConfirmar(\'' + oid + '\',this)" ' + ((order.cancel_motivo || '').trim() ? '' : 'disabled') + ' style="margin-left:auto;padding:6px 16px;background:' + ((order.cancel_motivo || '').trim() ? '#c0392b' : '#e5b4b0') + ';color:#fff;border:none;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer">✔ Confirmar cancelación</button>' +
@@ -8531,12 +8535,12 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
         html += (order.items || []).map(item =>
           '<div class="sale-item">' +
           (item.thumbnail ? '<img src="' + item.thumbnail + '" alt="" style="width:45px;height:45px;border-radius:6px;object-fit:cover" onerror="this.onerror=null;this.style.visibility=\'hidden\'">' : '') +
-          '<div class="sale-item-info"><div style="font-weight:600;font-size:14px">' + escapeHtml(item.title || '') + '</div>' +
+          '<div class="sale-item-info"><div style="font-weight:600;font-size:14px">' + mlItemA(item) + '</div>' +
           '<div class="sale-item-meta">' + (item.quantity || 1) + ' unidad' + ((item.quantity || 1) !== 1 ? 'es' : '') + (item.sku ? ' &middot; SKU: ' + escapeHtml(item.sku) : '') + '</div></div></div>'
         ).join('');
         html += '<div style="margin-top:8px;font-size:12px;color:#888;display:flex;flex-wrap:wrap;gap:12px;align-items:center">' +
           '<span>Detectada: ' + formatDateTime(order.advertencia_at) + '</span>' +
-          '<span>| Orden: <a onclick="verVentaPrep(\'' + escapeHtml(order.order_id) + '\',\'' + order.account_id + '\')" style="color:#3483fa;cursor:pointer;text-decoration:underline">#' + escapeHtml(order.order_id) + '</a></span>' +
+          '<span>| Orden: ' + mlVentaA(order.order_id) + ' <a onclick="verVentaPrep(\'' + escapeHtml(order.order_id) + '\',\'' + order.account_id + '\')" style="cursor:pointer" title="Ver la venta en el panel">🔍</a></span>' +
           prepChatBtn(order.order_id, order) +
           '<button onclick="resolverAdvertencia(\'' + escapeHtml(order.order_id) + '\',this)" style="margin-left:auto;padding:6px 16px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer">✓ Resuelto</button>' +
           '</div></div>';
@@ -9418,7 +9422,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
               <div class="sale-item">
                 ${item.thumbnail ? `<img src="${item.thumbnail}" alt="" style="width:45px;height:45px;border-radius:6px;object-fit:cover" onerror="this.onerror=null;this.style.visibility='hidden'">` : ''}
                 <div class="sale-item-info">
-                  <div style="font-weight:600;font-size:14px">${escapeHtml(item.title)}</div>
+                  <div style="font-weight:600;font-size:14px">${mlItemA(item)}</div>
                   <div class="sale-item-meta">${item.quantity} unidad${item.quantity!==1?'es':''} ${item.sku ? ' &middot; SKU: ' + escapeHtml(item.sku) : ''}</div>
                 </div>
               </div>
@@ -9446,7 +9450,7 @@ body{background:var(--ac-bg)!important;color:var(--ac-ink);}
               <span>Finalizado por: <strong style="color:#333">${escapeHtml(order.done_by || '-')}</strong></span>
               <span>${formatDateTime(order.done_at)}</span>
               ${prepChatBtn(order.order_id, order)}
-              ${can_manage ? `<span>| Orden: <a onclick="verVentaPrep('${escapeHtml(order.order_id)}','${order.account_id}')" style="color:#3483fa;cursor:pointer;text-decoration:underline">#${escapeHtml(order.order_id)}</a></span>` : ''}
+              ${can_manage ? `<span>| Orden: ${mlVentaA(order.order_id)} <a onclick="verVentaPrep('${escapeHtml(order.order_id)}','${order.account_id}')" style="cursor:pointer" title="Ver la venta en el panel">🔍</a></span>` : ''}
               ${can_track ? `<button onclick="pasarATracking('${escapeHtml(order.order_id)}',this)" title="Pasar esta venta al panel de Tracking (seguimiento de envío)" style="margin-left:auto;padding:5px 12px;background:white;color:#8e44ad;border:1.5px solid #8e44ad;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer">📍 Tracking</button>` : ''}
               ${can_manage ? `<button onclick="volverASinPreparar('${escapeHtml(order.order_id)}',this)" style="${can_track?'':'margin-left:auto;'}padding:5px 12px;background:white;color:#e74c3c;border:1.5px solid #e74c3c;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer">↩️ Sin preparar</button>` : ''}
             </div>
