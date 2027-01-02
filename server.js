@@ -19541,7 +19541,13 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       // stock según la cuenta: JORGE todas las sucursales, el resto solo San Martín (BsAs)
       // "acordar" que se ENVÍA (no retira): también sirve el stock de Rufino, porque se despacha desde ahí
       const paA = (d.acordar || {})[v.key]; const seEnvia = v.shipping_type === 'agreement' && (!!(d.envio || {})[v.key] || (paA && ['esperando_datos', 'envio_ok'].includes(paA.etapa)));
-      const sucs = hoja === 'JORGE' || seEnvia ? ['bsas', 'rufino'] : ['bsas'];
+      // Otras cuentas (no JORGE): Rufino solo si TODAS las piezas están en Rufino (van en un solo paquete); si no, todo sale de San Martín / proveedor
+      let sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
+      if (hoja !== 'JORGE' && seEnvia) {
+        const hay = (suc, k, n) => { const e = st && st[suc] && st[suc][k]; return !!e && (e.cant - (usado[suc][k] || 0)) >= n };
+        const need = {}; for (const c of comps) { if (c.pedir) { need.__no = 1; break } const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; need[k] = (need[k] || 0) + Number(c.cantidad || 1) }
+        if (!need.__no && Object.keys(need).length && Object.entries(need).every(([k, n]) => hay('rufino', k, n))) { sucs = ['rufino']; r.desde_rufino = true }
+      }
       for (const c of comps) { const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; c.fuente = 'pedido'; if (c.pedir) continue; for (const su of sucs) { const u = tomar(su, k, c.cantidad); if (u) { c.fuente = 'stock'; c.sucursal = su === 'bsas' ? 'San Martín' : 'Rufino'; c.hoja = su === 'bsas' ? 'STOCKBUENOSAIRES' : 'STOCKRUFINO'; c.ubicacion = u.ubic; c.filas = u.filas; break } } }
       r.comps = comps;
       if (man) { r.manual = { por: man.por, at: man.at }; r.estado = comps.every(c => c.fuente === 'stock') ? 'stock' : 'listo'; r.motivo = 'Revisada a mano por ' + (man.por || '') + ' (' + new Date(man.at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'short', timeStyle: 'short' }) + ')'; out.push(r); continue }
