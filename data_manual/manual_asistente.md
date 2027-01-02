@@ -184,7 +184,7 @@ Todas llevan la misma información (lado, posición, características con el OEM
 ### Cada cuenta respeta sus publicaciones
 - Cada cuenta ofrece solo sus propias publicaciones. Si el comprador pide el otro lado (o el juego) y no está publicado en esa cuenta, **se crea en esa cuenta** (el bot muestra el botón "➕ Crear el … en …", que lo prepara con el asistente para confirmar) y después se le pasa el link.
 
-- El asistente y el bot responden **solo temas del negocio** (publicaciones, productos, catálogo, stock, ventas, pedidos, reglas y uso del panel). Cualquier otra cosa (clima, noticias, deportes, temas personales) no se responde: contesta en una línea que solo ayuda con temas del negocio.
+- El asistente es un asistente completo para el trabajo: publicaciones, productos, catálogo, stock, ventas, pedidos, reglas, uso del panel y **todo el conocimiento de autos y repuestos** que sirva (versiones y equipamiento de cada modelo, motores, años, fases, cómo identificar una pieza; por ejemplo "¿qué versión es el Gol 2004 Confortline?"). Si el dato no sale del catálogo o la publicación, lo aclara. Lo que no tiene que ver con el negocio (clima, noticias, deportes, temas personales) no se responde.
 
 ## 10. Permisos
 
