@@ -19375,8 +19375,8 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
     } catch (e) { a.error = String(e.message || e).slice(0, 200) }
     return a;
   }
-  // Cada 20 min: busca ventas nuevas "acordar" y las pasa por la clasificación (manda el primer mensaje si los mensajes están prendidos).
-  setInterval(async () => {
+  // Cada 20 min (y a los 2 min de arrancar, porque cada deploy reinicia el server y los timers largos no llegaban a correr): ventas nuevas "acordar".
+  const paNuevas = async () => {
     try {
       const d0 = paLoad(); if (!(d0.config && d0.config.mensajes_activo)) return;
       const h = { 'x-interno': INTERNO_KEY, 'Content-Type': 'application/json' };
@@ -19384,9 +19384,9 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       const ventas = (Array.isArray(sales) ? sales : []).filter(s => s.status !== 'cancelled' && !['delivered', 'in_transit'].includes(s.status)).map(s => ({ order_id: s.order_id, pack_id: s.pack_id, order_ids: s.order_ids, account_id: s.account_id, account_name: s.account_name, buyer_id: s.buyer_id, buyer_name: s.buyer_name, date_created: s.date_created, shipping_type: s.shipping_type, status: s.status, items: (s.items || []).map(i => ({ id: i.id, sku: i.sku, quantity: i.quantity, title: i.title })) }));
       if (ventas.length) await fetch(`http://127.0.0.1:${PORT}/api/pedauto/clasificar`, { method: 'POST', headers: h, body: JSON.stringify({ ventas }) });
     } catch (e) { console.error('[PEDAUTO] ventas nuevas acordar', e && e.message) }
-  }, 20 * 60e3);
-  // Cada 30 min: revisa respuestas y manda recordatorios en las conversaciones "acordar" abiertas.
-  setInterval(async () => {
+  }; setInterval(paNuevas, 20 * 60e3); setTimeout(paNuevas, 2 * 60e3);
+  // Cada 30 min (y a los 4 min de arrancar): revisa respuestas y manda recordatorios en las conversaciones "acordar" abiertas.
+  const paSeguir = async () => {
     try {
       const d = paLoad(); const db = loadDB(); let n = 0;
       for (const k in (d.acordar || {})) {
@@ -19397,7 +19397,11 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       }
       if (n) paSave(d);
     } catch (e) { console.error('[PEDAUTO] acordar', e && e.message) }
-  }, 30 * 60e3);
+  }; setInterval(paSeguir, 30 * 60e3); setTimeout(paSeguir, 4 * 60e3);
+  route('GET', '/api/pedauto/acordar', async (req, res) => {   // estado de las conversaciones automáticas de "acordar"
+    const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    const d = paLoad(); const L = Object.entries(d.acordar || {}).map(([k, a]) => ({ k, hoja: a.v && a.v.hoja, fecha: a.v && a.v.fecha, etapa: a.etapa, prevista: a.etapa_prevista, pendiente: a.pendiente, enviados: (a.enviados || []).length, ult: (a.enviados || []).slice(-1).map(x => x.t)[0], error: a.error, motivo: a.motivo }));
+    L.sort((x, y) => String(y.fecha || '').localeCompare(String(x.fecha || ''))); sendJSON(res, 200, { config: d.config, n: L.length, lista: L.slice(0, 80) }) });
   // Compró 2 o más unidades de UN solo lado (ej. 2 izquierdas): casi siempre quiere una de cada lado → preguntar.
   function paLadoDoble(v) {
     // un carrito con el mismo producto comprado dos veces llega como 2 líneas de 1 unidad: se suman por publicación
