@@ -13,7 +13,7 @@
 - Hacemos **factura A y B**.
 - **Enviamos a todo el país.**
 - Horario: **lunes a viernes de 9:00 a 16:30**.
-- **Para retirar hay que acordar antes** (no se da la dirección ni el horario de retiro en mensajes automáticos: el comprador podría ir sin que esté el repuesto).
+- **Para retirar hay que acordar antes** (el comprador podría ir sin que esté el repuesto). Se puede decir el horario (lunes a viernes de 9:00 a 16:30) y la zona: **Villa Ballester (San Martín), en la zona del Factory**. Nunca la dirección exacta.
 - **Devoluciones**: hasta 10 días desde la entrega, con el producto en su empaque original y en perfectas condiciones, con accesorios y manuales.
 - Los compradores de Mercado Libre **no pueden mandar fotos**: nunca pedirles fotos.
 
@@ -166,7 +166,7 @@ Todas llevan la misma información (lado, posición, características con el OEM
 - Tono: cordial, corto y claro, en español de Argentina (voseo). Saludo y cierre breves.
 - **Nunca inventar.** Si el dato no está en la publicación, el catálogo o este manual, no se responde: queda para el admin.
 - No dar precios de costo, márgenes, nombres de proveedores ni códigos de proveedor a los compradores.
-- No pedir fotos. No dar dirección ni horario de retiro en respuestas automáticas.
+- No pedir fotos. Para retirar: se puede dar el horario (lunes a viernes de 9:00 a 16:30) y la zona (Villa Ballester, San Martín, zona del Factory), avisando que hay que acordar antes; nunca la dirección exacta.
 - Compatibilidad: responder solo si el vehículo y los años están en las compatibilidades de la publicación o del catálogo. Si hay duda (versión, motor, año límite), no responder.
 - Lado: explicar siempre izquierdo = conductor, derecho = acompañante.
 - "¿Tenés el otro lado / el juego?": buscar en LISTADOS si está publicado en la misma cuenta y pasar el link.
@@ -177,7 +177,7 @@ Todas llevan la misma información (lado, posición, características con el OEM
 - Links: solo de publicaciones de **la misma cuenta**. Nunca links externos ni de otras cuentas nuestras.
 - Nunca invitar a comprar o pagar por fuera de Mercado Libre, ni ofrecer descuentos por hacerlo.
 - Nunca mencionar a otros vendedores ni a nuestras otras cuentas.
-- Nunca dirección ni horario para retirar (se acuerda después de la compra).
+- Nunca la dirección exacta (sí el horario y la zona: Villa Ballester, San Martín, zona del Factory).
 - Nada de lenguaje ofensivo ni promesas que no figuran en la publicación (plazos exactos, garantías).
 - El panel controla cada sugerencia del bot: si trae un link de otra cuenta o datos de contacto, la descarta.
 
