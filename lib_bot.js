@@ -55,7 +55,7 @@ REGLAS:
 - Nunca des costos, márgenes, nombres de proveedores ni códigos de proveedor. Nunca pidas fotos (no pueden mandarlas). Nunca datos de contacto ni links externos.
 - Reclamos, devoluciones, garantías, cancelaciones, enojos, insultos o negociación de precio: NO respondas (queda para el admin).
 - Hyundai, Kia e Iveco: no nombres la marca, decí el modelo.
-Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "compatibilidad|stock|lado|envio|factura|medidas|precio|otro|reclamo", "confianza": "alta|media|baja", "respuesta": "texto o vacío", "motivo": "si no respondés, por qué, en pocas palabras"}`;
+Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "compatibilidad|stock|lado|envio|factura|medidas|precio|otro|reclamo", "confianza": "alta|media|baja", "respuesta": "texto o vacío", "motivo": "si no respondés, por qué (máximo 15 palabras)"}`;
 
   async function sugerir(qid, accId, regenerar, prueba) {
     const k = String(qid); if (!regenerar && !prueba && SUG[k]) return SUG[k];
@@ -63,11 +63,14 @@ Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "c
     const d = await datos(qid, accId);
     if (!prueba && d.estado_pregunta && d.estado_pregunta !== 'UNANSWERED') { const r = { at: Date.now(), responder: false, motivo: 'ya fue respondida', tipo: 'otro' }; SUG[k] = r; guardar(); return r }
     const system = REGLAS + '\n\n=== MANUAL DE REGLAS ===\n' + (A().manual('manual_asistente') || '');
+    let o = null;
+    for (let intento = 0; intento < 2 && !o; intento++) {
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 700, system, messages: [{ role: 'user', content: 'DATOS:\n' + JSON.stringify(Object.assign({}, d, { respuesta_real: undefined })).slice(0, 24000) + '\n\nPREGUNTA DEL COMPRADOR: ' + d.pregunta }] }) });
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 1200, system, messages: [{ role: 'user', content: 'DATOS:\n' + JSON.stringify(Object.assign({}, d, { respuesta_real: undefined })).slice(0, 24000) + '\n\nPREGUNTA DEL COMPRADOR: ' + d.pregunta }] }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('IA ' + r.status + ': ' + ((j.error && j.error.message) || '').slice(0, 150));
     const txt = (j.content || []).filter(x => x.type === 'text').map(x => x.text).join('').trim();
-    let o = null; try { o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)) } catch (e) { }
+    try { o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)) } catch (e) { }
+    }
     if (!o) o = { responder: false, motivo: 'la IA no devolvió una respuesta clara', tipo: 'otro' };
     if (o.tipo === 'reclamo') o.responder = false;
     const out = { at: Date.now(), responder: !!o.responder && !!String(o.respuesta || '').trim(), tipo: o.tipo || 'otro', confianza: o.confianza || 'baja', respuesta: String(o.respuesta || '').trim().slice(0, 2000), motivo: String(o.motivo || '').slice(0, 200), pregunta: d.pregunta, item: d.publicacion.id, cuenta: d.cuenta };
