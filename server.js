@@ -18832,7 +18832,7 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
   function pubimgLimpiar(edad) {   // borra las fotos temporales que Mercado Libre ya bajó
     let n = 0, b = 0; try { const ahora = Date.now(); for (const f of fs.readdirSync(PUBIMG)) { const q = path.join(PUBIMG, f); try { const st = fs.statSync(q); if (ahora - st.mtimeMs > edad) { b += st.size; fs.unlinkSync(q); n++ } } catch (e) { } } } catch (e) { }
     if (n) console.log('[pubimg] borradas', n, Math.round(b / 1e6) + ' MB'); return { n, mb: Math.round(b / 1e6) } }
-  setInterval(() => pubimgLimpiar(30 * 60e3), 5 * 60e3); setTimeout(() => pubimgLimpiar(30 * 60e3), 60e3);
+  setInterval(() => pubimgLimpiar(12 * 60e3), 2 * 60e3); setTimeout(() => pubimgLimpiar(12 * 60e3), 60e3);
   route('GET', '/api/pub/img/estado', async (req, res) => {
     if (!fmAdmin(req)) return sendJSON(res, 403, { error: 'Solo admin' });
     let n = 0, b = 0; try { for (const f of fs.readdirSync(PUBIMG)) { n++; try { b += fs.statSync(path.join(PUBIMG, f)).size } catch (e) { } } } catch (e) { }
