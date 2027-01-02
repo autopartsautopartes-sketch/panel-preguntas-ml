@@ -139,7 +139,7 @@ window.FOTOSML = (() => {
     texto(x, der ? 'DERECHO' : 'IZQUIERDO', TX, y, 116, 900, AC, 600, T.f); y += 90;
     texto(x, der ? '= ACOMPAÑANTE' : '= CONDUCTOR', TX, y, 58, 800, T.txt, 600, T.f); y += 80;
     texto(x, 'Sentado al volante, mirando hacia adelante', TX, y, 30, 400, '#666', 600, T.f);
-    try { const L = await logo(); x.drawImage(L, 0, 380, 1200, 440, 40, 1010, 430, 158) } catch (e) { }
+    try { const L = await logo(); x.drawImage(L, 0, 380, 1200, 440, 700, 1000, 430, 158) } catch (e) { }
     marcoT(x, T); return c }
   async function subir(c, n) {
     const data = c.toDataURL('image/jpeg', .92);

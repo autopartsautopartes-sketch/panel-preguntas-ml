@@ -88,15 +88,16 @@ window.STOCKPUB = (() => {
       for (const m of MK.concat(['Vw', 'Volkswagen', 'Chevrolet', 'Ford', 'Fiat', 'Renault', 'Peugeot', 'Citroen', 'Toyota', 'Honda', 'Nissan', 'Mercedes Benz', 'Dodge', 'Jeep', 'Hyundai', 'Kia', 'Suzuki', 'Chrysler', 'Ram', 'Audi', 'Bmw', 'Volvo', 'Iveco', 'Scania', 'Mitsubishi', 'Chery', 'Jac', 'Dfsk'])) {
         const r = new RegExp('(^|\\s)' + sinT(m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)'); const k = low.search(r); if (k >= 0 && k < pos) { pos = k + (low[k] === ' ' ? 1 : 0); mk = m } }
       const words = W.split(' '); let cut = words.length; if (mk) { let acc = 0; for (let i = 0; i < words.length; i++) { if (acc >= pos) { cut = i; break } acc += words[i].length + 1 } }
-      let prod = words.slice(0, Math.max(1, cut)).filter(w => !/^(de|del|para|nuevo|nueva)$/i.test(w)); if (!mk) prod = words.slice(0, 3);
+      let prod = words.slice(0, Math.max(1, cut)).filter(w => !/^(de|del|para|nuevo|nueva)$/i.test(w));
+      if (!mk) { let best = ''; for (const r in DIMS) if ((' ' + low + ' ').startsWith(' ' + sinT(r) + ' ') && r.length > best.length) best = r; const n = best ? best.split(' ').length : 2; prod = words.slice(0, n).filter(w => !/^(de|del|para)$/i.test(w)); cut = n; mk = '·' }
       const t1 = prod[0] || 'Repuesto', t2 = prod.slice(1, 3).join(' ');
-      const resto = mk ? words.slice(cut) : []; const veh = []; for (const w of resto) { if (/\d{2,4}/.test(w) && veh.length) break; if (/^(al|a|y|del|de)$/i.test(w) && veh.length) break; veh.push(w); if (veh.length >= 4) break }
+      const resto = words.slice(cut); const veh = []; for (const w of resto) { if (/\d{2,4}/.test(w) && veh.length) break; if (/^(al|a|y|del|de)$/i.test(w) && veh.length) break; veh.push(w); if (veh.length >= 4) break }
       const Y = [...W.matchAll(/(?<![\d/])(19\d\d|20\d\d|\d\d)(?![\d])/g)].map(m => { let n = +m[1]; if (n < 100) n += n > 40 ? 1900 : 2000; return n }).filter(n => n >= 1950 && n <= 2030);
       const anios = Y.length ? (Y.length === 1 || /en adelante|\/\s*$/.test(low) ? Y[0] + ' en adelante' : Math.min(...Y) + ' a ' + Math.max(...Y)) : '';
       const chips = []; if (/electric/.test(low)) chips.push({ t: 'Comando\neléctrico', fuerte: true }); else if (/manual/.test(low)) chips.push({ t: 'Manual', fuerte: true });
       if (/derech|acompan/.test(low)) chips.push({ t: 'Lado\nderecho', fuerte: false }); else if (/izquierd|conductor/.test(low)) chips.push({ t: 'Lado\nizquierdo', fuerte: false });
       if (!chips.length) chips.push({ t: 'Entrega\ninmediata', fuerte: true });
-      return { t1: t1.charAt(0).toUpperCase() + t1.slice(1), t2, chips, marca: mk ? veh.join(' ') : '', anios, delantero: !/traser/.test(low) } })() }
+      return { t1: t1.charAt(0).toUpperCase() + t1.slice(1), t2, chips, marca: veh.join(' '), anios, delantero: !/traser/.test(low) } })() }
   async function placaDatos(cu, titulo, foto) {
     const d = Object.assign(await datosTitulo(titulo), { cuenta: cu }); const u = /^https?:/.test(foto) ? foto : 'https://http2.mlstatic.com/D_' + foto + '-O.jpg';
     return await FOTOSML.subir(await FOTOSML.info(u, null, d), 'INF_' + cu + '_' + String(foto).replace(/^https?:\/\/[^/]+\//, '').replace(/[^A-Za-z0-9]/g, '').slice(-30)) }
