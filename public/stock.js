@@ -69,11 +69,14 @@ window.STOCKPUB = (() => {
     return { D, map, ix: new Map(D.ids.map((n, i) => [n, i])) } })(); return WEB }
   const cacheWeb = new Map();
   async function fotosWeb(cod) { const K = String(cod || '').trim().toUpperCase(); if (cacheWeb.has(K)) return cacheWeb.get(K); let out = [];
+    // fotos de la PC de Daniel ya sin marca de agua (Supabase ml/pc/): DM__01.001.012__1_jpg.jpg, OTERO__...
+    { const base = /^\d\d\/\d{3}\/\d{3}$/.test(K) ? 'DM__' + K.replace(/\//g, '.') : /^\d{5,}-?[A-Z]*$/.test(K) ? 'OTERO__' + K : null;
+      if (base) for (let n = 1; n <= 5 && out.length < 6; n++) for (const ext of ['jpg', 'png']) { const u = SBP + 'ml/pc/' + base + '__' + n + '_' + ext + '.jpg'; try { await cargar(u); out.push(u); break } catch (e) { } } }
     try { const { D, map, ix } = await webCat(); const id = map[K]; const i = id ? ix.get(parseInt(String(id).slice(2), 10)) : null;
       if (i != null) { const L = []; for (const g of D.G[i] || []) for (const x of g) { L.push(urlFoto(x)); if (x[0] === 0) for (let n = 1; n <= 4; n++) L.push('https://s3.amazonaws.com/distribuidoradm/' + x[1] + '-' + n + '.jpg'); if (x[0] === 3) for (let n = 1; n <= 3; n++) L.push('https://www.autopartesotero.com.ar/imagenes/' + encodeURIComponent(x[1]) + '-' + n + '.jpg') }
-        for (const u of [...new Set(L)]) { try { await cargar(u); out.push(u) } catch (e) { } if (out.length >= 7) break } } } catch (e) { }
+        for (const u of [...new Set(L)].filter(u => !/distribuidoradm/.test(u))) { try { await cargar(u); out.push(u) } catch (e) { } if (out.length >= 7) break } } } catch (e) { }
     if (!out.length) { let L = []; try { FEX = FEX || fetch('/cod_fotos.json').then(r => r.json()); L = (await FEX)[K] || [] } catch (e) { }
-      if (/^\d\d\/\d{3}\/\d{3}$/.test(K)) { const b = K.replace(/\//g, '-'); L = L.concat(['https://s3.amazonaws.com/distribuidoradm/' + b + '.jpg', ...[1, 2, 3, 4].map(n => 'https://s3.amazonaws.com/distribuidoradm/' + b + '-' + n + '.jpg')]) }
+      L = L.filter(u => !/distribuidoradm/.test(u));
       for (const u of [...new Set(L)]) { try { await cargar(u); out.push(u) } catch (e) { } if (out.length >= 7) break } }
     cacheWeb.set(K, out); return out }
   let FEX = null;
