@@ -19541,9 +19541,10 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
       // stock según la cuenta: JORGE todas las sucursales, el resto solo San Martín (BsAs)
       // "acordar" que se ENVÍA (no retira): también sirve el stock de Rufino, porque se despacha desde ahí
       const paA = (d.acordar || {})[v.key]; const seEnvia = v.shipping_type === 'agreement' && (!!(d.envio || {})[v.key] || (paA && ['esperando_datos', 'envio_ok'].includes(paA.etapa)));
-      // Otras cuentas (no JORGE): Rufino solo si TODAS las piezas están en Rufino (van en un solo paquete); si no, todo sale de San Martín / proveedor
-      let sucs = hoja === 'JORGE' ? ['bsas', 'rufino'] : ['bsas'];
-      if (hoja !== 'JORGE' && seEnvia) {
+      // Rufino solo si TODAS las piezas de la venta están en Rufino (van en un solo paquete, y Rufino no puede ir a buscar al proveedor).
+      // Si falta alguna, todo pasa por San Martín (su stock + lo que se pide al proveedor). Vale para JORGE siempre y, en las otras cuentas, para "acordar" que se envía.
+      let sucs = ['bsas'];
+      if (hoja === 'JORGE' || seEnvia) {
         const hay = (suc, k, n) => { const e = st && st[suc] && st[suc][k]; return !!e && (e.cant - (usado[suc][k] || 0)) >= n };
         const need = {}; for (const c of comps) { if (c.pedir) { need.__no = 1; break } const k = String(c.codigo).trim().toUpperCase() + '||' + c.proveedor; need[k] = (need[k] || 0) + Number(c.cantidad || 1) }
         if (!need.__no && Object.keys(need).length && Object.entries(need).every(([k, n]) => hay('rufino', k, n))) { sucs = ['rufino']; r.desde_rufino = true }
