@@ -83,7 +83,7 @@ window.STOCKPUB = (() => {
     return out }
   // placa de datos con los colores y el modelo de cada cuenta (la misma de la carga DM): nombre, chips (lado, eléctrico...), vehículo y años
   function datosTitulo(T) {
-    const W = String(T || '').replace(/\s+/g, ' ').trim(); const low = sinT(W);
+    let W = String(T || '').replace(/\s+/g, ' ').trim(); for (const x of EXTRA) { W = W.replace(new RegExp('^' + x + '\\s+', 'i'), '').replace(new RegExp('\\s+' + x + '$', 'i'), '') } W = W.replace(/\s+\d{2}$/, ''); const low = sinT(W);
     let mk = null, pos = 1e9; return (async () => { let MK = []; try { MK = (await webCat()).D.MK || [] } catch (e) { }
       for (const m of MK.concat(['Vw', 'Volkswagen', 'Chevrolet', 'Ford', 'Fiat', 'Renault', 'Peugeot', 'Citroen', 'Toyota', 'Honda', 'Nissan', 'Mercedes Benz', 'Dodge', 'Jeep', 'Hyundai', 'Kia', 'Suzuki', 'Chrysler', 'Ram', 'Audi', 'Bmw', 'Volvo', 'Iveco', 'Scania', 'Mitsubishi', 'Chery', 'Jac', 'Dfsk'])) {
         const r = new RegExp('(^|\\s)' + sinT(m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)'); const k = low.search(r); if (k >= 0 && k < pos) { pos = k + (low[k] === ' ' ? 1 : 0); mk = m } }
