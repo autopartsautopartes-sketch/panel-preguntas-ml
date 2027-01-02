@@ -20069,11 +20069,14 @@ route('POST', '/api/contable/monitor/backup', async (req, res) => {
           for (const x of r || []) { const it = x.body || {}; const sku = ((it.attributes || []).find(a => a.id === 'SELLER_SKU') || {}).value_name || '';
             out.push({ id: it.id || bt[0], cu, st: it.status, sub: it.sub_status, pr: it.price, t: it.family_name || it.title, sku, cat: it.category_id, lt: it.listing_type_id, q: it.available_quantity, p0: ((it.pictures || [])[0] || {}).secure_url, np: (it.pictures || []).length, code: x.code }) } } catch (e) { }
         AUD.hechos += bt.length; await new Promise(z => setTimeout(z, 120)) } }
-    AUD.res = out; AUD.vivo = false; AUD.fin = Date.now();
+    AUD.res = out; AUD.vivo = false; AUD.fin = Date.now(); try { fs.writeFileSync(cjP('auditoria_stock.json'), JSON.stringify(out)) } catch (e) { }
     if (b.drive) { try { await SP.driveSubir(b.drive, Buffer.from(JSON.stringify(out))) } catch (e) { AUD.err = e.message } }
   });
   route('GET', '/api/stock/auditar', async (req, res) => { const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
+    if (!AUD.res && !AUD.vivo) { try { AUD.res = JSON.parse((await SP.driveBajar('142CblsFM_9aMV8CJ_LI-uXBr7ZvQlx3k')).toString()); fs.writeFileSync(cjP('auditoria_stock.json'), JSON.stringify(AUD.res)) } catch (e) { AUD.err = 'bajar: ' + e.message } }
     const r = AUD.res || []; const c = {}; for (const x of r) { const k = x.cu + ' ' + x.st + ' ' + (x.sub || []).join('+'); c[k] = (c[k] || 0) + 1 }
+    const q = new URL(req.url, 'http://x').searchParams; if (q.get('malas')) { const M = Number(q.get('max') || 1500000);
+      return sendJSON(res, 200, r.filter(x => x.st === 'under_review' || x.st === 'inactive' || x.pr > M).map(x => ({ id: x.id, cu: x.cu, st: x.st, sub: x.sub, pr: x.pr, t: x.t, sku: x.sku, np: x.np, cat: x.cat }))) }
     sendJSON(res, 200, { vivo: AUD.vivo, n: AUD.n, hechos: AUD.hechos, err: AUD.err, resumen: c }) });
   route('POST', '/api/drive/volcar', async (req, res) => {
     const sess = requireAuth(req); if (!sess || sess.role !== 'admin') return sendJSON(res, 403, { error: 'Solo admin' });
