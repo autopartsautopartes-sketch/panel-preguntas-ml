@@ -22,7 +22,7 @@ module.exports = function montarBot(ctx) {
   async function datos(qid, accId) {
     const db = loadDB(); const acc = (db.ml_accounts || []).find(a => String(a.id) === String(accId)); if (!acc) throw new Error('cuenta no encontrada');
     const tk = await getValidToken(acc); const cu = corto(acc.name);
-    const q = await mlGet('https://api.mercadolibre.com/questions/' + qid + '?api_version=4', tk);
+    const q = await mlGet('https://api.mercadolibre.com/questions/' + qid + '?api_version=4', tk); const respuesta_real = q.answer && q.answer.text;
     const it = await mlGet('https://api.mercadolibre.com/items/' + q.item_id, tk);
     let desc = ''; try { desc = String(((await mlGet('https://api.mercadolibre.com/items/' + q.item_id + '/description', tk)) || {}).plain_text || '') } catch (e) { }
     let previas = []; try { const r = await mlGet('https://api.mercadolibre.com/questions/search?item=' + q.item_id + '&from=' + ((q.from || {}).id || '') + '&api_version=4', tk); previas = (r.questions || []).filter(x => String(x.id) !== String(qid)).slice(0, 5).map(x => ({ pregunta: x.text, respuesta: x.answer && x.answer.text })) } catch (e) { }
@@ -39,6 +39,7 @@ module.exports = function montarBot(ctx) {
       cuenta: cu === 'DARIO' ? 'RUIZ' : cu, pregunta: q.text, estado_pregunta: q.status,
       publicacion: { id: it.id, titulo: it.title, precio: it.price, estado: it.status, stock_publicado: it.available_quantity, vendidas: it.sold_quantity, tipo: it.listing_type_id === 'gold_pro' ? 'Premium (cuotas)' : 'Clásica', envio: { modo: (it.shipping || {}).mode, gratis: !!(it.shipping || {}).free_shipping, retiro: !!(it.shipping || {}).local_pick_up }, atributos: attrs, descripcion: desc.split('---------')[0].slice(0, 2500), link: it.permalink },
       producto_catalogo: producto, stock, publicacion_otro_lado_misma_cuenta: otroLado, preguntas_anteriores_del_comprador: previas,
+      respuesta_real,
     };
   }
 
@@ -56,20 +57,21 @@ REGLAS:
 - Hyundai, Kia e Iveco: no nombres la marca, decí el modelo.
 Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "compatibilidad|stock|lado|envio|factura|medidas|precio|otro|reclamo", "confianza": "alta|media|baja", "respuesta": "texto o vacío", "motivo": "si no respondés, por qué, en pocas palabras"}`;
 
-  async function sugerir(qid, accId, regenerar) {
-    const k = String(qid); if (!regenerar && SUG[k]) return SUG[k];
+  async function sugerir(qid, accId, regenerar, prueba) {
+    const k = String(qid); if (!regenerar && !prueba && SUG[k]) return SUG[k];
     const key = process.env.ANTHROPIC_API_KEY; if (!key) throw new Error('Falta ANTHROPIC_API_KEY');
     const d = await datos(qid, accId);
-    if (d.estado_pregunta && d.estado_pregunta !== 'UNANSWERED') { const r = { at: Date.now(), responder: false, motivo: 'ya fue respondida', tipo: 'otro' }; SUG[k] = r; guardar(); return r }
+    if (!prueba && d.estado_pregunta && d.estado_pregunta !== 'UNANSWERED') { const r = { at: Date.now(), responder: false, motivo: 'ya fue respondida', tipo: 'otro' }; SUG[k] = r; guardar(); return r }
     const system = REGLAS + '\n\n=== MANUAL DE REGLAS ===\n' + (A().manual('manual_asistente') || '');
     const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 700, system, messages: [{ role: 'user', content: 'DATOS:\n' + JSON.stringify(d).slice(0, 24000) + '\n\nPREGUNTA DEL COMPRADOR: ' + d.pregunta }] }) });
+      body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6', max_tokens: 700, system, messages: [{ role: 'user', content: 'DATOS:\n' + JSON.stringify(Object.assign({}, d, { respuesta_real: undefined })).slice(0, 24000) + '\n\nPREGUNTA DEL COMPRADOR: ' + d.pregunta }] }) });
     const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('IA ' + r.status + ': ' + ((j.error && j.error.message) || '').slice(0, 150));
     const txt = (j.content || []).filter(x => x.type === 'text').map(x => x.text).join('').trim();
     let o = null; try { o = JSON.parse(txt.slice(txt.indexOf('{'), txt.lastIndexOf('}') + 1)) } catch (e) { }
     if (!o) o = { responder: false, motivo: 'la IA no devolvió una respuesta clara', tipo: 'otro' };
     if (o.tipo === 'reclamo') o.responder = false;
     const out = { at: Date.now(), responder: !!o.responder && !!String(o.respuesta || '').trim(), tipo: o.tipo || 'otro', confianza: o.confianza || 'baja', respuesta: String(o.respuesta || '').trim().slice(0, 2000), motivo: String(o.motivo || '').slice(0, 200), pregunta: d.pregunta, item: d.publicacion.id, cuenta: d.cuenta };
+    if (prueba) return Object.assign(out, { prueba: true, respuesta_real: d.respuesta_real });
     SUG[k] = out; guardar(); log({ accion: 'sugerida', q: k, ...out }); return out;
   }
 
@@ -86,7 +88,7 @@ Devolvé SOLO un JSON, sin texto alrededor: {"responder": true|false, "tipo": "c
   route('POST', '/api/bot/sugerir', async (req, res) => {
     const s = puede(req); if (!s) return sendJSON(res, 403, { error: 'Sin permiso' }); if (!CFG.activo) return sendJSON(res, 200, { apagado: true });
     const b = await parseBody(req); if (!b.question_id || !b.account_id) return sendJSON(res, 400, { error: 'faltan datos' });
-    try { sendJSON(res, 200, await sugerir(b.question_id, b.account_id, !!b.regenerar)) } catch (e) { sendJSON(res, 200, { error: String(e.message || e).slice(0, 200) }) }
+    try { sendJSON(res, 200, await sugerir(b.question_id, b.account_id, !!b.regenerar, !!b.prueba && s.role === 'admin')) } catch (e) { sendJSON(res, 200, { error: String(e.message || e).slice(0, 200) }) }
   });
   route('POST', '/api/bot/listas', async (req, res) => {   // las que ya están generadas (sin llamar a la IA)
     const s = puede(req); if (!s) return sendJSON(res, 403, { error: 'Sin permiso' }); const b = await parseBody(req);
