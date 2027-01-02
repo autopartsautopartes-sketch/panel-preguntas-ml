@@ -25,7 +25,7 @@ module.exports = function montarMarcas(ctx) {
     let n = String(t || '');
     n = /adaptable a/i.test(n) ? sinMarca(n, marcas) : n.replace(new RegExp('\\b(' + marcas.join('|') + ')\\b\\s*', 'i'), 'Adaptable A ');
     n = sinMarca(n, marcas).replace(/ {2,}/g, ' ').trim(); if (!/adaptable a/i.test(n)) return null;
-    const pasos = [x => x.replace(/\b(\d{4}) (?:\d{4} )*(?:Al|A) (\d{4})\b/gi, '$1/$2'), x => x.replace(/\b(\d{2}) (?:\d{2} )*(?:Al|A) (\d{2,4})\b/gi, '$1/$2'),
+    const pasos = [x => x.replace(/\b((?:19|20)\d\d)(?: (?:19|20)\d\d)+ ((?:19|20)\d\d)\b/g, '$1/$2'), x => x.replace(/\b(\d{4}) (?:\d{4} )*(?:Al|A) (\d{4})\b/gi, '$1/$2'), x => x.replace(/\b(\d{2}) (?:\d{2} )*(?:Al|A) (\d{2,4})\b/gi, '$1/$2'),
       x => x.replace(/\bDelantero\b/i, 'Del').replace(/\bDelantera\b/i, 'Del'), x => x.replace(/\bTrasero\b/i, 'Tras').replace(/\bTrasera\b/i, 'Tras'),
       x => x.replace(/\bIzquierdo\b/i, 'Izq').replace(/\bDerecho\b/i, 'Der')];
     for (const f of pasos) { if (n.length <= 60) break; n = f(n).replace(/ {2,}/g, ' ').trim() }
